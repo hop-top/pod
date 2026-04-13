@@ -11,7 +11,7 @@ import (
 
 func TestPull(t *testing.T) {
 	runner := sshtest.NewFakeRunner()
-	runner.RunOutput["rsync"] = loadRsyncStats(t)
+	runner.RunOutput["rsync"] = loadPushStats(t)
 
 	svc := psync.NewRsyncService(runner)
 

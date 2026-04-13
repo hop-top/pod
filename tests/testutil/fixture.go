@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -45,10 +46,17 @@ func LoadFixture(t *testing.T, path string) string {
 // bytes. It calls t.Fatal on error.
 func LoadFixtureBytes(t *testing.T, path string) []byte {
 	t.Helper()
+	if filepath.IsAbs(path) || strings.Contains(path, "..") {
+		t.Fatalf(
+			"LoadFixtureBytes(%q): "+
+				"absolute or '..' paths not allowed",
+			path,
+		)
+	}
 	full := filepath.Join(root, "tests", "fixtures", path)
 	data, err := os.ReadFile(full)
 	if err != nil {
-		t.Fatalf("LoadFixture(%q): %v", path, err)
+		t.Fatalf("LoadFixtureBytes(%q): %v", path, err)
 	}
 	return data
 }

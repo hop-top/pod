@@ -112,6 +112,8 @@ func TestMerge(t *testing.T) {
 			"image = %q, want new-image", base.Image,
 		)
 	}
+	// An empty GPU type in flags should not overwrite
+	// the base spec's type.
 	if base.GPUs.Type != "V100" {
 		t.Errorf(
 			"gpu type = %q, want V100",

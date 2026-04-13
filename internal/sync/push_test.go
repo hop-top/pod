@@ -27,7 +27,7 @@ func testConn() *domain.SSHConfig {
 	}
 }
 
-func loadRsyncStats(t *testing.T) []byte {
+func loadPushStats(t *testing.T) []byte {
 	t.Helper()
 	return testutil.LoadFixtureBytes(
 		t, "rsync/push-stats.txt",
@@ -39,7 +39,7 @@ func TestPush(t *testing.T) {
 	// mkdir succeeds
 	runner.RunOutput["ssh"] = nil
 	// rsync returns stats
-	runner.RunOutput["rsync"] = loadRsyncStats(t)
+	runner.RunOutput["rsync"] = loadPushStats(t)
 
 	svc := psync.NewRsyncService(runner)
 
@@ -90,7 +90,7 @@ func TestPush(t *testing.T) {
 
 func TestPush_DryRun(t *testing.T) {
 	runner := sshtest.NewFakeRunner()
-	runner.RunOutput["rsync"] = loadRsyncStats(t)
+	runner.RunOutput["rsync"] = loadPushStats(t)
 
 	svc := psync.NewRsyncService(runner)
 
@@ -117,7 +117,7 @@ func TestPush_DryRun(t *testing.T) {
 
 func TestPush_Delete(t *testing.T) {
 	runner := sshtest.NewFakeRunner()
-	runner.RunOutput["rsync"] = loadRsyncStats(t)
+	runner.RunOutput["rsync"] = loadPushStats(t)
 
 	svc := psync.NewRsyncService(runner)
 
@@ -144,7 +144,7 @@ func TestPush_Delete(t *testing.T) {
 
 func TestPush_CustomExcludes(t *testing.T) {
 	runner := sshtest.NewFakeRunner()
-	runner.RunOutput["rsync"] = loadRsyncStats(t)
+	runner.RunOutput["rsync"] = loadPushStats(t)
 
 	svc := psync.NewRsyncService(runner)
 
@@ -177,7 +177,7 @@ func TestPush_CustomExcludes(t *testing.T) {
 
 func TestPush_NonStandardPort(t *testing.T) {
 	runner := sshtest.NewFakeRunner()
-	runner.RunOutput["rsync"] = loadRsyncStats(t)
+	runner.RunOutput["rsync"] = loadPushStats(t)
 
 	svc := psync.NewRsyncService(runner)
 	conn := testConn()
