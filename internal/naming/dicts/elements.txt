@@ -1,0 +1,21 @@
+# Periodic table element names
+hydrogen
+helium
+lithium
+carbon
+nitrogen
+oxygen
+neon
+sodium
+silicon
+phosphorus
+argon
+iron
+copper
+zinc
+silver
+tin
+gold
+platinum
+mercury
+uranium

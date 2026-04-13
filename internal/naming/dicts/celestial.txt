@@ -1,0 +1,16 @@
+# Astronomy terms
+andromeda
+orion
+cassiopeia
+sirius
+polaris
+vega
+rigel
+betelgeuse
+pleiades
+nebula
+quasar
+pulsar
+nova
+eclipse
+zenith

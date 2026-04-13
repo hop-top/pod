@@ -1,0 +1,21 @@
+# Docker-style adjective-noun pairs
+fuzzy-tiger
+brave-falcon
+happy-panda
+clever-fox
+gentle-whale
+silent-wolf
+bright-otter
+swift-eagle
+calm-bear
+bold-lynx
+quick-raven
+warm-seal
+keen-hawk
+proud-lion
+fierce-jaguar
+witty-parrot
+noble-stag
+agile-heron
+merry-robin
+loyal-hound
