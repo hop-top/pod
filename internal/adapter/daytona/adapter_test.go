@@ -105,6 +105,62 @@ func TestCreate_Success(t *testing.T) {
 	assertContains(t, args, "A100:2")
 }
 
+func TestCreate_SpecNamePreserved(t *testing.T) {
+	fr := &fakeRunner{stdout: "ws-456\n"}
+	a := New(WithRunner(fr))
+
+	spec := poddomain.PodSpec{
+		Name: "my-workspace",
+		Overrides: map[string]any{
+			"daytona.template": "ubuntu",
+		},
+	}
+
+	pod, _, err := a.Create(
+		context.Background(), spec,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if pod.Name != "my-workspace" {
+		t.Errorf(
+			"got Name %q, want %q",
+			pod.Name, "my-workspace",
+		)
+	}
+	if pod.ID != "ws-456" {
+		t.Errorf(
+			"got ID %q, want %q", pod.ID, "ws-456",
+		)
+	}
+}
+
+func TestCreate_SpecNameEmpty_FallsBackToID(
+	t *testing.T,
+) {
+	fr := &fakeRunner{stdout: "ws-789\n"}
+	a := New(WithRunner(fr))
+
+	spec := poddomain.PodSpec{
+		Overrides: map[string]any{
+			"daytona.template": "ubuntu",
+		},
+	}
+
+	pod, _, err := a.Create(
+		context.Background(), spec,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if pod.Name != "ws-789" {
+		t.Errorf(
+			"got Name %q, want %q",
+			pod.Name, "ws-789",
+		)
+	}
+}
+
 func TestCreate_MissingTemplate(t *testing.T) {
 	fr := &fakeRunner{}
 	a := New(WithRunner(fr))

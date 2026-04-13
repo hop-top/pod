@@ -111,10 +111,15 @@ func (a *Adapter) Create(
 	}
 
 	wsID := parseWorkspaceID(stdout, spec.Name)
+	podName := wsID
+	if spec.Name != "" {
+		podName = spec.Name
+	}
+
 	now := time.Now().UTC()
 	pod := &poddomain.Pod{
 		ID:        wsID,
-		Name:      wsID,
+		Name:      podName,
 		Spec:      spec,
 		Status:    poddomain.StatusRunning,
 		Active:    true,

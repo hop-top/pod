@@ -32,7 +32,10 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 
 	var client E2BClient // wire real client here
 
-	a := New(client)
+	a, err := New(client)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
 
 	spec := poddomain.PodSpec{
 		Overrides: map[string]any{

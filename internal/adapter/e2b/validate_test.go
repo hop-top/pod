@@ -34,9 +34,8 @@ func TestValidateOverrides(t *testing.T) {
 			wantErr:   true,
 		},
 		{
-			name:      "missing template",
+			name:      "missing template is ok",
 			overrides: map[string]any{},
-			wantErr:   true,
 		},
 		{
 			name: "empty template",

@@ -33,12 +33,19 @@ type Adapter struct {
 }
 
 // New creates an E2B adapter backed by the given client.
-func New(client E2BClient, opts ...Option) *Adapter {
+func New(
+	client E2BClient, opts ...Option,
+) (*Adapter, error) {
+	if client == nil {
+		return nil, fmt.Errorf(
+			"e2b: client must not be nil",
+		)
+	}
 	a := &Adapter{client: client}
 	for _, o := range opts {
 		o(a)
 	}
-	return a
+	return a, nil
 }
 
 func (a *Adapter) Provider() poddomain.PodProvider {
@@ -73,9 +80,16 @@ func (a *Adapter) Create(
 		timeout = d
 	}
 
+	if timeout < 0 {
+		return nil, nil, fmt.Errorf(
+			"e2b: timeout must not be negative",
+		)
+	}
 	timeoutSec := 0
 	if timeout > 0 {
-		timeoutSec = int(timeout.Seconds())
+		timeoutSec = int(
+			(timeout + time.Second - 1) / time.Second,
+		)
 	}
 
 	info, err := a.client.CreateSandbox(
@@ -87,10 +101,15 @@ func (a *Adapter) Create(
 		)
 	}
 
+	podName := info.ID
+	if spec.Name != "" {
+		podName = spec.Name
+	}
+
 	now := time.Now().UTC()
 	pod := &poddomain.Pod{
 		ID:        info.ID,
-		Name:      info.ID,
+		Name:      podName,
 		Spec:      spec,
 		Status:    poddomain.StatusRunning,
 		Active:    true,

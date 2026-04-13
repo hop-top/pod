@@ -66,7 +66,9 @@ func (f *fakeClient) GetSandbox(
 	}
 	info, ok := f.sandboxes[id]
 	if !ok {
-		return nil, fmt.Errorf("sandbox not found: %s", id)
+		return nil, fmt.Errorf(
+			"sandbox not found: %s", id,
+		)
 	}
 	return info, nil
 }
@@ -102,8 +104,29 @@ func (f *fakeClient) Download(
 	return f.dlData, f.dlErr
 }
 
+// mustNew calls New and fails the test on error.
+func mustNew(
+	t *testing.T,
+	client E2BClient,
+	opts ...Option,
+) *Adapter {
+	t.Helper()
+	a, err := New(client, opts...)
+	if err != nil {
+		t.Fatalf("New: unexpected error: %v", err)
+	}
+	return a
+}
+
+func TestNew_NilClient(t *testing.T) {
+	_, err := New(nil)
+	if err == nil {
+		t.Fatal("expected error for nil client")
+	}
+}
+
 func TestProvider(t *testing.T) {
-	a := New(newFakeClient())
+	a := mustNew(t, newFakeClient())
 	if a.Provider() != poddomain.ProviderE2B {
 		t.Fatalf(
 			"got %v, want %v",
@@ -114,7 +137,7 @@ func TestProvider(t *testing.T) {
 
 func TestCreate_Success(t *testing.T) {
 	fc := newFakeClient()
-	a := New(fc)
+	a := mustNew(t, fc)
 
 	spec := poddomain.PodSpec{
 		Overrides: map[string]any{
@@ -130,7 +153,9 @@ func TestCreate_Success(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if pod.ID != "sb-123" {
-		t.Errorf("got ID %q, want %q", pod.ID, "sb-123")
+		t.Errorf(
+			"got ID %q, want %q", pod.ID, "sb-123",
+		)
 	}
 	if pod.Status != poddomain.StatusRunning {
 		t.Errorf(
@@ -146,9 +171,66 @@ func TestCreate_Success(t *testing.T) {
 	}
 }
 
+func TestCreate_SpecNamePreserved(t *testing.T) {
+	fc := newFakeClient()
+	a := mustNew(t, fc)
+
+	spec := poddomain.PodSpec{
+		Name: "my-sandbox",
+		Overrides: map[string]any{
+			"e2b.template": "python-3.11",
+		},
+	}
+
+	pod, _, err := a.Create(
+		context.Background(), spec,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if pod.Name != "my-sandbox" {
+		t.Errorf(
+			"got Name %q, want %q",
+			pod.Name, "my-sandbox",
+		)
+	}
+	// ID should still be the provider-assigned ID.
+	if pod.ID != "sb-123" {
+		t.Errorf(
+			"got ID %q, want %q", pod.ID, "sb-123",
+		)
+	}
+}
+
+func TestCreate_SpecNameEmpty_FallsBackToID(
+	t *testing.T,
+) {
+	fc := newFakeClient()
+	a := mustNew(t, fc)
+
+	spec := poddomain.PodSpec{
+		Overrides: map[string]any{
+			"e2b.template": "python-3.11",
+		},
+	}
+
+	pod, _, err := a.Create(
+		context.Background(), spec,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if pod.Name != "sb-123" {
+		t.Errorf(
+			"got Name %q, want %q",
+			pod.Name, "sb-123",
+		)
+	}
+}
+
 func TestCreate_DefaultTemplate(t *testing.T) {
 	fc := newFakeClient()
-	a := New(fc, WithTemplate("default-tpl"))
+	a := mustNew(t, fc, WithTemplate("default-tpl"))
 
 	spec := poddomain.PodSpec{
 		Overrides: map[string]any{},
@@ -170,12 +252,14 @@ func TestCreate_DefaultTemplate(t *testing.T) {
 
 func TestCreate_MissingTemplate(t *testing.T) {
 	fc := newFakeClient()
-	a := New(fc)
+	a := mustNew(t, fc)
 
 	spec := poddomain.PodSpec{
 		Overrides: map[string]any{},
 	}
-	_, _, err := a.Create(context.Background(), spec)
+	_, _, err := a.Create(
+		context.Background(), spec,
+	)
 	if err == nil {
 		t.Fatal("expected error for missing template")
 	}
@@ -183,7 +267,7 @@ func TestCreate_MissingTemplate(t *testing.T) {
 
 func TestCreate_InvalidTimeout(t *testing.T) {
 	fc := newFakeClient()
-	a := New(fc)
+	a := mustNew(t, fc)
 
 	spec := poddomain.PodSpec{
 		Overrides: map[string]any{
@@ -191,23 +275,67 @@ func TestCreate_InvalidTimeout(t *testing.T) {
 			"e2b.timeout":  "not-a-duration",
 		},
 	}
-	_, _, err := a.Create(context.Background(), spec)
+	_, _, err := a.Create(
+		context.Background(), spec,
+	)
 	if err == nil {
 		t.Fatal("expected error for invalid timeout")
 	}
 }
 
-func TestCreate_APIError(t *testing.T) {
+func TestCreate_SubSecondTimeout_Ceiling(
+	t *testing.T,
+) {
 	fc := newFakeClient()
-	fc.createErr = fmt.Errorf("api error")
-	a := New(fc)
+	a := mustNew(t, fc)
+
+	spec := poddomain.PodSpec{
+		Overrides: map[string]any{
+			"e2b.template": "test",
+			"e2b.timeout":  "500ms",
+		},
+	}
+	// Should succeed — 500ms rounds up to 1s.
+	_, _, err := a.Create(
+		context.Background(), spec,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestCreate_NegativeTimeout(t *testing.T) {
+	fc := newFakeClient()
+	a := mustNew(
+		t, fc, WithTimeout(-1*time.Second),
+	)
 
 	spec := poddomain.PodSpec{
 		Overrides: map[string]any{
 			"e2b.template": "test",
 		},
 	}
-	_, _, err := a.Create(context.Background(), spec)
+	_, _, err := a.Create(
+		context.Background(), spec,
+	)
+	if err == nil {
+		t.Fatal("expected error for negative timeout")
+	}
+}
+
+func TestCreate_APIError(t *testing.T) {
+	fc := newFakeClient()
+	fc.createErr = fmt.Errorf("api error")
+	a := mustNew(t, fc)
+
+	spec := poddomain.PodSpec{
+		Overrides: map[string]any{
+			"e2b.template": "test",
+		},
+	}
+	_, _, err := a.Create(
+		context.Background(), spec,
+	)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -215,14 +343,18 @@ func TestCreate_APIError(t *testing.T) {
 
 func TestCreate_WithTimeout(t *testing.T) {
 	fc := newFakeClient()
-	a := New(fc, WithTimeout(10*time.Minute))
+	a := mustNew(
+		t, fc, WithTimeout(10*time.Minute),
+	)
 
 	spec := poddomain.PodSpec{
 		Overrides: map[string]any{
 			"e2b.template": "test",
 		},
 	}
-	_, _, err := a.Create(context.Background(), spec)
+	_, _, err := a.Create(
+		context.Background(), spec,
+	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -230,7 +362,7 @@ func TestCreate_WithTimeout(t *testing.T) {
 
 func TestDestroy_Success(t *testing.T) {
 	fc := newFakeClient()
-	a := New(fc)
+	a := mustNew(t, fc)
 
 	err := a.Destroy(
 		context.Background(),
@@ -245,7 +377,7 @@ func TestDestroy_Success(t *testing.T) {
 func TestDestroy_APIError(t *testing.T) {
 	fc := newFakeClient()
 	fc.killErr = fmt.Errorf("api error")
-	a := New(fc)
+	a := mustNew(t, fc)
 
 	err := a.Destroy(
 		context.Background(),
@@ -259,7 +391,7 @@ func TestDestroy_APIError(t *testing.T) {
 
 func TestStart_NotSupported(t *testing.T) {
 	fc := newFakeClient()
-	a := New(fc)
+	a := mustNew(t, fc)
 
 	conn, err := a.Start(
 		context.Background(), "sb-123",
@@ -274,7 +406,7 @@ func TestStart_NotSupported(t *testing.T) {
 
 func TestStop_NoOp(t *testing.T) {
 	fc := newFakeClient()
-	a := New(fc)
+	a := mustNew(t, fc)
 
 	err := a.Stop(context.Background(), "sb-123")
 	if err != nil {
@@ -284,7 +416,7 @@ func TestStop_NoOp(t *testing.T) {
 
 func TestConnect(t *testing.T) {
 	fc := newFakeClient()
-	a := New(fc)
+	a := mustNew(t, fc)
 
 	conn, err := a.Connect(
 		context.Background(), "sb-123",
@@ -303,7 +435,7 @@ func TestConnect(t *testing.T) {
 func TestConnector_Exec(t *testing.T) {
 	fc := newFakeClient()
 	fc.execOut = "hello"
-	a := New(fc)
+	a := mustNew(t, fc)
 
 	conn, _ := a.Connect(
 		context.Background(), "sb-1",
@@ -322,7 +454,7 @@ func TestConnector_Exec(t *testing.T) {
 func TestConnector_ExecError(t *testing.T) {
 	fc := newFakeClient()
 	fc.execErr = fmt.Errorf("exec failed")
-	a := New(fc)
+	a := mustNew(t, fc)
 
 	conn, _ := a.Connect(
 		context.Background(), "sb-1",
@@ -337,7 +469,7 @@ func TestConnector_ExecError(t *testing.T) {
 
 func TestConnector_Upload(t *testing.T) {
 	fc := newFakeClient()
-	a := New(fc)
+	a := mustNew(t, fc)
 
 	// Create a temp file to upload.
 	tmp := filepath.Join(t.TempDir(), "test.txt")
@@ -351,7 +483,8 @@ func TestConnector_Upload(t *testing.T) {
 		context.Background(), "sb-1",
 	)
 	err := conn.Upload(
-		context.Background(), tmp, "/remote/test.txt",
+		context.Background(),
+		tmp, "/remote/test.txt",
 	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -361,7 +494,7 @@ func TestConnector_Upload(t *testing.T) {
 func TestConnector_Download(t *testing.T) {
 	fc := newFakeClient()
 	fc.dlData = []byte("remote-data")
-	a := New(fc)
+	a := mustNew(t, fc)
 
 	dst := filepath.Join(t.TempDir(), "out.txt")
 
@@ -369,7 +502,8 @@ func TestConnector_Download(t *testing.T) {
 		context.Background(), "sb-1",
 	)
 	err := conn.Download(
-		context.Background(), "/remote/file.txt", dst,
+		context.Background(),
+		"/remote/file.txt", dst,
 	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -384,9 +518,11 @@ func TestConnector_Download(t *testing.T) {
 	}
 }
 
-func TestConnector_Forward_NotSupported(t *testing.T) {
+func TestConnector_Forward_NotSupported(
+	t *testing.T,
+) {
 	fc := newFakeClient()
-	a := New(fc)
+	a := mustNew(t, fc)
 
 	conn, _ := a.Connect(
 		context.Background(), "sb-1",

@@ -18,19 +18,15 @@ func ValidateOverrides(
 		)
 	}
 
-	// Required: e2b.template.
-	tpl, ok := overrides["e2b.template"]
-	if !ok {
-		return fmt.Errorf(
-			"e2b: e2b.template is required",
-		)
-	}
-	s, ok := tpl.(string)
-	if !ok || s == "" {
-		return fmt.Errorf(
-			"e2b: e2b.template must be a " +
-				"non-empty string",
-		)
+	// Optional: e2b.template (adapter may have a default).
+	if tpl, ok := overrides["e2b.template"]; ok {
+		s, ok := tpl.(string)
+		if !ok || s == "" {
+			return fmt.Errorf(
+				"e2b: e2b.template must be a " +
+					"non-empty string",
+			)
+		}
 	}
 
 	// Optional: e2b.timeout.
