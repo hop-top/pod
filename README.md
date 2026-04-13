@@ -25,11 +25,22 @@ shell-out, or instance lifetime.
 
 ```text
 CLI ──→ PodService (domain.Service[Pod]) ──→ Adapter
-                                               ├─ SkyPilot
-                                               ├─ SSH-only
-                                               ├─ Mock
-                                               ├─ Daytona
-                                               └─ E2B
+ │                                            ├─ SkyPilot
+ │                                            ├─ SSH-only
+ │                                            ├─ Mock
+ │                                            ├─ Daytona
+ │                                            └─ E2B
+ │
+ ├─ ssh/         client, config, dotfiles, tmux, ports
+ │   └─ sshtest/ exported test fakes
+ ├─ sync/        file push/pull/watch
+ ├─ forward/     port forwarding + auto-detect
+ ├─ model/       vLLM model management
+ ├─ top/         live resource monitoring
+ ├─ config/      kit/config wrapper
+ ├─ naming/      dict + format token system
+ ├─ spec/        YAML spec loader
+ └─ domain/      pod types, state machine
 ```
 
 Domain layer built on `kit/domain` — generic Entity,
@@ -69,21 +80,22 @@ pod config {init,get,set,list,dict}
 
 ## Status
 
-Design phase. 9 tracks, 94 tasks planned.
+Implementation complete. 9 tracks delivered.
 
-| Track | Scope |
-|-------|-------|
-| pod-domain | Service interface, types, state machine, adapters |
-| pod-cli | kit/cli commands consuming PodService |
-| ssh-remote | SSH sessions, dotfiles, tmux, auto port-forward |
-| sync-forward | File sync (push/pull/watch), port forwarding |
-| model-serve | vLLM deploy, model registry, hardware validation |
-| launch-tools | IDE + agent tool attach, model resolution |
-| config-naming | Config management, naming dictionaries |
-| top-monitoring | Live GPU/CPU/memory utilization |
-| adapters | Daytona + E2B adapters |
+| Track | Scope | Status |
+|-------|-------|--------|
+| pod-domain | Service interface, types, state machine, adapters | done |
+| pod-cli | kit/cli commands consuming PodService | done |
+| ssh-remote | SSH sessions, dotfiles, tmux, auto port-forward | done |
+| sync-forward | File sync (push/pull/watch), port forwarding | done |
+| model-serve | vLLM deploy, model registry, hardware validation | done |
+| launch-tools | IDE + agent tool attach, model resolution | done |
+| config-naming | Config management, naming dictionaries | done |
+| top-monitoring | Live GPU/CPU/memory utilization | done |
+| adapters | Daytona + E2B adapters | done |
 
-See [CLI design](docs/plans/2026-04-13-cli-design/design.md).
+See [CLI design](docs/plans/2026-04-13-cli-design/design.md)
+and [docs/](docs/) for guides.
 
 ## Part of hop.top
 
