@@ -62,7 +62,8 @@ setup.
 
 ### E2E
 
-- `tests/e2e/pod_lifecycle_test.go` — NOT YET IMPLEMENTED
+- `tests/e2e/lifecycle_test.go::TestE2E_FullLifecycle`
+- `tests/e2e/naming_test.go::TestE2E_NamingFormatTokens`
 
 
 ### Unit
@@ -73,11 +74,11 @@ setup.
 
 | Scenario | Criteria | Test | Status |
 |----------|----------|------|--------|
-| 1 | Basic create w/ auto-name, CUDA, vLLM | — | Planned |
-| 2 | Explicit name | — | Planned |
+| 1 | Basic create w/ auto-name, CUDA, vLLM | `lifecycle_test.go::TestE2E_FullLifecycle` | Done |
+| 2 | Explicit name | `lifecycle_test.go::TestE2E_FullLifecycle` | Done |
 | 3 | Spec file create | — | Planned |
 | 4 | Storage mount | — | Planned |
 | 5 | Dry run | — | Planned |
-| 6 | Custom naming format | — | Planned |
+| 6 | Custom naming format | `naming_test.go::TestE2E_NamingFormatTokens` | Done |
 | 7 | Env sync | — | Planned |
 | 8 | vLLM build selection | — | Planned |

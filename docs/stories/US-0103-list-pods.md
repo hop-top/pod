@@ -41,7 +41,7 @@ providers so that I have a unified fleet view.
 
 ### E2E
 
-- `tests/e2e/pod_lifecycle_test.go` — NOT YET IMPLEMENTED
+- `tests/e2e/lifecycle_test.go::TestE2E_ListAndFilter`
 
 
 ### Unit
@@ -52,7 +52,7 @@ providers so that I have a unified fleet view.
 
 | Scenario | Criteria | Test | Status |
 |----------|----------|------|--------|
-| 1 | List running pods | — | Planned |
+| 1 | List running pods | `lifecycle_test.go::TestE2E_ListAndFilter` | Done |
 | 2 | List all including stopped | — | Planned |
 | 3 | Filter by provider | — | Planned |
 | 4 | JSON output | — | Planned |

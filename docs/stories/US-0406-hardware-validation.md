@@ -32,7 +32,9 @@ crashes are prevented.
 
 ### E2E
 
-- `tests/e2e/model_test.go` — NOT YET IMPLEMENTED
+- `tests/e2e/errors_test.go::TestE2E_Errors_GPUTypeWithoutCount`
+- `tests/e2e/errors_test.go::TestE2E_Errors_GPUCountWithoutType`
+- `tests/e2e/errors_test.go::TestE2E_Errors_NegativeGPUCount`
 
 
 ### Unit
@@ -46,3 +48,6 @@ crashes are prevented.
 | 1 | Insufficient GPU error | — | Planned |
 | 2 | GPU type mismatch warning | — | Planned |
 | 3 | Pass validation | — | Planned |
+| Err | GPU type without count | `errors_test.go::TestE2E_Errors_GPUTypeWithoutCount` | Done |
+| Err | GPU count without type | `errors_test.go::TestE2E_Errors_GPUCountWithoutType` | Done |
+| Err | Negative GPU count | `errors_test.go::TestE2E_Errors_NegativeGPUCount` | Done |

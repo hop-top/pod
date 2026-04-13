@@ -32,7 +32,9 @@ using tokens so that all pods follow a consistent convention.
 
 ### E2E
 
-- `tests/e2e/naming_test.go` — NOT YET IMPLEMENTED
+- `tests/e2e/naming_test.go::TestE2E_NamingWithDict`
+- `tests/e2e/naming_test.go::TestE2E_NamingFormatTokens`
+- `tests/e2e/naming_test.go::TestE2E_NamingDeterministic`
 
 
 ### Unit
@@ -43,7 +45,7 @@ using tokens so that all pods follow a consistent convention.
 
 | Scenario | Criteria | Test | Status |
 |----------|----------|------|--------|
-| 1 | Format token resolution | — | Planned |
-| 2 | GPU token | — | Planned |
-| 3 | Unknown token passthrough | — | Planned |
-| 4 | Explicit name overrides | — | Planned |
+| 1 | Format token resolution | `naming_test.go::TestE2E_NamingFormatTokens` | Done |
+| 2 | GPU token | `naming_test.go::TestE2E_NamingFormatTokens` | Done |
+| 3 | Unknown token passthrough | `naming_test.go::TestE2E_NamingFormatTokens` | Done |
+| 4 | Explicit name overrides | `naming_test.go::TestE2E_NamingWithDict` | Done |
