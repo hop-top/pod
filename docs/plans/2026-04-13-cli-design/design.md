@@ -6,14 +6,15 @@ Status: Draft
 
 ## Purpose
 
-Pod wraps SkyPilot with an SSH-native developer UX. It manages
-GPU pod lifecycle — provisioning, model deployment, monitoring,
-developer tooling.
+Pod is the session, model, and tooling layer on top of any
+remote compute. It manages pod lifecycle — provisioning, model
+deployment, monitoring, developer tooling — through pluggable
+adapters.
 
-**SkyPilot** orchestrates cloud machines but ignores SSH
-experience, model management, and tool integration. **vLLM**
-serves models but owns nothing around provisioning or remote
-access. Pod glues both into one workflow:
+Adapters handle provisioning (SkyPilot, Daytona, E2B,
+SSH-only, etc.) but ignore session management, model
+deployment, and tool integration. Pod glues these into one
+workflow:
 
 ```text
 pod create → pod model serve qwen-32b → pod launch claude
@@ -64,6 +65,32 @@ Additional conventions TBD as design matures. Pod must remain
 a well-behaved family member: use shared infrastructure,
 follow shared patterns, avoid duplicating what kit provides.
 
+## Adapter Ecosystem
+
+v1 adapters (built-in):
+
+| Adapter | Transport | Purpose |
+|---------|-----------|---------|
+| SkyPilot | CLI shell-out | Multi-cloud GPU orchestration |
+| SSH-only | SSH | BYO machine; pod manages session/model layer |
+| Mock | In-memory | Testing, CI, demos |
+| Daytona | CLI shell-out | Persistent dev environments (self-hosted/cloud) |
+| E2B | Go SDK / HTTP | Ephemeral sandboxed execution |
+
+Potential candidates (no design changes needed):
+
+| Adapter | Transport | Notes |
+|---------|-----------|-------|
+| Codespaces | `gh` CLI | Repo-bound; no GPU |
+| Gitpod | API | Repo-bound; limited GPU |
+| Lambda Cloud | HTTP API | Direct GPU cloud; SkyPilot alternative |
+| Fly Machines | `fly` CLI | GPU Machines (A100); ephemeral-leaning |
+
+Adapter interface contract: Create, Destroy, Start, Stop, List,
+Get. No assumption of CLI shell-out, GPU presence, or long-lived
+instances. Provider-specific config flows through
+PodSpec.Overrides.
+
 ## Design Principles
 
 1. **Pod is the noun.** Not cluster, not instance. Users think in pods.
@@ -77,6 +104,20 @@ follow shared patterns, avoid duplicating what kit provides.
 5. **Infer when unambiguous.** Active pod, sole running model,
    single provider — resolve automatically. Error with
    guidance when ambiguous.
+6. **Adapter-agnostic.** Pod's value is the session + model +
+   tooling layer on top of any remote compute. The adapter
+   interface is "give me a machine I can connect to." Adapters
+   must not leak provider-specific concepts through the
+   interface.
+
+### D1: `pod model` stays top-level
+
+Model serving stays as `pod model serve`, not restructured
+under a `pod gpu` group. Reasoning: `model` is a domain
+concept (deploy a model), not a hardware concept (use a GPU).
+Non-GPU pods simply don't support model commands — same
+pattern as `pod top --gpus-only` on pods without GPUs.
+Hardware gating is per-command, not per-command-group.
 
 ## Command Tree
 
