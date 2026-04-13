@@ -38,6 +38,18 @@ var adapterInstallInfo = map[string]struct {
 		},
 		Setup: "Set E2B_API_KEY. Get key at https://e2b.dev",
 	},
+	"docker": {
+		Binary: "docker",
+		Install: []string{
+			"# Install Docker: " +
+				"https://docs.docker.com/get-docker/",
+		},
+		Setup: "Install nvidia-container-toolkit for " +
+			"GPU support:\n  " +
+			"https://docs.nvidia.com/" +
+			"datacenter/cloud-native/" +
+			"container-toolkit/install-guide.html",
+	},
 	"ssh": {
 		Binary: "ssh",
 		Setup:  "Built-in. No install needed.",
