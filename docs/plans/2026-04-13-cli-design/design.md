@@ -322,6 +322,7 @@ Key config paths:
 | `launch.tool` | Default launch tool | - |
 | `vllm.build` | Default vLLM build | release |
 | `env.sync` | Auto env-var sync | false |
+| `adapter.auto-install` | Skip adapter install prompt | false |
 
 ### pod config dict
 
