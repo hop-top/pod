@@ -19,6 +19,9 @@ func Watch(
 	interval time.Duration,
 	gpusOnly bool,
 ) error {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
 	for {
 		snap, err := collector.Collect(ctx)
 		if err != nil {
@@ -39,7 +42,7 @@ func Watch(
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(interval):
+		case <-ticker.C:
 		}
 	}
 }

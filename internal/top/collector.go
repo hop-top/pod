@@ -35,10 +35,13 @@ func collectionCmd() string {
 
 // Collector gathers metrics from a remote pod via SSH exec.
 type Collector struct {
-	exec    Executor
-	lastRx  int64
-	lastTx  int64
-	lastNet time.Time
+	exec      Executor
+	lastRx    int64
+	lastTx    int64
+	lastNet   time.Time
+	prevIdle  float64
+	prevTotal float64
+	hasPrev   bool
 }
 
 // NewCollector creates a metric collector using the given
@@ -67,13 +70,26 @@ func (c *Collector) Collect(ctx context.Context) (MetricSnapshot, error) {
 		snap.GPUs = gpus
 	}
 
-	// CPU (section 1)
+	// CPU (section 1) — delta between samples
 	if len(sections) > 1 {
-		cpu, err := ParseCPU(strings.TrimSpace(sections[1]))
+		idle, total, err := ParseCPU(
+			strings.TrimSpace(sections[1]),
+		)
 		if err != nil {
 			return snap, err
 		}
-		snap.CPU = cpu
+		if c.hasPrev {
+			dIdle := idle - c.prevIdle
+			dTotal := total - c.prevTotal
+			if dTotal > 0 {
+				snap.CPU = CPUMetric{
+					Percent: (1.0 - dIdle/dTotal) * 100.0,
+				}
+			}
+		}
+		c.prevIdle = idle
+		c.prevTotal = total
+		c.hasPrev = true
 	}
 
 	// Memory (section 2)

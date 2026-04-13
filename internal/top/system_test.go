@@ -7,19 +7,22 @@ import (
 
 func TestParseCPU(t *testing.T) {
 	// user=1000 nice=0 sys=500 idle=500 rest=0
-	// total=2000, idle=500, pct = (1 - 500/2000)*100 = 75%
+	// total=2000, idle=500
 	line := "cpu  1000 0 500 500 0 0 0 0 0 0"
-	cpu, err := ParseCPU(line)
+	idle, total, err := ParseCPU(line)
 	if err != nil {
 		t.Fatalf("error: %v", err)
 	}
-	if math.Abs(cpu.Percent-75.0) > 0.1 {
-		t.Errorf("CPU%% = %.1f, want 75.0", cpu.Percent)
+	if math.Abs(idle-500) > 0.1 {
+		t.Errorf("idle = %.1f, want 500", idle)
+	}
+	if math.Abs(total-2000) > 0.1 {
+		t.Errorf("total = %.1f, want 2000", total)
 	}
 }
 
 func TestParseCPU_BadLine(t *testing.T) {
-	_, err := ParseCPU("not a cpu line")
+	_, _, err := ParseCPU("not a cpu line")
 	if err == nil {
 		t.Error("expected error")
 	}
@@ -40,6 +43,17 @@ MemAvailable:   52428800 kB`
 	// Used = 65536000 - 52428800 = 13107200 kB ≈ 12.5 GB
 	if mem.UsedGB < 12.0 || mem.UsedGB > 13.0 {
 		t.Errorf("UsedGB = %.1f, want ~12.5", mem.UsedGB)
+	}
+}
+
+func TestParseMemory_MissingFields(t *testing.T) {
+	_, err := ParseMemory("MemTotal:       65536000 kB\n")
+	if err == nil {
+		t.Error("expected error for missing MemAvailable")
+	}
+	_, err = ParseMemory("")
+	if err == nil {
+		t.Error("expected error for empty input")
 	}
 }
 

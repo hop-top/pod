@@ -11,7 +11,7 @@ const barWidth = 10
 
 // Render writes a formatted metric snapshot to the writer.
 func Render(w io.Writer, snap MetricSnapshot, podHeader string, gpusOnly bool) {
-	noColor := os.Getenv("NO_COLOR") != ""
+	_, noColor := os.LookupEnv("NO_COLOR")
 
 	fmt.Fprintf(w, "POD: %s\n\n", podHeader)
 

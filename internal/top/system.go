@@ -6,37 +6,31 @@ import (
 	"strings"
 )
 
-// ParseCPU parses the first line of /proc/stat into CPU%.
+// ParseCPU parses the first line of /proc/stat into raw
+// idle and total jiffies. Caller computes percent from
+// delta between two samples.
 // Format: "cpu  user nice system idle iowait irq softirq ..."
-// Returns 0 on first call (needs two samples for delta).
-func ParseCPU(line string) (CPUMetric, error) {
+func ParseCPU(line string) (idle, total float64, err error) {
 	fields := strings.Fields(line)
 	if len(fields) < 5 || fields[0] != "cpu" {
-		return CPUMetric{}, fmt.Errorf(
+		return 0, 0, fmt.Errorf(
 			"invalid /proc/stat line: %q", line,
 		)
 	}
 
-	var total, idle float64
 	for i := 1; i < len(fields); i++ {
 		v, err := strconv.ParseFloat(fields[i], 64)
 		if err != nil {
-			return CPUMetric{}, fmt.Errorf(
+			return 0, 0, fmt.Errorf(
 				"parse field %d: %w", i, err,
 			)
 		}
 		total += v
-		if i == 4 { // idle is 4th field (1-indexed: user=1,nice=2,sys=3,idle=4)
+		if i == 4 {
 			idle = v
 		}
 	}
-
-	if total == 0 {
-		return CPUMetric{}, nil
-	}
-	return CPUMetric{
-		Percent: (1.0 - idle/total) * 100.0,
-	}, nil
+	return idle, total, nil
 }
 
 // ParseMemory parses MemTotal and MemAvailable from
@@ -46,6 +40,7 @@ func ParseCPU(line string) (CPUMetric, error) {
 //	MemAvailable:   52428800 kB
 func ParseMemory(output string) (MemoryMetric, error) {
 	var totalKB, availKB float64
+	var foundTotal, foundAvail bool
 	for _, line := range strings.Split(output, "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "MemTotal:") {
@@ -54,6 +49,7 @@ func ParseMemory(output string) (MemoryMetric, error) {
 				return MemoryMetric{}, err
 			}
 			totalKB = v
+			foundTotal = true
 		}
 		if strings.HasPrefix(line, "MemAvailable:") {
 			v, err := parseKB(line)
@@ -61,7 +57,14 @@ func ParseMemory(output string) (MemoryMetric, error) {
 				return MemoryMetric{}, err
 			}
 			availKB = v
+			foundAvail = true
 		}
+	}
+	if !foundTotal || !foundAvail {
+		return MemoryMetric{}, fmt.Errorf(
+			"missing meminfo fields: total=%v avail=%v",
+			foundTotal, foundAvail,
+		)
 	}
 	totalGB := totalKB / 1024.0 / 1024.0
 	usedGB := (totalKB - availKB) / 1024.0 / 1024.0
@@ -118,8 +121,18 @@ func ParseNetwork(output string) (rxBytes, txBytes int64, err error) {
 		if len(fields) < 10 {
 			continue
 		}
-		rx, _ := strconv.ParseInt(fields[0], 10, 64)
-		tx, _ := strconv.ParseInt(fields[8], 10, 64)
+		rx, err := strconv.ParseInt(fields[0], 10, 64)
+		if err != nil {
+			return 0, 0, fmt.Errorf(
+				"iface %s rx: %w", iface, err,
+			)
+		}
+		tx, err := strconv.ParseInt(fields[8], 10, 64)
+		if err != nil {
+			return 0, 0, fmt.Errorf(
+				"iface %s tx: %w", iface, err,
+			)
+		}
 		rxBytes += rx
 		txBytes += tx
 	}
