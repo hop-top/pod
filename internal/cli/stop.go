@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -45,6 +46,7 @@ func (a *App) runStop(cmd *cobra.Command, args []string) error {
 
 	// Update local state.
 	pod.Status = domain.StatusStopped
+	pod.UpdatedAt = time.Now().UTC()
 	if err := a.Comp.Service.Update(ctx, pod); err != nil {
 		return fmt.Errorf("update pod state: %w", err)
 	}

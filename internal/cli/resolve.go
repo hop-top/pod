@@ -48,5 +48,6 @@ func findByName(
 		}
 	}
 	return nil, fmt.Errorf(
-		"pod %q not found; run: pod ps", name)
+		"%w: pod %q not found; run: pod ps",
+		kitdomain.ErrNotFound, name)
 }

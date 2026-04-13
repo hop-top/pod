@@ -1,9 +1,12 @@
 package cli
 
 import (
+	"errors"
+
 	"github.com/spf13/cobra"
 
 	"hop.top/kit/cli"
+	kitdomain "hop.top/kit/domain"
 	"hop.top/pod/internal/domain"
 )
 
@@ -49,16 +52,25 @@ func (a *App) register() {
 		startCmd,
 		stopCmd,
 		useCmd,
+		a.newAdapterCmd(),
 	)
 
 	// Aliases per spec.
 	aliases := map[string]*cobra.Command{
-		"new": createCmd,
-		"add": createCmd,
-		"rm":  destroyCmd,
-		"del": destroyCmd,
-		"ls":  psCmd,
-		"list": psCmd,
+		"new":     createCmd,
+		"add":     createCmd,
+		"rm":      destroyCmd,
+		"del":     destroyCmd,
+		"ls":      psCmd,
+		"list":    psCmd,
+		"info":    showCmd,
+		"inspect": showCmd,
+		"up":      startCmd,
+		"resume":  startCmd,
+		"down":    stopCmd,
+		"halt":    stopCmd,
+		"switch":  useCmd,
+		"ctx":     useCmd,
 	}
 	for name, cmd := range aliases {
 		_ = a.Root.Alias(name, cmd)
@@ -86,7 +98,10 @@ func (a *App) implicitSSH(
 	ctx := cmd.Context()
 	pod, err := findByName(ctx, a.Comp.Repo, name)
 	if err != nil {
-		return cmd.Help()
+		if errors.Is(err, kitdomain.ErrNotFound) {
+			return cmd.Help()
+		}
+		return err
 	}
 
 	cmd.Printf("SSH into pod %q (id=%s) — "+

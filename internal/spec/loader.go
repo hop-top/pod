@@ -34,8 +34,15 @@ type mountYAML struct {
 	FSType string `yaml:"fstype,omitempty"`
 }
 
+// LoadResult holds the parsed spec and metadata about which
+// fields were explicitly set in the YAML file.
+type LoadResult struct {
+	Spec        *domain.PodSpec
+	ProviderSet bool
+}
+
 // Load reads a pod.yaml from path and converts to PodSpec.
-func Load(path string) (*domain.PodSpec, error) {
+func Load(path string) (*LoadResult, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read spec file: %w", err)
@@ -46,7 +53,14 @@ func Load(path string) (*domain.PodSpec, error) {
 		return nil, fmt.Errorf("parse spec file: %w", err)
 	}
 
-	return toSpec(&f)
+	s, err := toSpec(&f)
+	if err != nil {
+		return nil, err
+	}
+	return &LoadResult{
+		Spec:        s,
+		ProviderSet: f.Provider != "",
+	}, nil
 }
 
 // toSpec converts a parsed YAML file to a domain PodSpec.

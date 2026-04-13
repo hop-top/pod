@@ -32,13 +32,15 @@ func (a *App) runCreate(cmd *cobra.Command, args []string) error {
 
 	// Start with spec file if provided.
 	var base *domain.PodSpec
+	var providerFromSpec bool
 	specFile, _ := cmd.Flags().GetString("file")
 	if specFile != "" {
-		var err error
-		base, err = spec.Load(specFile)
+		res, err := spec.Load(specFile)
 		if err != nil {
 			return err
 		}
+		base = res.Spec
+		providerFromSpec = res.ProviderSet
 	}
 	if base == nil {
 		base = &domain.PodSpec{}
@@ -58,12 +60,13 @@ func (a *App) runCreate(cmd *cobra.Command, args []string) error {
 			return err
 		}
 		base.Provider = p
-	case specFile != "":
+	case providerFromSpec:
 		// Provider already set from spec file; keep it.
 	default:
 		adapter, err := a.Comp.Registry.Default()
 		if err != nil {
-			return fmt.Errorf("no provider specified: %w", err)
+			return fmt.Errorf(
+				"no provider specified: %w", err)
 		}
 		base.Provider = adapter.Provider()
 	}
@@ -75,10 +78,20 @@ func (a *App) runCreate(cmd *cobra.Command, args []string) error {
 		return renderSpec(cmd.OutOrStdout(), format, *base)
 	}
 
-	// Resolve adapter for the provider.
+	// Resolve adapter for the provider. If missing, offer
+	// auto-install and retry once.
 	adapter, err := a.Comp.Registry.Get(base.Provider)
 	if err != nil {
-		return err
+		provName := base.Provider.String()
+		if PromptAdapterInstall(cmd, provName) {
+			// Retry after install.
+			adapter, err = a.Comp.Registry.Get(
+				base.Provider,
+			)
+		}
+		if err != nil {
+			return err
+		}
 	}
 
 	// Create via adapter.

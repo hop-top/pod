@@ -29,11 +29,16 @@ storage:
 		t.Fatalf("write: %v", err)
 	}
 
-	s, err := spec.Load(path)
+	res, err := spec.Load(path)
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
 
+	if !res.ProviderSet {
+		t.Error("ProviderSet = false, want true")
+	}
+
+	s := res.Spec
 	if s.Name != "test-pod" {
 		t.Errorf("name = %q, want test-pod", s.Name)
 	}
@@ -56,12 +61,14 @@ storage:
 		t.Fatalf("storage len = %d, want 1", len(s.Storage))
 	}
 	if s.Storage[0].Source != "/data" {
-		t.Errorf("mount source = %q, want /data", s.Storage[0].Source)
+		t.Errorf(
+			"mount source = %q, want /data", s.Storage[0].Source)
 	}
 }
 
 func TestLoadMissing(t *testing.T) {
-	_, err := spec.Load("/no/such/file.yaml")
+	missing := filepath.Join(t.TempDir(), "missing.yaml")
+	_, err := spec.Load(missing)
 	if err == nil {
 		t.Fatal("expected error for missing file")
 	}

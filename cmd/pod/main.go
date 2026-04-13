@@ -5,9 +5,14 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 
+	"hop.top/pod/internal/adapter/daytona"
+	"hop.top/pod/internal/adapter/e2b"
 	"hop.top/pod/internal/adapter/mock"
+	"hop.top/pod/internal/adapter/skypilot"
+	"hop.top/pod/internal/adapter/sshonly"
 	"hop.top/pod/internal/cli"
 	"hop.top/pod/internal/domain"
 )
@@ -25,9 +30,8 @@ func run() error {
 		return err
 	}
 
-	// Wire domain layer with mock adapter as default.
-	mockAdapter := mock.New(nil, nil)
-	comp, err := domain.Bootstrap(dbPath, nil, mockAdapter)
+	adapters := discoverAdapters()
+	comp, err := domain.Bootstrap(dbPath, nil, adapters...)
 	if err != nil {
 		return fmt.Errorf("bootstrap: %w", err)
 	}
@@ -36,12 +40,52 @@ func run() error {
 	return app.Root.Execute(context.Background())
 }
 
+// discoverAdapters registers adapters based on available
+// binaries, config, and environment. Mock and SSH-only are
+// always available.
+func discoverAdapters() []domain.Adapter {
+	var adapters []domain.Adapter
+
+	// Always available.
+	adapters = append(adapters, mock.New(nil, nil))
+
+	sshAdapter, err := sshonly.New(nil, nil)
+	if err == nil {
+		adapters = append(adapters, sshAdapter)
+	}
+
+	// SkyPilot: available if `sky` binary in PATH.
+	if _, err := exec.LookPath("sky"); err == nil {
+		adapters = append(adapters,
+			skypilot.New(nil))
+	}
+
+	// Daytona: available if `daytona` binary in PATH.
+	if _, err := exec.LookPath("daytona"); err == nil {
+		adapters = append(adapters,
+			daytona.New(nil))
+	}
+
+	// E2B: available if E2B_API_KEY is set.
+	if key := os.Getenv("E2B_API_KEY"); key != "" {
+		// E2B requires a real client; skip if no SDK
+		// configured. Users install via `pod adapter
+		// install e2b`.
+		_ = key
+		_ = e2b.New // reference to avoid unused import
+	}
+
+	return adapters
+}
+
 func defaultDBPath() (string, error) {
 	dir, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("home dir: %w", err)
 	}
-	dataDir := filepath.Join(dir, ".local", "share", "pod")
+	dataDir := filepath.Join(
+		dir, ".local", "share", "pod",
+	)
 	if err := os.MkdirAll(dataDir, 0o750); err != nil {
 		return "", fmt.Errorf("create data dir: %w", err)
 	}
