@@ -1,0 +1,245 @@
+# Adapters
+
+Adapters are the provisioning backends that give pod a machine
+to work with. The adapter interface is intentionally minimal:
+"give me a machine I can SSH into."
+
+```text
+CLI --> PodService --> Adapter
+                        +-- SkyPilot   (multi-cloud GPU)
+                        +-- SSH-only   (BYO machine)
+                        +-- Mock       (testing/demo)
+                        +-- Daytona    (persistent dev envs)
+                        +-- E2B        (ephemeral sandboxes)
+```
+
+## SkyPilot
+
+Multi-cloud GPU orchestration. SkyPilot provisions VMs across
+AWS, GCP, Azure, Lambda, RunPod, and more.
+
+### Setup
+
+```bash
+pip install 'skypilot[all]'
+```
+
+Configure cloud credentials per SkyPilot docs (e.g.
+`aws configure`, `gcloud auth login`).
+
+Verify:
+
+```bash
+sky check
+```
+
+### Usage
+
+```bash
+pod create --provider skypilot --gpu H100 --gpu-count 2
+```
+
+SkyPilot handles spot/on-demand selection, region failover,
+and auto-shutdown. Pod shells out to the `sky` CLI.
+
+### Pod auto-install
+
+If `sky` is not in PATH when you run `pod create`, pod offers
+to install it:
+
+```
+Adapter "skypilot" is not installed.
+Install now? [y/N]
+```
+
+To skip prompts, enable auto-install:
+
+```bash
+pod config set adapter.auto-install true
+```
+
+## SSH-only
+
+Bring your own machine. No provisioning -- pod manages
+sessions on a box you already control.
+
+### Override keys
+
+SSH connection details are passed via `spec.overrides`:
+
+| Key        | Type   | Default   | Description          |
+|------------|--------|-----------|----------------------|
+| `ssh.host` | string | required  | Hostname or IP       |
+| `ssh.port` | int    | `22`      | SSH port             |
+| `ssh.user` | string | `root`    | Remote username      |
+| `ssh.key`  | string | `~/.ssh/id_rsa` | Private key path |
+
+### Usage with CLI
+
+```bash
+pod create --provider ssh --name my-gpu-box
+```
+
+Then provide overrides in a spec file:
+
+```yaml
+provider: ssh
+name: my-gpu-box
+overrides:
+  ssh.host: 10.0.1.50
+  ssh.port: 22
+  ssh.user: ubuntu
+  ssh.key: ~/.ssh/gpu-key
+```
+
+```bash
+pod create -f pod.yaml
+```
+
+### Usage notes
+
+- `start` verifies SSH reachability via ping
+- `stop` is advisory (no-op on remote side)
+- `destroy` removes pod from local store only; the machine
+  is not terminated
+
+## Mock
+
+In-memory adapter for testing, CI, and demos. No cloud
+credentials, no real resources.
+
+### Setup
+
+None. Built-in.
+
+### Usage
+
+```bash
+pod create --provider mock --gpu A100 --gpu-count 4
+```
+
+Mock creates pods instantly, assigns sequential IDs, and
+responds to all lifecycle operations (start, stop, destroy).
+Models can be "served" against mock pods to exercise the
+full workflow without GPU hardware.
+
+Useful for:
+
+- CI pipelines testing pod commands
+- Demos and walkthroughs
+- Developing against the pod CLI locally
+
+## Daytona
+
+Persistent development environments with workspace templates.
+
+### Setup
+
+```bash
+curl -sf https://get.daytona.io | sudo bash
+daytona server start
+```
+
+### Usage
+
+```bash
+pod create --provider daytona --name dev-env
+```
+
+Daytona workspaces persist across restarts. Pod shells out
+to the `daytona` CLI for provisioning and lifecycle.
+
+### Target configuration
+
+Configure the Daytona target (local Docker, remote SSH,
+cloud) through `daytona target set` before creating pods.
+
+## E2B
+
+Ephemeral sandboxed execution environments via the E2B
+cloud platform.
+
+### Setup
+
+```bash
+pip install e2b
+```
+
+Get an API key at [e2b.dev](https://e2b.dev) and set it:
+
+```bash
+export E2B_API_KEY=your-key-here
+```
+
+### Usage
+
+```bash
+pod create --provider e2b --name sandbox-1
+```
+
+### Template configuration
+
+E2B uses template IDs for base environments. Specify via
+spec overrides:
+
+```yaml
+provider: e2b
+name: sandbox-1
+overrides:
+  e2b.template: "my-template-id"
+```
+
+### Ephemeral nature
+
+E2B sandboxes are short-lived by design. They do not persist
+across `stop`/`start` cycles. Use for:
+
+- One-off code execution
+- Isolated testing
+- Agent-driven tasks that need sandboxing
+
+## Candidates
+
+The following adapters require no design changes to
+implement. The adapter interface is stable:
+
+| Candidate    | Transport     | Use case                    |
+|--------------|---------------|-----------------------------|
+| Codespaces   | GitHub API    | GitHub-native dev envs      |
+| Gitpod       | CLI/API       | Cloud dev environments      |
+| Lambda Cloud | HTTP API      | On-demand GPU instances     |
+| Fly Machines | CLI/API       | Edge compute with GPUs      |
+
+## Auto-install
+
+Control whether pod offers to install missing adapter
+dependencies automatically:
+
+```bash
+# Enable (skip interactive prompts)
+pod config set adapter.auto-install true
+
+# Disable (default; always prompt)
+pod config set adapter.auto-install false
+```
+
+When enabled, pod runs the install commands silently and
+retries the failed operation.
+
+## Adapter status
+
+Check which adapters are available on your system:
+
+```bash
+pod adapter list
+```
+
+Install a specific adapter's prerequisites:
+
+```bash
+pod adapter install skypilot
+pod adapter install daytona
+pod adapter install e2b
+```
+
+Built-in adapters (`mock`, `ssh`) always show as available.
