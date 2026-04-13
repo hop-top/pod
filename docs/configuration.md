@@ -258,25 +258,9 @@ pod create -f pod.yaml --dry-run
 - Provider must be one of: `skypilot`, `ssh`, `mock`,
   `daytona`, `e2b`
 
-## adapter.auto-install
+## adapter.auto-install (planned)
 
-Controls whether pod auto-installs missing adapter
-dependencies when a command requires them.
-
-```bash
-# Enable (install without prompting)
-pod config set adapter.auto-install true
-
-# Disable (prompt before install; default)
-pod config set adapter.auto-install false
-```
-
-When disabled, pod shows:
-
-```
-Adapter "skypilot" is not installed.
-Install now? [y/N]
-```
-
-See [adapters.md](adapters.md) for per-adapter install
-details.
+> **Note:** This key is not yet wired into the typed
+> config struct. It is read via the generic config map
+> but has no effect today. See
+> [adapters.md](adapters.md) for manual install steps.

@@ -157,25 +157,40 @@ func TestE2E_ActivePodSwitching(t *testing.T) {
 	comp, adapter := bootstrap(t)
 
 	// Create two pods.
-	p1, _, _ := adapter.Create(ctx, poddomain.PodSpec{
+	p1, _, err := adapter.Create(ctx, poddomain.PodSpec{
 		Provider: poddomain.ProviderMock, Name: "active-1",
 	})
+	if err != nil {
+		t.Fatalf("adapter.Create p1: %v", err)
+	}
+	if p1 == nil {
+		t.Fatal("adapter.Create p1 returned nil pod")
+	}
 	if err := comp.Service.Create(ctx, p1); err != nil {
-		t.Fatalf("Create p1: %v", err)
+		t.Fatalf("Service.Create p1: %v", err)
 	}
 
-	p2, _, _ := adapter.Create(ctx, poddomain.PodSpec{
+	p2, _, err := adapter.Create(ctx, poddomain.PodSpec{
 		Provider: poddomain.ProviderMock, Name: "active-2",
 	})
+	if err != nil {
+		t.Fatalf("adapter.Create p2: %v", err)
+	}
+	if p2 == nil {
+		t.Fatal("adapter.Create p2 returned nil pod")
+	}
 	if err := comp.Service.Create(ctx, p2); err != nil {
-		t.Fatalf("Create p2: %v", err)
+		t.Fatalf("Service.Create p2: %v", err)
 	}
 
 	// Set p1 active.
 	if err := comp.Repo.SetActive(ctx, p1.ID); err != nil {
 		t.Fatalf("SetActive p1: %v", err)
 	}
-	active, _ := comp.Repo.GetActive(ctx)
+	active, err := comp.Repo.GetActive(ctx)
+	if err != nil {
+		t.Fatalf("GetActive after p1: %v", err)
+	}
 	if active.ID != p1.ID {
 		t.Errorf("active = %q, want p1", active.ID)
 	}
@@ -184,7 +199,10 @@ func TestE2E_ActivePodSwitching(t *testing.T) {
 	if err := comp.Repo.SetActive(ctx, p2.ID); err != nil {
 		t.Fatalf("SetActive p2: %v", err)
 	}
-	active, _ = comp.Repo.GetActive(ctx)
+	active, err = comp.Repo.GetActive(ctx)
+	if err != nil {
+		t.Fatalf("GetActive after p2: %v", err)
+	}
 	if active.ID != p2.ID {
 		t.Errorf("active = %q, want p2", active.ID)
 	}

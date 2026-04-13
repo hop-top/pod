@@ -42,20 +42,14 @@ pod create --provider skypilot --gpu H100 --gpu-count 2
 SkyPilot handles spot/on-demand selection, region failover,
 and auto-shutdown. Pod shells out to the `sky` CLI.
 
-### Pod auto-install
+### Installing SkyPilot
 
-If `sky` is not in PATH when you run `pod create`, pod offers
-to install it:
-
-```
-Adapter "skypilot" is not installed.
-Install now? [y/N]
-```
-
-To skip prompts, enable auto-install:
+If `sky` is not in PATH, install manually before running
+`pod create`:
 
 ```bash
-pod config set adapter.auto-install true
+pip install "skypilot[aws]"   # or [gcp], [azure]
+sky check
 ```
 
 ## SSH-only

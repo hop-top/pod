@@ -23,11 +23,11 @@ pod --version
 
 ## Configure a provider
 
-Set the default provider. For a first run, `mock` requires
-no cloud credentials:
+For a first run, use the `mock` provider — no cloud
+credentials required:
 
 ```bash
-pod config set pod.name.dict docker
+pod create --provider mock my-first-pod
 ```
 
 Check available adapters:

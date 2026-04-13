@@ -42,7 +42,7 @@ GPU requirements, context size, and extra vLLM args.
 | qwen-coder-32b  | `*Qwen*Coder*32B*` | 2  | 80 GB    | 32768   | Yes (hermes) |
 | qwen-coder-7b   | `*Qwen*Coder*7B*`  | 1  | 24 GB    | 32768   | Yes (hermes) |
 | glm-4.5-9b      | `*GLM*9B*`         | 1  | 24 GB    | 8192    | No           |
-| deepseek-v3     | `*DeepSeek*V3*`    | 8  | 640 GB   | 16384   | No           |
+| deepseek-v3     | `*DeepSeek*V3*`    | 8  | 80 GB    | 16384   | No           |
 
 Unrecognized models fall back to the generic template:
 1 GPU, 24 GB VRAM, 4096 context, no extra args.
