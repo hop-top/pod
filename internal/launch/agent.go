@@ -72,6 +72,9 @@ func (a *Agent) Chat(
 	}
 
 	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(
+		make([]byte, 0, 64*1024), 1024*1024,
+	)
 	fmt.Print("> ")
 
 	for scanner.Scan() {

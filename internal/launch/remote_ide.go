@@ -39,6 +39,11 @@ func (l *RemoteIDELauncher) Launch(
 	}
 
 	// Step 1: ensure SSH config entry exists.
+	if l.SSHConfig == nil {
+		return fmt.Errorf(
+			"SSH config manager not configured",
+		)
+	}
 	if err := l.SSHConfig.Upsert(pod, sshCfg); err != nil {
 		return fmt.Errorf(
 			"upsert SSH config: %w", err,

@@ -112,10 +112,15 @@ func (a *App) launchService() *launch.Service {
 		a.Comp.Repo,
 		a.modelLister(),
 		launch.DefaultRunner{},
-		nil, // SSH config - wired when ssh-remote ready
-		nil, // port forwarder - wired when available
+		nil, // SSH config — wired when ssh-remote ready
+		nil, // port forwarder — wired when available
 	)
 }
+
+// NOTE: nil SSHConfig and Forwarder are guarded by nil
+// checks in RemoteIDELauncher and LocalAgentLauncher.
+// They return clear errors until real implementations
+// are wired.
 
 // modelLister returns a stub ModelLister. The real
 // implementation is wired when model-serve track lands.

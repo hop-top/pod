@@ -3,6 +3,7 @@ package launch
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	kitdomain "hop.top/kit/domain"
 	"hop.top/pod/internal/domain"
@@ -82,13 +83,17 @@ func (r *Resolver) resolveByModel(
 	}
 
 	var matches []ResolvedTarget
+	var scanErrs []string
 	for _, pod := range pods {
 		if pod.Status != domain.StatusRunning {
 			continue
 		}
 		instances, err := r.ModelSvc.List(ctx, pod.Name)
 		if err != nil {
-			continue // best-effort scan
+			scanErrs = append(scanErrs,
+				fmt.Sprintf("%s: %v", pod.Name, err),
+			)
+			continue
 		}
 		for _, inst := range instances {
 			if inst.ModelID == modelName &&
@@ -106,6 +111,14 @@ func (r *Resolver) resolveByModel(
 
 	switch len(matches) {
 	case 0:
+		if len(scanErrs) > 0 {
+			return nil, fmt.Errorf(
+				"model %q not found; "+
+					"failed to scan pods: %s",
+				modelName,
+				strings.Join(scanErrs, "; "),
+			)
+		}
 		return nil, fmt.Errorf(
 			"model %q not found on any running pod",
 			modelName,
@@ -177,9 +190,9 @@ func (r *Resolver) findPod(
 	if err != nil {
 		return nil, fmt.Errorf("list pods: %w", err)
 	}
-	for _, p := range pods {
-		if p.Name == name {
-			return &p, nil
+	for i := range pods {
+		if pods[i].Name == name {
+			return &pods[i], nil
 		}
 	}
 	return nil, fmt.Errorf("pod %q not found", name)
@@ -195,10 +208,20 @@ func (r *Resolver) findModel(
 			"list models on %s: %w", podName, err,
 		)
 	}
-	for _, inst := range instances {
-		if inst.ModelID == modelName {
-			return &inst, nil
+	var found bool
+	for i := range instances {
+		if instances[i].ModelID == modelName {
+			found = true
+			if instances[i].Status == model.StatusReady {
+				return &instances[i], nil
+			}
 		}
+	}
+	if found {
+		return nil, fmt.Errorf(
+			"model %q on pod %s exists but is not ready",
+			modelName, podName,
+		)
 	}
 	return nil, fmt.Errorf(
 		"model %q not found on pod %s",

@@ -66,8 +66,19 @@ func (a *App) runAgent(
 		)
 	}
 
+	// The agent command assumes localhost access. A port-
+	// forward must be established before connecting.
+	// TODO: add port-forward support to pod agent.
 	baseURL := fmt.Sprintf(
 		"http://localhost:%d", target.Port,
+	)
+
+	// Warn: no automatic port-forward yet.
+	cmd.PrintErrln(
+		"Note: port-forward required — run " +
+			"`pod forward <pod> <port>:<port>` " +
+			"first, or add port-forward support " +
+			"to pod agent",
 	)
 
 	var contextFiles []string

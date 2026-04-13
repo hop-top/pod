@@ -46,6 +46,11 @@ func (l *LocalAgentLauncher) Launch(
 	}
 
 	// Step 1: forward port.
+	if l.Forwarder == nil {
+		return fmt.Errorf(
+			"port forwarder not configured",
+		)
+	}
 	closer, err := l.Forwarder.Forward(
 		ctx, port, target.Port,
 	)

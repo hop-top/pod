@@ -126,9 +126,9 @@ func (s *Service) findPod(
 	if err != nil {
 		return nil, fmt.Errorf("list pods: %w", err)
 	}
-	for _, p := range pods {
-		if p.Name == name {
-			return &p, nil
+	for i := range pods {
+		if pods[i].Name == name {
+			return &pods[i], nil
 		}
 	}
 	return nil, fmt.Errorf("pod %q not found", name)
