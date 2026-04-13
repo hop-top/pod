@@ -84,6 +84,8 @@ func sshBaseArgs(conn *domain.SSHConfig) []string {
 	}
 	args = append(args,
 		"-o", "StrictHostKeyChecking=no",
+		"-o", "UserKnownHostsFile=/dev/null",
+		"-o", "LogLevel=ERROR",
 	)
 	return args
 }

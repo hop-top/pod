@@ -3,6 +3,7 @@ module hop.top/pod
 go 1.26.1
 
 require (
+	github.com/fsnotify/fsnotify v1.9.0
 	gopkg.in/yaml.v3 v3.0.1
 	hop.top/kit v0.3.0-alpha.1
 )

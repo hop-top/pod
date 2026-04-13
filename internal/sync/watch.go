@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"path/filepath"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
 	"hop.top/pod/internal/domain"
 )
 
@@ -73,7 +75,9 @@ func (s *RsyncService) WatchWith(
 	}
 
 	timer := time.NewTimer(debounce)
-	timer.Stop()
+	if !timer.Stop() {
+		<-timer.C
+	}
 	pending := false
 
 	for {
@@ -121,15 +125,41 @@ type fsNotifyWatcher struct {
 	events chan string
 	errors chan error
 	done   chan struct{}
+	inner  *fsnotify.Watcher
 }
 
-func newFSNotifyWatcher(path string) (*fsNotifyWatcher, error) {
-	// Lazy import-free stub; actual fsnotify integration
-	// is deferred until the fsnotify dependency is added.
-	// For now, Watch always requires an injected Watcher.
-	return nil, fmt.Errorf(
-		"fsnotify not yet wired; use WatchWith",
-	)
+func newFSNotifyWatcher(
+	path string,
+) (*fsNotifyWatcher, error) {
+	w, err := fsnotify.NewWatcher()
+	if err != nil {
+		return nil, fmt.Errorf(
+			"fsnotify new: %w", err,
+		)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		w.Close()
+		return nil, fmt.Errorf(
+			"resolve path: %w", err,
+		)
+	}
+	if err := w.Add(abs); err != nil {
+		w.Close()
+		return nil, fmt.Errorf(
+			"watch add %s: %w", abs, err,
+		)
+	}
+
+	fw := &fsNotifyWatcher{
+		events: make(chan string, 64),
+		errors: make(chan error, 8),
+		done:   make(chan struct{}),
+		inner:  w,
+	}
+
+	go fw.loop()
+	return fw, nil
 }
 
 func (f *fsNotifyWatcher) Events() <-chan string {
@@ -141,10 +171,29 @@ func (f *fsNotifyWatcher) Errors() <-chan error {
 }
 
 func (f *fsNotifyWatcher) Add(path string) error {
-	return nil
+	return f.inner.Add(path)
 }
 
 func (f *fsNotifyWatcher) Close() error {
 	close(f.done)
-	return nil
+	return f.inner.Close()
+}
+
+func (f *fsNotifyWatcher) loop() {
+	for {
+		select {
+		case <-f.done:
+			return
+		case ev, ok := <-f.inner.Events:
+			if !ok {
+				return
+			}
+			f.events <- ev.Name
+		case err, ok := <-f.inner.Errors:
+			if !ok {
+				return
+			}
+			f.errors <- err
+		}
+	}
 }

@@ -25,6 +25,7 @@ var reSS = regexp.MustCompile(
 // output and matches them against KnownServices.
 func parseListeners(output []byte) []DetectedPort {
 	var detected []DetectedPort
+	seen := make(map[int]bool)
 	lines := strings.Split(string(output), "\n")
 
 	for _, line := range lines {
@@ -36,10 +37,14 @@ func parseListeners(output []byte) []DetectedPort {
 		if err != nil {
 			continue
 		}
+		if seen[port] {
+			continue
+		}
 		svc, ok := KnownServices[port]
 		if !ok {
 			continue
 		}
+		seen[port] = true
 		detected = append(detected, DetectedPort{
 			Port:    port,
 			Service: svc,

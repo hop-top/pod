@@ -85,7 +85,10 @@ func (s *RsyncService) rsyncArgs(
 func sshCommand(conn *domain.SSHConfig) string {
 	parts := []string{"ssh"}
 	if conn.KeyPath != "" {
-		parts = append(parts, "-i", conn.KeyPath)
+		parts = append(parts,
+			"-i",
+			fmt.Sprintf("'%s'", conn.KeyPath),
+		)
 	}
 	if conn.Port != 0 && conn.Port != 22 {
 		parts = append(parts,
@@ -94,6 +97,8 @@ func sshCommand(conn *domain.SSHConfig) string {
 	}
 	parts = append(parts,
 		"-o", "StrictHostKeyChecking=no",
+		"-o", "UserKnownHostsFile=/dev/null",
+		"-o", "LogLevel=ERROR",
 	)
 	return strings.Join(parts, " ")
 }
@@ -113,6 +118,8 @@ func sshArgs(
 	}
 	args = append(args,
 		"-o", "StrictHostKeyChecking=no",
+		"-o", "UserKnownHostsFile=/dev/null",
+		"-o", "LogLevel=ERROR",
 		fmt.Sprintf("%s@%s", conn.User, conn.Host),
 	)
 	args = append(args, cmd...)

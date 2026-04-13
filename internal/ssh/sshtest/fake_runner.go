@@ -93,6 +93,9 @@ func (f *FakeRunner) Start(
 	if err, ok := f.StartErr[k]; ok {
 		return nil, err
 	}
+	if err, ok := f.StartErr[name]; ok {
+		return nil, err
+	}
 	return fakeCloser{}, nil
 }
 
