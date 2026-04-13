@@ -21,19 +21,27 @@ type DefaultClient struct {
 }
 
 // NewDefaultClient creates a fully wired client.
-func NewDefaultClient(logger *log.Logger) *DefaultClient {
+func NewDefaultClient(
+	logger *log.Logger,
+) (*DefaultClient, error) {
 	runner := DefaultRunner{}
 	if logger == nil {
 		logger = log.Default()
 	}
+	cfgMgr, err := NewConfigManager()
+	if err != nil {
+		return nil, fmt.Errorf(
+			"config manager: %w", err,
+		)
+	}
 	return &DefaultClient{
 		Runner: runner,
-		Config: NewConfigManager(),
+		Config: cfgMgr,
 		Dots:   NewDotfileSyncer(runner),
 		Tmux:   NewTmuxManager(runner),
 		Ports:  NewPortChecker(),
 		Logger: logger,
-	}
+	}, nil
 }
 
 // Connect orchestrates the full SSH connect flow:
@@ -84,9 +92,11 @@ func (c *DefaultClient) Connect(
 	// 4. Build SSH args
 	args := c.connectArgs(cfg, opts)
 
-	// 5. Tmux
-	if opts.TmuxSession != "" {
-		session := opts.TmuxSession + pod.Name
+	// 5. Tmux — -t flag must come before destination,
+	// remote command comes after.
+	var remoteCmd string
+	if opts.TmuxPrefix != "" {
+		session := opts.TmuxPrefix + pod.Name
 		tmuxArgs, err := c.Tmux.AttachOrCreate(
 			ctx, cfg, session,
 		)
@@ -95,14 +105,29 @@ func (c *DefaultClient) Connect(
 				"[warn] tmux: %v", err,
 			)
 		} else {
-			args = append(args, tmuxArgs...)
+			// tmuxArgs = ["-t", "tmux ..."]
+			// -t goes before destination; cmd after
+			args = append(
+				args, tmuxArgs[0],
+			) // "-t"
+			remoteCmd = tmuxArgs[1]
 			c.Logger.Printf(
 				"[tmux session: %s]", session,
 			)
 		}
 	}
 
-	// 6. Port-forward logging
+	// 6. Destination (after all SSH options)
+	args = append(args,
+		fmt.Sprintf("%s@%s", cfg.User, cfg.Host),
+	)
+
+	// 7. Remote command (tmux) comes after destination
+	if remoteCmd != "" {
+		args = append(args, remoteCmd)
+	}
+
+	// 8. Port-forward logging
 	if len(opts.ForwardPorts) > 0 {
 		c.Logger.Printf(
 			"[ports forwarded: %s]",
@@ -110,7 +135,7 @@ func (c *DefaultClient) Connect(
 		)
 	}
 
-	// 7. Interactive SSH
+	// 9. Interactive SSH
 	return c.Runner.Interactive(ctx, "ssh", args...)
 }
 
@@ -163,7 +188,9 @@ func (c *DefaultClient) resolveSSHConfigExec(
 	return &resolved
 }
 
-// connectArgs builds the SSH command-line for Connect.
+// connectArgs builds SSH options for Connect (no
+// destination or remote command — those are appended
+// by the caller so flags like -t come before user@host).
 func (c *DefaultClient) connectArgs(
 	cfg *domain.SSHConfig, opts ConnectOptions,
 ) []string {
@@ -171,13 +198,10 @@ func (c *DefaultClient) connectArgs(
 
 	// port-forward flags
 	if len(opts.ForwardPorts) > 0 {
-		args = append(args, ForwardArgs(opts.ForwardPorts)...)
+		args = append(
+			args, ForwardArgs(opts.ForwardPorts)...,
+		)
 	}
-
-	// destination
-	args = append(args,
-		fmt.Sprintf("%s@%s", cfg.User, cfg.Host),
-	)
 
 	return args
 }

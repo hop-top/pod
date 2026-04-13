@@ -11,10 +11,10 @@ func TestDefaultConnectOptions(t *testing.T) {
 	if !opts.SyncDotfiles {
 		t.Error("SyncDotfiles should default to true")
 	}
-	if opts.TmuxSession != "pod-" {
+	if opts.TmuxPrefix != "pod-" {
 		t.Errorf(
-			"TmuxSession = %q; want %q",
-			opts.TmuxSession, "pod-",
+			"TmuxPrefix = %q; want %q",
+			opts.TmuxPrefix, "pod-",
 		)
 	}
 

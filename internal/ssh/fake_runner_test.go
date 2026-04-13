@@ -7,6 +7,20 @@ import (
 	"strings"
 )
 
+// fakeExitError satisfies the exitCoder interface for
+// testing exit-code-sensitive logic.
+type fakeExitError struct {
+	code int
+}
+
+func (e *fakeExitError) Error() string {
+	return fmt.Sprintf("exit status %d", e.code)
+}
+
+func (e *fakeExitError) ExitCode() int {
+	return e.code
+}
+
 // FakeCall records a single invocation of the FakeRunner.
 type FakeCall struct {
 	Name string

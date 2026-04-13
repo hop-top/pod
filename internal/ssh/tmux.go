@@ -3,9 +3,15 @@ package ssh
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"hop.top/pod/internal/domain"
+)
+
+// validSessionName matches safe tmux session names.
+var validSessionName = regexp.MustCompile(
+	`^[A-Za-z0-9_-]+$`,
 )
 
 // DefaultTmuxPrefix is the default prefix for pod tmux
@@ -38,16 +44,27 @@ func (m *TmuxManager) HasSession(
 	cfg *domain.SSHConfig,
 	session string,
 ) (bool, error) {
+	if !validSessionName.MatchString(session) {
+		return false, fmt.Errorf(
+			"invalid tmux session name: %q", session,
+		)
+	}
+
 	args := sshBaseArgs(cfg)
 	args = append(args,
 		fmt.Sprintf("%s@%s", cfg.User, cfg.Host),
-		fmt.Sprintf("tmux has-session -t %s", session),
+		fmt.Sprintf(
+			"tmux has-session -t %s", session,
+		),
 	)
 
 	_, err := m.Runner.Run(ctx, "ssh", args...)
 	if err != nil {
-		// exit 1 means session not found
-		return false, nil
+		// exit code 1 = session not found
+		if isExitCode(err, 1) {
+			return false, nil
+		}
+		return false, err
 	}
 	return true, nil
 }
@@ -60,6 +77,12 @@ func (m *TmuxManager) AttachOrCreate(
 	cfg *domain.SSHConfig,
 	session string,
 ) ([]string, error) {
+	if !validSessionName.MatchString(session) {
+		return nil, fmt.Errorf(
+			"invalid tmux session name: %q", session,
+		)
+	}
+
 	exists, err := m.HasSession(ctx, cfg, session)
 	if err != nil {
 		return nil, fmt.Errorf("tmux check: %w", err)
@@ -86,7 +109,10 @@ func (m *TmuxManager) Kill(
 	session string,
 ) error {
 	exists, err := m.HasSession(ctx, cfg, session)
-	if err != nil || !exists {
+	if err != nil {
+		return fmt.Errorf("tmux check: %w", err)
+	}
+	if !exists {
 		return nil
 	}
 
@@ -119,9 +145,26 @@ func sshBaseArgs(cfg *domain.SSHConfig) []string {
 	return args
 }
 
+// exitCoder is implemented by errors that carry a process
+// exit code (exec.ExitError and test fakes).
+type exitCoder interface {
+	ExitCode() int
+}
+
+// isExitCode checks whether err carries the given exit
+// code via the exitCoder interface.
+func isExitCode(err error, code int) bool {
+	if ec, ok := err.(exitCoder); ok {
+		return ec.ExitCode() == code
+	}
+	return false
+}
+
 // sshBaseArgsStr is a helper used in tests to validate
 // base args are included.
 func containsSSHBaseArgs(args []string) bool {
 	joined := strings.Join(args, " ")
-	return strings.Contains(joined, "StrictHostKeyChecking=no")
+	return strings.Contains(
+		joined, "StrictHostKeyChecking=no",
+	)
 }

@@ -9,6 +9,9 @@ import (
 	"hop.top/pod/internal/domain"
 )
 
+// exitErr1 simulates tmux has-session "not found" (exit 1).
+var exitErr1 = &fakeExitError{code: 1}
+
 func testTmuxCfg() *domain.SSHConfig {
 	return &domain.SSHConfig{
 		Host: "10.0.0.1", Port: 22,
@@ -46,8 +49,7 @@ func TestTmuxManager_HasSession_True(t *testing.T) {
 
 func TestTmuxManager_HasSession_False(t *testing.T) {
 	runner := NewFakeRunner()
-	// any error from ssh means session not found
-	runner.RunErr["ssh"] = errors.New("exit 1")
+	runner.RunErr["ssh"] = exitErr1
 	mgr := NewTmuxManager(runner)
 
 	exists, err := mgr.HasSession(
@@ -63,12 +65,27 @@ func TestTmuxManager_HasSession_False(t *testing.T) {
 	}
 }
 
+func TestTmuxManager_HasSession_OtherError(t *testing.T) {
+	runner := NewFakeRunner()
+	runner.RunErr["ssh"] = errors.New("connection refused")
+	mgr := NewTmuxManager(runner)
+
+	_, err := mgr.HasSession(
+		context.Background(),
+		testTmuxCfg(),
+		"pod-test",
+	)
+	if err == nil {
+		t.Fatal("expected error for non-exit-1 failure")
+	}
+}
+
 func TestTmuxManager_AttachOrCreate_NewSession(
 	t *testing.T,
 ) {
 	runner := NewFakeRunner()
 	// has-session fails = no existing session
-	runner.RunErr["ssh"] = errors.New("exit 1")
+	runner.RunErr["ssh"] = exitErr1
 	mgr := NewTmuxManager(runner)
 
 	extra, err := mgr.AttachOrCreate(
@@ -112,7 +129,7 @@ func TestTmuxManager_AttachOrCreate_ExistingSession(
 
 func TestTmuxManager_Kill_NoSession(t *testing.T) {
 	runner := NewFakeRunner()
-	runner.RunErr["ssh"] = errors.New("exit 1")
+	runner.RunErr["ssh"] = exitErr1
 	mgr := NewTmuxManager(runner)
 
 	err := mgr.Kill(

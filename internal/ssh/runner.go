@@ -3,6 +3,7 @@ package ssh
 import (
 	"context"
 	"io"
+	"os"
 	"os/exec"
 )
 
@@ -39,18 +40,22 @@ func (DefaultRunner) Interactive(
 	ctx context.Context, name string, args ...string,
 ) error {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Stdin = nil // inherit from parent process
-	cmd.Stdout = nil
-	cmd.Stderr = nil
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
 	return cmd.Run()
 }
 
 type closerCmd struct{ cmd *exec.Cmd }
 
 func (c *closerCmd) Close() error {
-	if c.cmd.Process != nil {
-		return c.cmd.Process.Kill()
+	if c.cmd.Process == nil {
+		return nil
 	}
+	_ = c.cmd.Process.Kill()
+	// Reap the process to avoid zombies. If it already
+	// exited, Wait returns a non-nil error we can ignore.
+	_ = c.cmd.Wait()
 	return nil
 }
 

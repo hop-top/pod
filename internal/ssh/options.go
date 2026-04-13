@@ -21,9 +21,9 @@ type ConnectOptions struct {
 	// SyncDotfiles enables dotfile sync before shell.
 	SyncDotfiles bool
 
-	// TmuxSession names the tmux session to attach/create.
-	// Empty string disables tmux.
-	TmuxSession string
+	// TmuxPrefix is the prefix prepended to pod name to
+	// form the tmux session name. Empty disables tmux.
+	TmuxPrefix string
 }
 
 // ExecOptions controls behavior of SSHClient.Exec.
@@ -43,12 +43,8 @@ func DefaultConnectOptions() ConnectOptions {
 	return ConnectOptions{
 		Port:         22,
 		SyncDotfiles: true,
-		ForwardPorts: []PortMapping{
-			{Local: 8741, Remote: 8741},
-			{Local: 8888, Remote: 8888},
-			{Local: 6006, Remote: 6006},
-		},
-		TmuxSession: "pod-",
+		ForwardPorts: DefaultForwardPorts,
+		TmuxPrefix:   DefaultTmuxPrefix,
 	}
 }
 

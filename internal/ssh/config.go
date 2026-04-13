@@ -4,9 +4,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 
 	"hop.top/pod/internal/domain"
+)
+
+// validPodName matches safe pod names for SSH config.
+var validPodName = regexp.MustCompile(
+	`^[a-zA-Z0-9._-]+$`,
 )
 
 const (
@@ -24,11 +31,16 @@ type ConfigManager struct {
 
 // NewConfigManager returns a manager targeting the default
 // SSH config path.
-func NewConfigManager() *ConfigManager {
-	home, _ := os.UserHomeDir()
+func NewConfigManager() (*ConfigManager, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, fmt.Errorf(
+			"resolve home dir: %w", err,
+		)
+	}
 	return &ConfigManager{
 		Path: filepath.Join(home, ".ssh", "config"),
-	}
+	}, nil
 }
 
 // Upsert adds or updates the SSH config entry for a pod.
@@ -36,6 +48,13 @@ func NewConfigManager() *ConfigManager {
 func (m *ConfigManager) Upsert(
 	pod *domain.Pod, cfg *domain.SSHConfig,
 ) error {
+	if !validPodName.MatchString(pod.Name) {
+		return fmt.Errorf(
+			"invalid pod name for SSH config: %q",
+			pod.Name,
+		)
+	}
+
 	content, err := m.readOrCreate()
 	if err != nil {
 		return err
@@ -107,10 +126,13 @@ func (m *ConfigManager) splitBlocks(
 		return content, "", ""
 	}
 
-	endIdx := strings.Index(content, markerEnd)
+	endIdx := strings.Index(
+		content[startIdx:], markerEnd,
+	)
 	if endIdx == -1 {
 		return content, "", ""
 	}
+	endIdx += startIdx
 
 	before = content[:startIdx]
 	// skip past markerStart line
@@ -194,9 +216,15 @@ func (m *ConfigManager) renderEntries(
 	if len(entries) == 0 {
 		return ""
 	}
+	keys := make([]string, 0, len(entries))
+	for k := range entries {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
 	var parts []string
-	for _, v := range entries {
-		parts = append(parts, v)
+	for _, k := range keys {
+		parts = append(parts, entries[k])
 	}
 	return strings.Join(parts, "\n")
 }
