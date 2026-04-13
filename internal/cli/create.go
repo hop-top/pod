@@ -1,0 +1,128 @@
+package cli
+
+import (
+	"fmt"
+
+	"github.com/spf13/cobra"
+
+	"hop.top/pod/internal/domain"
+	"hop.top/pod/internal/spec"
+)
+
+func (a *App) newCreateCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "create [name]",
+		Short: "Create a new pod",
+		Long: `Create provisions a new pod using the configured provider.
+
+Reads configuration from a pod.yaml spec file (-f/--file) and/or
+CLI flags. Flags override spec file values.
+
+Use --dry-run to preview the plan without provisioning.`,
+		Args: cobra.MaximumNArgs(1),
+		RunE: a.runCreate,
+	}
+	addSpecFlags(cmd)
+	return cmd
+}
+
+func (a *App) runCreate(cmd *cobra.Command, args []string) error {
+	ctx := cmd.Context()
+	format := a.Root.Viper.GetString("format")
+
+	// Start with spec file if provided.
+	var base *domain.PodSpec
+	specFile, _ := cmd.Flags().GetString("file")
+	if specFile != "" {
+		var err error
+		base, err = spec.Load(specFile)
+		if err != nil {
+			return err
+		}
+	}
+	if base == nil {
+		base = &domain.PodSpec{}
+	}
+
+	// Overlay CLI flags.
+	flags := specFromFlags(cmd, args)
+	spec.Merge(base, flags)
+
+	// Resolve provider: explicit --provider flag wins, then
+	// spec file value, then registry default.
+	providerFlag, _ := cmd.Flags().GetString("provider")
+	switch {
+	case providerFlag != "":
+		p, err := domain.ParsePodProvider(providerFlag)
+		if err != nil {
+			return err
+		}
+		base.Provider = p
+	case specFile != "":
+		// Provider already set from spec file; keep it.
+	default:
+		adapter, err := a.Comp.Registry.Default()
+		if err != nil {
+			return fmt.Errorf("no provider specified: %w", err)
+		}
+		base.Provider = adapter.Provider()
+	}
+
+	// Dry-run: print plan and exit.
+	if dryRun, _ := cmd.Flags().GetBool("dry-run"); dryRun {
+		cmd.Println("Dry run — no resources will be created:")
+		cmd.Println()
+		return renderSpec(cmd.OutOrStdout(), format, *base)
+	}
+
+	// Resolve adapter for the provider.
+	adapter, err := a.Comp.Registry.Get(base.Provider)
+	if err != nil {
+		return err
+	}
+
+	// Create via adapter.
+	pod, _, err := adapter.Create(ctx, *base)
+	if err != nil {
+		return fmt.Errorf("create pod: %w", err)
+	}
+
+	// Persist to local store.
+	if err := a.Comp.Service.Create(ctx, pod); err != nil {
+		return fmt.Errorf("persist pod: %w", err)
+	}
+
+	// Set as active.
+	if err := a.Comp.Repo.SetActive(ctx, pod.ID); err != nil {
+		return fmt.Errorf("set active: %w", err)
+	}
+
+	cmd.Printf("Pod %q created (id=%s)\n", pod.Name, pod.ID)
+	return nil
+}
+
+// specFromFlags extracts a PodSpec from cobra flags and args.
+func specFromFlags(cmd *cobra.Command, args []string) *domain.PodSpec {
+	s := &domain.PodSpec{}
+
+	if len(args) > 0 {
+		s.Name = args[0]
+	}
+	if v, _ := cmd.Flags().GetString("name"); v != "" {
+		s.Name = v
+	}
+	if v, _ := cmd.Flags().GetString("image"); v != "" {
+		s.Image = v
+	}
+	if v, _ := cmd.Flags().GetString("gpu"); v != "" {
+		s.GPUs.Type = v
+	}
+	if v, _ := cmd.Flags().GetInt("gpu-count"); v > 0 {
+		s.GPUs.Count = v
+	}
+	// Provider is handled separately in runCreate to
+	// distinguish "not set" from "set to skypilot" (both
+	// are zero value for PodProvider).
+
+	return s
+}
