@@ -1,0 +1,136 @@
+package domain
+
+import (
+	"fmt"
+	"time"
+
+	"hop.top/kit/domain"
+)
+
+// Compile-time check: Pod implements domain.Entity.
+var _ domain.Entity = Pod{}
+
+// PodStatus represents the lifecycle state of a pod.
+type PodStatus int
+
+const (
+	StatusProvisioning PodStatus = iota
+	StatusRunning
+	StatusStopped
+	StatusDestroyed
+)
+
+var podStatusNames = [...]string{
+	"provisioning",
+	"running",
+	"stopped",
+	"destroyed",
+}
+
+func (s PodStatus) String() string {
+	if int(s) >= 0 && int(s) < len(podStatusNames) {
+		return podStatusNames[s]
+	}
+	return fmt.Sprintf("PodStatus(%d)", s)
+}
+
+// ParsePodStatus parses a string into a PodStatus.
+func ParsePodStatus(s string) (PodStatus, error) {
+	for i, name := range podStatusNames {
+		if name == s {
+			return PodStatus(i), nil
+		}
+	}
+	return 0, fmt.Errorf("unknown pod status: %q", s)
+}
+
+// PodProvider identifies the compute backend.
+type PodProvider int
+
+const (
+	ProviderSkyPilot PodProvider = iota
+	ProviderSSH
+	ProviderMock
+	ProviderDaytona
+	ProviderE2B
+)
+
+var podProviderNames = [...]string{
+	"skypilot",
+	"ssh",
+	"mock",
+	"daytona",
+	"e2b",
+}
+
+func (p PodProvider) String() string {
+	if int(p) >= 0 && int(p) < len(podProviderNames) {
+		return podProviderNames[p]
+	}
+	return fmt.Sprintf("PodProvider(%d)", p)
+}
+
+// ParsePodProvider parses a string into a PodProvider.
+func ParsePodProvider(s string) (PodProvider, error) {
+	for i, name := range podProviderNames {
+		if name == s {
+			return PodProvider(i), nil
+		}
+	}
+	return 0, fmt.Errorf("unknown pod provider: %q", s)
+}
+
+// GPUSpec describes GPU requirements.
+type GPUSpec struct {
+	Type  string
+	Count int
+}
+
+// MountSpec describes a storage mount.
+type MountSpec struct {
+	Source string
+	Target string
+	FSType string
+}
+
+// PodSpec defines the desired configuration for a new pod.
+type PodSpec struct {
+	Provider  PodProvider
+	Name      string
+	GPUs      GPUSpec
+	Image     string
+	Storage   []MountSpec
+	EnvVars   map[string]string
+	VLLMBuild string
+	Overrides map[string]any
+}
+
+// Pod is the core domain entity.
+type Pod struct {
+	ID          string
+	Name        string
+	Spec        PodSpec
+	Status      PodStatus
+	Active      bool
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	DestroyedAt *time.Time
+	Metadata    map[string]string
+}
+
+// GetID implements domain.Entity.
+func (p Pod) GetID() string { return p.ID }
+
+// DestroyOpts controls pod destruction behavior.
+type DestroyOpts struct {
+	Force       bool
+	KeepStorage bool
+}
+
+// PodQuery extends domain.Query with pod-specific filters.
+type PodQuery struct {
+	domain.Query
+	Provider *PodProvider
+	GPUType  *string
+	Status   *PodStatus
+}
