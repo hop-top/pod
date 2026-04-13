@@ -4,21 +4,18 @@ import (
 	"context"
 	"fmt"
 	"strings"
-
-	"hop.top/pod/internal/domain"
 )
 
-// List returns all model instances for a pod, probing health
-// for each via the connector.
+// List returns all model instances for a pod, probing
+// health for each via the connector.
 func (s *Service) List(
 	ctx context.Context,
 	podName string,
-	conn domain.Connector,
 ) ([]ModelInstance, error) {
 	instances := s.listForPod(podName)
 	for i := range instances {
 		status, err := s.probeHealth(
-			ctx, &instances[i], conn,
+			ctx, &instances[i],
 		)
 		if err == nil {
 			instances[i].Status = status
@@ -31,26 +28,25 @@ func (s *Service) List(
 func (s *Service) Health(
 	ctx context.Context,
 	instanceID string,
-	conn domain.Connector,
 ) (ModelStatus, error) {
 	inst, ok := s.instances[instanceID]
 	if !ok {
 		return StatusError, ErrInstanceNotFound
 	}
-	return s.probeHealth(ctx, inst, conn)
+	return s.probeHealth(ctx, inst)
 }
 
 // probeHealth checks the vLLM /health endpoint via SSH.
 func (s *Service) probeHealth(
 	ctx context.Context,
 	inst *ModelInstance,
-	conn domain.Connector,
 ) (ModelStatus, error) {
 	cmd := fmt.Sprintf(
-		"curl -sf http://localhost:%d/health", inst.Port,
+		"curl -sf http://localhost:%d/health",
+		inst.Port,
 	)
 
-	stdout, _, err := conn.Exec(ctx, cmd)
+	stdout, _, err := s.conn.Exec(ctx, cmd)
 	if err != nil {
 		return StatusError, nil
 	}

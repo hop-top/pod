@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -10,22 +11,21 @@ import (
 
 func TestStop_SingleInstance(t *testing.T) {
 	conn := newFakeConnector()
-	conn.execStdout["python"] = "started"
+	conn.execStdout["nohup"] = "PID: 1\nstarted"
 
-	svc := NewService(NewRegistry())
 	pod := testPod()
+	svc := NewService(NewRegistry(), conn, pod)
 
 	inst, err := svc.Serve(
 		context.Background(),
 		"THUDM/GLM-4.5-9B-Chat",
 		DefaultServeOpts(),
-		pod, conn,
 	)
 	if err != nil {
 		t.Fatalf("Serve: %v", err)
 	}
 
-	err = svc.Stop(context.Background(), inst.ID, conn)
+	err = svc.Stop(context.Background(), inst.ID)
 	if err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
@@ -33,49 +33,53 @@ func TestStop_SingleInstance(t *testing.T) {
 	instances := svc.Instances()
 	stopped := instances[inst.ID]
 	if stopped.Status != StatusStopped {
-		t.Errorf("Status = %v, want stopped",
-			stopped.Status)
+		t.Errorf(
+			"Status = %v, want stopped",
+			stopped.Status,
+		)
 	}
 }
 
 func TestStop_NotFound(t *testing.T) {
-	svc := NewService(NewRegistry())
 	conn := newFakeConnector()
-	err := svc.Stop(
-		context.Background(), "bogus", conn,
-	)
+	pod := testPod()
+	svc := NewService(NewRegistry(), conn, pod)
+
+	err := svc.Stop(context.Background(), "bogus")
 	if err != ErrInstanceNotFound {
-		t.Errorf("err = %v, want ErrInstanceNotFound", err)
+		t.Errorf(
+			"err = %v, want ErrInstanceNotFound", err,
+		)
 	}
 }
 
 func TestStopAll(t *testing.T) {
 	conn := newFakeConnector()
-	conn.execStdout["python"] = "started"
+	conn.execStdout["nohup"] = "PID: 1\nstarted"
 
-	svc := NewService(NewRegistry())
 	pod := testPod()
+	svc := NewService(NewRegistry(), conn, pod)
 
 	opts := DefaultServeOpts()
 	opts.MemoryPct = 40
 
 	_, err := svc.Serve(
 		context.Background(),
-		"THUDM/GLM-4.5-9B-Chat", opts, pod, conn,
+		"THUDM/GLM-4.5-9B-Chat", opts,
 	)
 	if err != nil {
 		t.Fatalf("Serve 1: %v", err)
 	}
 	_, err = svc.Serve(
 		context.Background(),
-		"THUDM/GLM-4.5-9B-Chat", opts, pod, conn,
+		"THUDM/GLM-4.5-9B-Chat", opts,
 	)
 	if err != nil {
 		t.Fatalf("Serve 2: %v", err)
 	}
 
 	err = svc.StopAll(
-		context.Background(), "test-pod", conn,
+		context.Background(), "test-pod",
 	)
 	if err != nil {
 		t.Fatalf("StopAll: %v", err)
@@ -83,69 +87,71 @@ func TestStopAll(t *testing.T) {
 
 	for _, inst := range svc.Instances() {
 		if inst.Status != StatusStopped {
-			t.Errorf("instance %s: Status = %v, want stopped",
-				inst.ID, inst.Status)
+			t.Errorf(
+				"instance %s: Status = %v, "+
+					"want stopped",
+				inst.ID, inst.Status,
+			)
 		}
 	}
 }
 
 func TestStop_PortReuse(t *testing.T) {
 	conn := newFakeConnector()
-	conn.execStdout["python"] = "started"
+	conn.execStdout["nohup"] = "PID: 1\nstarted"
 
-	svc := NewService(NewRegistry())
 	pod := testPod()
+	svc := NewService(NewRegistry(), conn, pod)
 
 	opts := DefaultServeOpts()
 	opts.MemoryPct = 30
 
 	inst1, err := svc.Serve(
 		context.Background(),
-		"THUDM/GLM-4.5-9B-Chat", opts, pod, conn,
+		"THUDM/GLM-4.5-9B-Chat", opts,
 	)
 	if err != nil {
 		t.Fatalf("Serve 1: %v", err)
 	}
 	_, err = svc.Serve(
 		context.Background(),
-		"THUDM/GLM-4.5-9B-Chat", opts, pod, conn,
+		"THUDM/GLM-4.5-9B-Chat", opts,
 	)
 	if err != nil {
 		t.Fatalf("Serve 2: %v", err)
 	}
 
-	// Stop first instance.
-	err = svc.Stop(context.Background(), inst1.ID, conn)
+	err = svc.Stop(context.Background(), inst1.ID)
 	if err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
 
-	// Next serve should reuse the freed port.
 	inst3, err := svc.Serve(
 		context.Background(),
-		"THUDM/GLM-4.5-9B-Chat", opts, pod, conn,
+		"THUDM/GLM-4.5-9B-Chat", opts,
 	)
 	if err != nil {
 		t.Fatalf("Serve 3: %v", err)
 	}
 	if inst3.Port != inst1.Port {
-		t.Errorf("port = %d, want %d (reused)",
-			inst3.Port, inst1.Port)
+		t.Errorf(
+			"port = %d, want %d (reused)",
+			inst3.Port, inst1.Port,
+		)
 	}
 }
 
 func TestStop_SendsKill(t *testing.T) {
 	conn := newFakeConnector()
-	conn.execStdout["python"] = "PID: 12345\nstarted"
+	conn.execStdout["nohup"] = "PID: 12345\nstarted"
 
-	svc := NewService(NewRegistry())
 	pod := testPod()
+	svc := NewService(NewRegistry(), conn, pod)
 
 	inst, err := svc.Serve(
 		context.Background(),
 		"THUDM/GLM-4.5-9B-Chat",
 		DefaultServeOpts(),
-		pod, conn,
 	)
 	if err != nil {
 		t.Fatalf("Serve: %v", err)
@@ -154,9 +160,8 @@ func TestStop_SendsKill(t *testing.T) {
 		t.Fatalf("PID = %d, want 12345", inst.PID)
 	}
 
-	_ = svc.Stop(context.Background(), inst.ID, conn)
+	_ = svc.Stop(context.Background(), inst.ID)
 
-	// Check kill command was sent.
 	var found bool
 	for _, cmd := range conn.calls {
 		if strings.Contains(cmd, "kill 12345") {
@@ -169,51 +174,87 @@ func TestStop_SendsKill(t *testing.T) {
 	}
 }
 
-func TestStop_OtherPodUnaffected(t *testing.T) {
+func TestStop_KillError_NoPortFree(t *testing.T) {
 	conn := newFakeConnector()
-	conn.execStdout["python"] = "started"
+	conn.execStdout["nohup"] = "PID: 555\nstarted"
+	conn.execErr["kill 555"] = errors.New(
+		"operation not permitted",
+	)
 
-	svc := NewService(NewRegistry())
+	pod := testPod()
+	svc := NewService(NewRegistry(), conn, pod)
 
-	pod1 := testPod()
-	pod2 := &domain.Pod{
-		Name: "other-pod",
-		Spec: domain.PodSpec{
-			GPUs: domain.GPUSpec{Type: "H100", Count: 2},
-		},
-	}
-
-	_, err := svc.Serve(
+	inst, err := svc.Serve(
 		context.Background(),
 		"THUDM/GLM-4.5-9B-Chat",
 		DefaultServeOpts(),
-		pod1, conn,
+	)
+	if err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+
+	err = svc.Stop(context.Background(), inst.ID)
+	if err == nil {
+		t.Fatal("expected error when kill fails")
+	}
+
+	// Port should NOT be freed on kill failure.
+	instances := svc.Instances()
+	if instances[inst.ID].Status == StatusStopped {
+		t.Error(
+			"status should not be stopped on kill failure",
+		)
+	}
+}
+
+func TestStop_OtherPodUnaffected(t *testing.T) {
+	conn := newFakeConnector()
+	conn.execStdout["nohup"] = "PID: 1\nstarted"
+
+	pod1 := testPod()
+	svc1 := NewService(NewRegistry(), conn, pod1)
+
+	pod2 := &domain.Pod{
+		Name: "other-pod",
+		Spec: domain.PodSpec{
+			GPUs: domain.GPUSpec{
+				Type: "H100", Count: 2,
+			},
+		},
+	}
+	svc2 := NewService(NewRegistry(), conn, pod2)
+
+	_, err := svc1.Serve(
+		context.Background(),
+		"THUDM/GLM-4.5-9B-Chat",
+		DefaultServeOpts(),
 	)
 	if err != nil {
 		t.Fatalf("Serve pod1: %v", err)
 	}
-	_, err = svc.Serve(
+	_, err = svc2.Serve(
 		context.Background(),
 		"THUDM/GLM-4.5-9B-Chat",
 		DefaultServeOpts(),
-		pod2, conn,
 	)
 	if err != nil {
 		t.Fatalf("Serve pod2: %v", err)
 	}
 
-	err = svc.StopAll(
-		context.Background(), "test-pod", conn,
+	err = svc1.StopAll(
+		context.Background(), "test-pod",
 	)
 	if err != nil {
 		t.Fatalf("StopAll: %v", err)
 	}
 
-	// other-pod instance should still be active.
-	for _, inst := range svc.Instances() {
+	for _, inst := range svc2.Instances() {
 		if inst.PodName == "other-pod" &&
 			inst.Status == StatusStopped {
-			t.Error("other-pod instance should not be stopped")
+			t.Error(
+				"other-pod instance should not " +
+					"be stopped",
+			)
 		}
 	}
 }

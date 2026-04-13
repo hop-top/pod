@@ -8,17 +8,16 @@ import (
 
 func TestLogs_WithPID(t *testing.T) {
 	conn := newFakeConnector()
-	conn.execStdout["python"] = "PID: 999\nstarted"
+	conn.execStdout["nohup"] = "PID: 999\nstarted"
 	conn.execStdout["tail"] = "log line 1\nlog line 2\n"
 
-	svc := NewService(NewRegistry())
 	pod := testPod()
+	svc := NewService(NewRegistry(), conn, pod)
 
 	inst, err := svc.Serve(
 		context.Background(),
 		"THUDM/GLM-4.5-9B-Chat",
 		DefaultServeOpts(),
-		pod, conn,
 	)
 	if err != nil {
 		t.Fatalf("Serve: %v", err)
@@ -28,7 +27,7 @@ func TestLogs_WithPID(t *testing.T) {
 	}
 
 	reader, err := svc.Logs(
-		context.Background(), inst.ID, false, conn,
+		context.Background(), inst.ID, false,
 	)
 	if err != nil {
 		t.Fatalf("Logs: %v", err)
@@ -40,33 +39,50 @@ func TestLogs_WithPID(t *testing.T) {
 }
 
 func TestLogs_NotFound(t *testing.T) {
-	svc := NewService(NewRegistry())
 	conn := newFakeConnector()
+	pod := testPod()
+	svc := NewService(NewRegistry(), conn, pod)
+
 	_, err := svc.Logs(
-		context.Background(), "bogus", false, conn,
+		context.Background(), "bogus", false,
 	)
 	if err != ErrInstanceNotFound {
-		t.Errorf("err = %v, want ErrInstanceNotFound", err)
+		t.Errorf(
+			"err = %v, want ErrInstanceNotFound", err,
+		)
 	}
 }
 
 func TestLogsCommand_Follow(t *testing.T) {
-	cmd := logsCommand(123, true)
-	if cmd != "tail -f /proc/123/fd/1 2>/dev/null" {
-		t.Errorf("cmd = %q", cmd)
+	cmd := logsCommand(123, "mdl-abc", true)
+	want := "tail -f /proc/123/fd/1 2>/dev/null"
+	if cmd != want {
+		t.Errorf("cmd = %q, want %q", cmd, want)
 	}
 }
 
 func TestLogsCommand_NoFollow(t *testing.T) {
-	cmd := logsCommand(123, false)
-	if cmd != "tail -n 100 /proc/123/fd/1 2>/dev/null" {
-		t.Errorf("cmd = %q", cmd)
+	cmd := logsCommand(123, "mdl-abc", false)
+	want := "tail -n 100 /proc/123/fd/1 2>/dev/null"
+	if cmd != want {
+		t.Errorf("cmd = %q, want %q", cmd, want)
 	}
 }
 
 func TestLogsCommand_NoPID(t *testing.T) {
-	cmd := logsCommand(0, false)
-	if cmd != "tail -n 100 /tmp/vllm.log 2>/dev/null" {
-		t.Errorf("cmd = %q", cmd)
+	cmd := logsCommand(0, "mdl-abc12345", false)
+	want := "tail -n 100 " +
+		"/tmp/vllm-mdl-abc12345.log 2>/dev/null"
+	if cmd != want {
+		t.Errorf("cmd = %q, want %q", cmd, want)
+	}
+}
+
+func TestLogsCommand_NoPID_Follow(t *testing.T) {
+	cmd := logsCommand(0, "mdl-abc12345", true)
+	want := "tail -f " +
+		"/tmp/vllm-mdl-abc12345.log 2>/dev/null"
+	if cmd != want {
+		t.Errorf("cmd = %q, want %q", cmd, want)
 	}
 }

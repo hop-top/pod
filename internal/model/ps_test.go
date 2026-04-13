@@ -6,10 +6,12 @@ import (
 )
 
 func TestList_Empty(t *testing.T) {
-	svc := NewService(NewRegistry())
 	conn := newFakeConnector()
+	pod := testPod()
+	svc := NewService(NewRegistry(), conn, pod)
+
 	instances, err := svc.List(
-		context.Background(), "test-pod", conn,
+		context.Background(), "test-pod",
 	)
 	if err != nil {
 		t.Fatalf("List: %v", err)
@@ -21,25 +23,25 @@ func TestList_Empty(t *testing.T) {
 
 func TestList_WithInstances(t *testing.T) {
 	conn := newFakeConnector()
-	conn.execStdout["python"] = "started"
+	conn.execStdout["nohup"] = "PID: 1\nstarted"
 	conn.execStdout["curl"] = "ok"
 
-	svc := NewService(NewRegistry())
 	pod := testPod()
+	svc := NewService(NewRegistry(), conn, pod)
 
 	opts := DefaultServeOpts()
 	opts.MemoryPct = 50
 
 	_, err := svc.Serve(
 		context.Background(),
-		"THUDM/GLM-4.5-9B-Chat", opts, pod, conn,
+		"THUDM/GLM-4.5-9B-Chat", opts,
 	)
 	if err != nil {
 		t.Fatalf("Serve: %v", err)
 	}
 
 	instances, err := svc.List(
-		context.Background(), "test-pod", conn,
+		context.Background(), "test-pod",
 	)
 	if err != nil {
 		t.Fatalf("List: %v", err)
@@ -48,34 +50,39 @@ func TestList_WithInstances(t *testing.T) {
 		t.Fatalf("len = %d, want 1", len(instances))
 	}
 	if instances[0].Status != StatusReady {
-		t.Errorf("Status = %v, want ready",
-			instances[0].Status)
+		t.Errorf(
+			"Status = %v, want ready",
+			instances[0].Status,
+		)
 	}
 }
 
 func TestHealth_NotFound(t *testing.T) {
-	svc := NewService(NewRegistry())
 	conn := newFakeConnector()
+	pod := testPod()
+	svc := NewService(NewRegistry(), conn, pod)
+
 	_, err := svc.Health(
-		context.Background(), "bogus", conn,
+		context.Background(), "bogus",
 	)
 	if err != ErrInstanceNotFound {
-		t.Errorf("err = %v, want ErrInstanceNotFound", err)
+		t.Errorf(
+			"err = %v, want ErrInstanceNotFound", err,
+		)
 	}
 }
 
 func TestHealth_Unhealthy(t *testing.T) {
 	conn := newFakeConnector()
-	conn.execStdout["python"] = "started"
+	conn.execStdout["nohup"] = "PID: 1\nstarted"
 
-	svc := NewService(NewRegistry())
 	pod := testPod()
+	svc := NewService(NewRegistry(), conn, pod)
 
 	inst, err := svc.Serve(
 		context.Background(),
 		"THUDM/GLM-4.5-9B-Chat",
 		DefaultServeOpts(),
-		pod, conn,
 	)
 	if err != nil {
 		t.Fatalf("Serve: %v", err)
@@ -84,7 +91,7 @@ func TestHealth_Unhealthy(t *testing.T) {
 	// curl returns error -> unhealthy.
 	conn.execErr["curl"] = context.DeadlineExceeded
 	status, _ := svc.Health(
-		context.Background(), inst.ID, conn,
+		context.Background(), inst.ID,
 	)
 	if status != StatusError {
 		t.Errorf("Status = %v, want error", status)

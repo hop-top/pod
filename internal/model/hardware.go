@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"hop.top/pod/internal/domain"
@@ -79,6 +80,17 @@ func ValidateHardware(
 				),
 			},
 		}
+	}
+
+	// TODO: GPUSpec doesn't carry per-GPU VRAM yet.
+	// Once it does, compare tmpl.MinVRAM against actual.
+	if tmpl.MinVRAM > 0 {
+		slog.Warn(
+			"cannot verify VRAM requirement; "+
+				"pod VRAM unknown",
+			"model_min_vram_gb", tmpl.MinVRAM,
+			"gpu_type", podGPUs.Type,
+		)
 	}
 
 	return nil
