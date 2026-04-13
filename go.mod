@@ -2,7 +2,10 @@ module hop.top/pod
 
 go 1.26.1
 
-require hop.top/kit v0.3.0-alpha.1
+require (
+	gopkg.in/yaml.v3 v3.0.1
+	hop.top/kit v0.3.0-alpha.1
+)
 
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect
