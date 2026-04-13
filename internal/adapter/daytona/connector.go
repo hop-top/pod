@@ -1,0 +1,110 @@
+package daytona
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os/exec"
+
+	poddomain "hop.top/pod/internal/domain"
+)
+
+// Compile-time check.
+var _ poddomain.Connector = (*daytonaConnector)(nil)
+
+// daytonaConnector implements Connector via Daytona's native
+// SSH gateway.
+type daytonaConnector struct {
+	workspace string
+	run       runner
+}
+
+func (c *daytonaConnector) Exec(
+	ctx context.Context,
+	cmd string,
+) (string, string, error) {
+	stdout, stderr, err := c.run.Run(
+		ctx, "daytona",
+		"workspace", "exec", c.workspace, "--", cmd,
+	)
+	if err != nil {
+		return "", stderr, fmt.Errorf(
+			"daytona exec: %w", err,
+		)
+	}
+	return stdout, stderr, nil
+}
+
+func (c *daytonaConnector) Upload(
+	ctx context.Context,
+	local, remote string,
+) error {
+	_, stderr, err := c.run.Run(
+		ctx, "daytona",
+		"workspace", "cp", local,
+		c.workspace+":"+remote,
+	)
+	if err != nil {
+		return fmt.Errorf(
+			"daytona cp upload: %w\nstderr: %s",
+			err, stderr,
+		)
+	}
+	return nil
+}
+
+func (c *daytonaConnector) Download(
+	ctx context.Context,
+	remote, local string,
+) error {
+	_, stderr, err := c.run.Run(
+		ctx, "daytona",
+		"workspace", "cp",
+		c.workspace+":"+remote, local,
+	)
+	if err != nil {
+		return fmt.Errorf(
+			"daytona cp download: %w\nstderr: %s",
+			err, stderr,
+		)
+	}
+	return nil
+}
+
+// processCloser kills the underlying process on Close.
+type processCloser struct {
+	cmd *exec.Cmd
+}
+
+func (pc *processCloser) Close() error {
+	if pc.cmd.Process != nil {
+		return pc.cmd.Process.Kill()
+	}
+	return nil
+}
+
+func (c *daytonaConnector) Forward(
+	ctx context.Context,
+	localPort, remotePort int,
+) (io.Closer, error) {
+	cmd := exec.CommandContext(
+		ctx, "daytona",
+		"workspace", "forward",
+		c.workspace,
+		fmt.Sprintf(
+			"%d:%d", localPort, remotePort,
+		),
+	)
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf(
+			"daytona forward: %w", err,
+		)
+	}
+	return &processCloser{cmd: cmd}, nil
+}
+
+func (c *daytonaConnector) SSHConfig() *poddomain.SSHConfig {
+	return &poddomain.SSHConfig{
+		Host: c.workspace,
+	}
+}
