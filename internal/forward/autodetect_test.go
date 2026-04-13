@@ -2,16 +2,13 @@ package forward
 
 import (
 	"testing"
+
+	"hop.top/pod/tests/testutil"
 )
 
 func TestParseListeners(t *testing.T) {
-	output := []byte(
-		"State  Recv-Q Send-Q  Local Address:Port\n" +
-			"LISTEN 0      128     *:8888  *:*\n" +
-			"LISTEN 0      128     *:8741  *:*\n" +
-			"LISTEN 0      128     *:6006  *:*\n" +
-			"LISTEN 0      128     *:7860  *:*\n" +
-			"LISTEN 0      128     *:22    *:*\n",
+	output := testutil.LoadFixtureBytes(
+		t, "ss/services.txt",
 	)
 	detected := parseListeners(output)
 	if len(detected) != 4 {
@@ -49,7 +46,10 @@ func TestDetectedToMappings(t *testing.T) {
 	}
 	for _, m := range mappings {
 		if m.Local != m.Remote {
-			t.Errorf("local %d != remote %d", m.Local, m.Remote)
+			t.Errorf(
+				"local %d != remote %d",
+				m.Local, m.Remote,
+			)
 		}
 	}
 }

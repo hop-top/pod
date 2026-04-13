@@ -42,7 +42,7 @@ func TestWatch_DebounceAndSync(t *testing.T) {
 	runner := sshtest.NewFakeRunner()
 	// mkdir + rsync both succeed
 	runner.RunOutput["ssh"] = nil
-	runner.RunOutput["rsync"] = []byte(rsyncStatsOutput)
+	runner.RunOutput["rsync"] = loadRsyncStats(t)
 
 	svc := psync.NewRsyncService(runner)
 	w := newFakeWatcher()
@@ -100,7 +100,7 @@ func TestWatch_DebounceAndSync(t *testing.T) {
 func TestWatch_CancelStops(t *testing.T) {
 	runner := sshtest.NewFakeRunner()
 	runner.RunOutput["ssh"] = nil
-	runner.RunOutput["rsync"] = []byte(rsyncStatsOutput)
+	runner.RunOutput["rsync"] = loadRsyncStats(t)
 
 	svc := psync.NewRsyncService(runner)
 	w := newFakeWatcher()

@@ -1,0 +1,12 @@
+name: test-pod
+provider: mock
+image: ubuntu:22.04
+gpu:
+  type: A100
+  count: 4
+env:
+  FOO: bar
+storage:
+  - source: /data
+    target: /mnt/data
+    fstype: nfs

@@ -11,6 +11,7 @@ import (
 	"hop.top/pod/internal/adapter/mock"
 	"hop.top/pod/internal/cli"
 	"hop.top/pod/internal/domain"
+	"hop.top/pod/tests/testutil"
 )
 
 // testApp creates an App backed by a temporary SQLite DB and
@@ -250,16 +251,10 @@ func TestDestroyPod(t *testing.T) {
 func TestCreateFromSpecFile(t *testing.T) {
 	dir := t.TempDir()
 	specFile := filepath.Join(dir, "pod.yaml")
-	content := `name: file-pod
-provider: mock
-image: ubuntu:22.04
-gpu:
-  type: H100
-  count: 2
-env:
-  CUDA_VISIBLE_DEVICES: "0,1"
-`
-	if err := os.WriteFile(specFile, []byte(content), 0o644); err != nil {
+	content := testutil.LoadFixtureBytes(
+		t, "specs/cli-create.yaml",
+	)
+	if err := os.WriteFile(specFile, content, 0o644); err != nil {
 		t.Fatalf("write spec: %v", err)
 	}
 

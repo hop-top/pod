@@ -1,0 +1,5 @@
+
+Number of files: 200
+Number of regular files transferred: 142
+Total transferred file size: 2,300,000,000 bytes
+Total file size: 2,400,000,000 bytes
