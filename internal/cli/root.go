@@ -44,6 +44,9 @@ func (a *App) register() {
 	stopCmd := a.newStopCmd()
 	useCmd := a.newUseCmd()
 
+	launchCmd := a.newLaunchCmd()
+	agentCmd := a.newAgentCmd()
+
 	a.Root.Cmd.AddCommand(
 		createCmd,
 		destroyCmd,
@@ -53,6 +56,8 @@ func (a *App) register() {
 		stopCmd,
 		useCmd,
 		a.newAdapterCmd(),
+		launchCmd,
+		agentCmd,
 	)
 
 	// Aliases per spec.
