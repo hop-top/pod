@@ -174,6 +174,16 @@ func hydratePod(
 	createdAt, updatedAt string,
 	destroyedAt sql.NullString,
 ) (Pod, error) {
+	// Unmarshal JSON first, then override provider/status from
+	// indexed columns (authoritative over JSON blob).
+	if err := json.Unmarshal([]byte(specJSON), &p.Spec); err != nil {
+		return p, fmt.Errorf("unmarshal spec: %w", err)
+	}
+
+	if err := json.Unmarshal([]byte(metaJSON), &p.Metadata); err != nil {
+		return p, fmt.Errorf("unmarshal metadata: %w", err)
+	}
+
 	prov, err := ParsePodProvider(provider)
 	if err != nil {
 		return p, err
@@ -186,19 +196,21 @@ func hydratePod(
 	}
 	p.Status = st
 
-	if err := json.Unmarshal([]byte(specJSON), &p.Spec); err != nil {
-		return p, fmt.Errorf("unmarshal spec: %w", err)
+	p.CreatedAt, err = time.Parse(time.RFC3339, createdAt)
+	if err != nil {
+		return p, fmt.Errorf("parse created_at: %w", err)
 	}
 
-	if err := json.Unmarshal([]byte(metaJSON), &p.Metadata); err != nil {
-		return p, fmt.Errorf("unmarshal metadata: %w", err)
+	p.UpdatedAt, err = time.Parse(time.RFC3339, updatedAt)
+	if err != nil {
+		return p, fmt.Errorf("parse updated_at: %w", err)
 	}
-
-	p.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
-	p.UpdatedAt, _ = time.Parse(time.RFC3339, updatedAt)
 
 	if destroyedAt.Valid {
-		t, _ := time.Parse(time.RFC3339, destroyedAt.String)
+		t, err := time.Parse(time.RFC3339, destroyedAt.String)
+		if err != nil {
+			return p, fmt.Errorf("parse destroyed_at: %w", err)
+		}
 		p.DestroyedAt = &t
 	}
 
@@ -206,8 +218,14 @@ func hydratePod(
 }
 
 func bindPod(p Pod) ([]string, []any) {
-	specJSON, _ := json.Marshal(p.Spec)
-	metaJSON, _ := json.Marshal(p.Metadata)
+	specJSON, err := json.Marshal(p.Spec)
+	if err != nil {
+		panic(fmt.Sprintf("marshal pod spec: %v", err))
+	}
+	metaJSON, err := json.Marshal(p.Metadata)
+	if err != nil {
+		panic(fmt.Sprintf("marshal pod metadata: %v", err))
+	}
 
 	var destroyedAt *string
 	if p.DestroyedAt != nil {

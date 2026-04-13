@@ -70,7 +70,7 @@ func (a *Adapter) Create(ctx context.Context, spec poddomain.PodSpec) (*poddomai
 	return pod, &mockConnector{}, nil
 }
 
-func (a *Adapter) Destroy(_ context.Context, id string, _ poddomain.DestroyOpts) error {
+func (a *Adapter) Destroy(ctx context.Context, id string, _ poddomain.DestroyOpts) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
@@ -82,7 +82,7 @@ func (a *Adapter) Destroy(_ context.Context, id string, _ poddomain.DestroyOpts)
 	if a.sm != nil {
 		from := poddomain.StatusToState(pod.Status)
 		to := poddomain.StateDestroyed
-		if err := a.sm.Transition(context.Background(), from, to, false); err != nil {
+		if err := a.sm.Transition(ctx, from, to, false); err != nil {
 			return err
 		}
 	}

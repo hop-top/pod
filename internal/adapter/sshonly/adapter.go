@@ -37,13 +37,16 @@ type Adapter struct {
 	pinger Pinger
 }
 
-// New creates an SSH-only adapter.
-func New(sm *domain.StateMachine, pinger Pinger) *Adapter {
+// New creates an SSH-only adapter. pinger must not be nil.
+func New(sm *domain.StateMachine, pinger Pinger) (*Adapter, error) {
+	if pinger == nil {
+		return nil, fmt.Errorf("sshonly: pinger must not be nil")
+	}
 	return &Adapter{
 		pods:   make(map[string]sshOverrides),
 		sm:     sm,
 		pinger: pinger,
-	}
+	}, nil
 }
 
 func (a *Adapter) Provider() poddomain.PodProvider {
@@ -136,8 +139,9 @@ func (a *Adapter) Start(
 	}, nil), nil
 }
 
-// Stop is advisory — marks status via state machine but does
-// not actually power down the machine.
+// Stop is advisory — returns nil without acting. The user
+// manages their own machine power. State transitions are
+// handled by PodService, not the adapter.
 func (a *Adapter) Stop(
 	_ context.Context, _ string,
 ) error {

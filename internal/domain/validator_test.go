@@ -75,6 +75,28 @@ func TestPodValidator_GPUCountWithoutType(t *testing.T) {
 	}
 }
 
+func TestPodValidator_NegativeGPUCount(t *testing.T) {
+	v := &PodValidator{}
+	p := Pod{Spec: PodSpec{GPUs: GPUSpec{Count: -3}}}
+	err := v.Validate(context.Background(), p)
+	if err == nil {
+		t.Fatal("expected error for negative GPU count")
+	}
+	ve := &ValidationError{}
+	if !errors.As(err, &ve) {
+		t.Fatalf("expected ValidationError, got: %T", err)
+	}
+	found := false
+	for _, f := range ve.Fields {
+		if f.Field == "spec.gpus.count" && f.Reason == "must be >= 0" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("expected 'must be >= 0' error, got: %+v", ve.Fields)
+	}
+}
+
 func TestPodValidator_MultipleViolations(t *testing.T) {
 	v := &PodValidator{}
 	// Can't trigger both GPU errors simultaneously with

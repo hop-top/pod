@@ -18,6 +18,9 @@ func NewRegistry() *Registry {
 
 // Register adds an adapter for the given provider.
 func (r *Registry) Register(a Adapter) {
+	if r.adapters == nil {
+		r.adapters = make(map[PodProvider]Adapter)
+	}
 	r.adapters[a.Provider()] = a
 }
 

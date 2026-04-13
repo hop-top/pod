@@ -124,15 +124,25 @@ func TestIntegration_ListByProvider(t *testing.T) {
 	ctx := context.Background()
 	comp, adapter := bootstrapTest(t)
 
-	p1, _, _ := adapter.Create(ctx, poddomain.PodSpec{
+	p1, _, err := adapter.Create(ctx, poddomain.PodSpec{
 		Provider: poddomain.ProviderMock, Name: "mock-1",
 	})
-	comp.Service.Create(ctx, p1)
+	if err != nil {
+		t.Fatalf("adapter.Create mock-1: %v", err)
+	}
+	if err := comp.Service.Create(ctx, p1); err != nil {
+		t.Fatalf("Service.Create mock-1: %v", err)
+	}
 
-	p2, _, _ := adapter.Create(ctx, poddomain.PodSpec{
+	p2, _, err := adapter.Create(ctx, poddomain.PodSpec{
 		Provider: poddomain.ProviderMock, Name: "mock-2",
 	})
-	comp.Service.Create(ctx, p2)
+	if err != nil {
+		t.Fatalf("adapter.Create mock-2: %v", err)
+	}
+	if err := comp.Service.Create(ctx, p2); err != nil {
+		t.Fatalf("Service.Create mock-2: %v", err)
+	}
 
 	pods, err := comp.Repo.ListByProvider(ctx, poddomain.ProviderMock)
 	if err != nil {

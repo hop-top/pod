@@ -23,6 +23,15 @@ func (f *fakePinger) Ping(
 	return f.err
 }
 
+func mustNew(t *testing.T, pinger Pinger) *Adapter {
+	t.Helper()
+	a, err := New(nil, pinger)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return a
+}
+
 func validSpec() poddomain.PodSpec {
 	return poddomain.PodSpec{
 		Provider: poddomain.ProviderSSH,
@@ -38,7 +47,7 @@ func validSpec() poddomain.PodSpec {
 
 func TestCreate(t *testing.T) {
 	p := &fakePinger{}
-	a := New(nil, p)
+	a := mustNew(t, p)
 
 	pod, conn, err := a.Create(context.Background(), validSpec())
 	if err != nil {
@@ -86,7 +95,7 @@ func TestCreate(t *testing.T) {
 
 func TestCreateDefaults(t *testing.T) {
 	p := &fakePinger{}
-	a := New(nil, p)
+	a := mustNew(t, p)
 
 	spec := poddomain.PodSpec{
 		Provider: poddomain.ProviderSSH,
@@ -122,7 +131,7 @@ func TestCreateDefaults(t *testing.T) {
 
 func TestCreateMissingHost(t *testing.T) {
 	p := &fakePinger{}
-	a := New(nil, p)
+	a := mustNew(t, p)
 
 	spec := poddomain.PodSpec{
 		Provider:  poddomain.ProviderSSH,
@@ -136,7 +145,7 @@ func TestCreateMissingHost(t *testing.T) {
 
 func TestCreateNilOverrides(t *testing.T) {
 	p := &fakePinger{}
-	a := New(nil, p)
+	a := mustNew(t, p)
 
 	spec := poddomain.PodSpec{Provider: poddomain.ProviderSSH}
 	_, _, err := a.Create(context.Background(), spec)
@@ -147,7 +156,7 @@ func TestCreateNilOverrides(t *testing.T) {
 
 func TestStartReachable(t *testing.T) {
 	p := &fakePinger{}
-	a := New(nil, p)
+	a := mustNew(t, p)
 
 	pod, _, err := a.Create(context.Background(), validSpec())
 	if err != nil {
@@ -165,7 +174,7 @@ func TestStartReachable(t *testing.T) {
 
 func TestStartUnreachable(t *testing.T) {
 	p := &fakePinger{}
-	a := New(nil, p)
+	a := mustNew(t, p)
 
 	pod, _, err := a.Create(context.Background(), validSpec())
 	if err != nil {
@@ -181,7 +190,7 @@ func TestStartUnreachable(t *testing.T) {
 
 func TestStartNotFound(t *testing.T) {
 	p := &fakePinger{}
-	a := New(nil, p)
+	a := mustNew(t, p)
 
 	_, err := a.Start(context.Background(), "nope")
 	if err == nil {
@@ -190,14 +199,14 @@ func TestStartNotFound(t *testing.T) {
 }
 
 func TestStop(t *testing.T) {
-	a := New(nil, &fakePinger{})
+	a := mustNew(t, &fakePinger{})
 	if err := a.Stop(context.Background(), "any"); err != nil {
 		t.Fatalf("stop should be advisory: %v", err)
 	}
 }
 
 func TestDestroy(t *testing.T) {
-	a := New(nil, &fakePinger{})
+	a := mustNew(t, &fakePinger{})
 	err := a.Destroy(
 		context.Background(), "any", poddomain.DestroyOpts{},
 	)
@@ -208,7 +217,7 @@ func TestDestroy(t *testing.T) {
 
 func TestConnect(t *testing.T) {
 	p := &fakePinger{}
-	a := New(nil, p)
+	a := mustNew(t, p)
 
 	pod, _, err := a.Create(context.Background(), validSpec())
 	if err != nil {
@@ -236,7 +245,7 @@ func TestConnect(t *testing.T) {
 }
 
 func TestConnectNotFound(t *testing.T) {
-	a := New(nil, &fakePinger{})
+	a := mustNew(t, &fakePinger{})
 	_, err := a.Connect(context.Background(), "nope")
 	if err == nil {
 		t.Fatal("expected error for unknown pod")
@@ -244,11 +253,18 @@ func TestConnectNotFound(t *testing.T) {
 }
 
 func TestProviderSSH(t *testing.T) {
-	a := New(nil, &fakePinger{})
+	a := mustNew(t, &fakePinger{})
 	if a.Provider() != poddomain.ProviderSSH {
 		t.Errorf(
 			"provider = %v, want %v",
 			a.Provider(), poddomain.ProviderSSH,
 		)
+	}
+}
+
+func TestNew_NilPinger(t *testing.T) {
+	_, err := New(nil, nil)
+	if err == nil {
+		t.Fatal("expected error for nil pinger")
 	}
 }

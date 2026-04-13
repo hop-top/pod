@@ -56,6 +56,14 @@ func TestPodStatus_StringOutOfRange(t *testing.T) {
 	}
 }
 
+func TestPodStatus_StringNegative(t *testing.T) {
+	s := PodStatus(-1)
+	got := s.String()
+	if got != "PodStatus(-1)" {
+		t.Errorf("String() = %q, want %q", got, "PodStatus(-1)")
+	}
+}
+
 func TestPodProvider_StringRoundTrip(t *testing.T) {
 	tests := []struct {
 		provider PodProvider
@@ -97,6 +105,14 @@ func TestPodProvider_StringOutOfRange(t *testing.T) {
 	got := p.String()
 	if got != "PodProvider(99)" {
 		t.Errorf("String() = %q, want %q", got, "PodProvider(99)")
+	}
+}
+
+func TestPodProvider_StringNegative(t *testing.T) {
+	p := PodProvider(-1)
+	got := p.String()
+	if got != "PodProvider(-1)" {
+		t.Errorf("String() = %q, want %q", got, "PodProvider(-1)")
 	}
 }
 

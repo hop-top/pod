@@ -43,6 +43,13 @@ type PodValidator struct{}
 func (v *PodValidator) Validate(_ context.Context, p Pod) error {
 	var errs []FieldError
 
+	if p.Spec.GPUs.Count < 0 {
+		errs = append(errs, FieldError{
+			Field:  "spec.gpus.count",
+			Reason: "must be >= 0",
+		})
+	}
+
 	if p.Spec.GPUs.Type != "" && p.Spec.GPUs.Count <= 0 {
 		errs = append(errs, FieldError{
 			Field:      "spec.gpus.count",

@@ -28,7 +28,7 @@ var podStatusNames = [...]string{
 }
 
 func (s PodStatus) String() string {
-	if int(s) < len(podStatusNames) {
+	if int(s) >= 0 && int(s) < len(podStatusNames) {
 		return podStatusNames[s]
 	}
 	return fmt.Sprintf("PodStatus(%d)", s)
@@ -64,7 +64,7 @@ var podProviderNames = [...]string{
 }
 
 func (p PodProvider) String() string {
-	if int(p) < len(podProviderNames) {
+	if int(p) >= 0 && int(p) < len(podProviderNames) {
 		return podProviderNames[p]
 	}
 	return fmt.Sprintf("PodProvider(%d)", p)

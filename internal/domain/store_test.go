@@ -77,8 +77,12 @@ func TestSQLitePodRepo_ListByProvider(t *testing.T) {
 	p2 := testPod("p2", "ssh-pod")
 	p2.Spec.Provider = ProviderSSH
 
-	repo.Create(ctx, p1)
-	repo.Create(ctx, p2)
+	if err := repo.Create(ctx, p1); err != nil {
+		t.Fatalf("Create p1: %v", err)
+	}
+	if err := repo.Create(ctx, p2); err != nil {
+		t.Fatalf("Create p2: %v", err)
+	}
 
 	pods, err := repo.ListByProvider(ctx, ProviderMock)
 	if err != nil {
