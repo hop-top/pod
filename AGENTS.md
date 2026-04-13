@@ -19,17 +19,19 @@ Member of hop.top family. See docs/ for full design.
 ```text
 cmd/pod/         # entrypoint
 internal/
-  cli/           # command definitions (kit/cli)
+  cli/           # CLI commands + adapter install
   config/        # kit/config wrapper
   model/         # vLLM model management
-  ssh/           # SSH, tmux, dotfiles, port-fwd
+  ssh/           # SSH client, config, dotfiles, tmux, ports
+  ssh/sshtest/   # exported test fakes
   sync/          # file push/pull/watch
+  forward/       # port forwarding + auto-detect
+  top/           # live resource monitoring
   launch/        # tool launcher (IDE + agent)
   naming/        # dict + format token system
-  provider/      # SkyPilot abstraction
-  agent/         # built-in chat agent
+  domain/        # pod types, adapters, bootstrap
+  adapter/       # mock, skypilot, sshonly, daytona, e2b
   spec/          # YAML spec loader
-  storage/       # NFS/network mount
 ```
 
 ## Rules
@@ -47,11 +49,13 @@ internal/
 |-----|------|
 | CLI design | docs/plans/2026-04-13-cli-design/design.md |
 | Story samples | docs/plans/2026-04-13-cli-design/story-samples.md |
+| Features | docs/features/ |
 | Personas | docs/personas/ |
 | User stories | docs/stories/ |
 | ADRs | docs/adr/ |
 | Open decisions | docs/adr/OPEN-DECISIONS.md |
 | Roadmap | docs/ROADMAP.md |
+| Changelog | CHANGELOG.md |
 | Test fixtures | tests/fixtures/ |
 
 ## Commands (top-level)
