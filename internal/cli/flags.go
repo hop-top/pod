@@ -1,0 +1,38 @@
+// Package cli implements the pod command-line interface using
+// kit/cli. All cloud operations go through PodService.
+package cli
+
+import "github.com/spf13/cobra"
+
+// addSpecFlags registers create-time pod spec flags on cmd.
+func addSpecFlags(cmd *cobra.Command) {
+	cmd.Flags().StringP("file", "f", "",
+		"Path to pod.yaml spec file")
+	cmd.Flags().String("name", "",
+		"Pod name (overrides spec file)")
+	cmd.Flags().String("provider", "",
+		"Compute provider (skypilot, ssh, mock, daytona, e2b)")
+	cmd.Flags().String("image", "",
+		"Container image")
+	cmd.Flags().String("gpu", "",
+		"GPU type (e.g. A100, H100)")
+	cmd.Flags().Int("gpu-count", 0,
+		"Number of GPUs")
+	cmd.Flags().Bool("dry-run", false,
+		"Print plan without provisioning")
+}
+
+// addDestroyFlags registers destroy-specific flags.
+func addDestroyFlags(cmd *cobra.Command) {
+	cmd.Flags().Bool("force", false,
+		"Force destroy without confirmation")
+	cmd.Flags().Bool("keep-storage", false,
+		"Preserve attached storage volumes")
+}
+
+// addFormatFlag registers --format on a single command
+// (for commands that don't inherit from root).
+func addFormatFlag(cmd *cobra.Command) {
+	cmd.Flags().String("format", "table",
+		"Output format (table, json, yaml, wide)")
+}
