@@ -62,12 +62,18 @@ func (f *FakeRunner) Run(
 ) ([]byte, error) {
 	f.record(name, args)
 	k := f.key(name, args)
+	// exact key match
 	if err, ok := f.RunErr[k]; ok {
 		return f.RunOutput[k], err
 	}
+	if out, ok := f.RunOutput[k]; ok {
+		return out, nil
+	}
 	// fall back to name-only lookup
-	if out, ok := f.RunOutput[name]; ok {
-		return out, f.RunErr[name]
+	out := f.RunOutput[name]
+	err := f.RunErr[name]
+	if out != nil || err != nil {
+		return out, err
 	}
 	return nil, nil
 }
