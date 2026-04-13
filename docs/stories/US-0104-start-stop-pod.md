@@ -34,7 +34,8 @@ and resume later so that I save costs while preserving state.
 
 ### E2E
 
-- `tests/e2e/pod_lifecycle_test.go` — NOT YET IMPLEMENTED
+- `tests/e2e/lifecycle_test.go::TestE2E_FullLifecycle`
+- `tests/e2e/errors_test.go::TestE2E_Errors_StopStoppedPod`
 
 
 ### Unit
@@ -45,7 +46,8 @@ and resume later so that I save costs while preserving state.
 
 | Scenario | Criteria | Test | Status |
 |----------|----------|------|--------|
-| 1 | Stop preserves state | — | Planned |
-| 2 | Start resumes | — | Planned |
+| 1 | Stop preserves state | `lifecycle_test.go::TestE2E_FullLifecycle` | Done |
+| 2 | Start resumes | `lifecycle_test.go::TestE2E_FullLifecycle` | Done |
 | 3 | Graceful model stop | — | Planned |
 | 4 | Force stop | — | Planned |
+| Err | Stop stopped pod | `errors_test.go::TestE2E_Errors_StopStoppedPod` | Done |

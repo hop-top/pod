@@ -30,7 +30,7 @@ that subsequent commands target the correct pod.
 
 ### E2E
 
-- `tests/e2e/pod_lifecycle_test.go` — NOT YET IMPLEMENTED
+- `tests/e2e/lifecycle_test.go::TestE2E_ActivePodSwitching`
 
 
 ### Unit
@@ -41,6 +41,6 @@ that subsequent commands target the correct pod.
 
 | Scenario | Criteria | Test | Status |
 |----------|----------|------|--------|
-| 1 | Switch context | — | Planned |
+| 1 | Switch context | `lifecycle_test.go::TestE2E_ActivePodSwitching` | Done |
 | 2 | Show current | — | Planned |
 | 3 | Invalid pod error | — | Planned |

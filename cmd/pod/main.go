@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"hop.top/pod/internal/adapter/daytona"
+	dockeradapter "hop.top/pod/internal/adapter/docker"
 	"hop.top/pod/internal/adapter/e2b"
 	"hop.top/pod/internal/adapter/mock"
 	"hop.top/pod/internal/adapter/skypilot"
@@ -64,6 +65,12 @@ func discoverAdapters() []domain.Adapter {
 	if _, err := exec.LookPath("daytona"); err == nil {
 		adapters = append(adapters,
 			daytona.New(nil))
+	}
+
+	// Docker: available if `docker` binary in PATH.
+	if _, err := exec.LookPath("docker"); err == nil {
+		adapters = append(adapters,
+			dockeradapter.New())
 	}
 
 	// E2B: available if E2B_API_KEY is set.

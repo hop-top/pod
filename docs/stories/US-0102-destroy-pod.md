@@ -37,7 +37,7 @@ resources so that I stop incurring costs when done.
 
 ### E2E
 
-- `tests/e2e/pod_lifecycle_test.go` — NOT YET IMPLEMENTED
+- `tests/e2e/lifecycle_test.go::TestE2E_FullLifecycle`
 
 
 ### Unit
@@ -48,7 +48,7 @@ resources so that I stop incurring costs when done.
 
 | Scenario | Criteria | Test | Status |
 |----------|----------|------|--------|
-| 1 | Destroy with confirmation | — | Planned |
+| 1 | Destroy with confirmation | `lifecycle_test.go::TestE2E_FullLifecycle` | Done |
 | 2 | Force destroy | — | Planned |
 | 3 | Keep storage | — | Planned |
 | 4 | Stop models before destroy | — | Planned |

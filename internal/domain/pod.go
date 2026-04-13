@@ -53,6 +53,7 @@ const (
 	ProviderMock
 	ProviderDaytona
 	ProviderE2B
+	ProviderDocker
 )
 
 var podProviderNames = [...]string{
@@ -61,6 +62,7 @@ var podProviderNames = [...]string{
 	"mock",
 	"daytona",
 	"e2b",
+	"docker",
 }
 
 func (p PodProvider) String() string {
