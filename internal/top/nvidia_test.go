@@ -2,11 +2,12 @@ package top
 
 import (
 	"testing"
+
+	"hop.top/pod/tests/testutil"
 )
 
 func TestParseNvidiaSMI_TwoGPUs(t *testing.T) {
-	input := `82 %, 39117 MiB, 81920 MiB, 72
-61 %, 29798 MiB, 81920 MiB, 68`
+	input := testutil.LoadFixture(t, "nvidia/2gpu.csv")
 
 	gpus, err := ParseNvidiaSMI(input)
 	if err != nil {
@@ -17,23 +18,35 @@ func TestParseNvidiaSMI_TwoGPUs(t *testing.T) {
 	}
 
 	if gpus[0].Utilization != 82 {
-		t.Errorf("gpu0 util = %v, want 82", gpus[0].Utilization)
+		t.Errorf(
+			"gpu0 util = %v, want 82",
+			gpus[0].Utilization,
+		)
 	}
 	if gpus[0].Temperature != 72 {
-		t.Errorf("gpu0 temp = %d, want 72", gpus[0].Temperature)
+		t.Errorf(
+			"gpu0 temp = %d, want 72",
+			gpus[0].Temperature,
+		)
 	}
-	// 39117 MiB ≈ 38.2 GB
-	if gpus[0].VRAMUsed < 38.0 || gpus[0].VRAMUsed > 39.0 {
-		t.Errorf("gpu0 vram_used = %.1f, want ~38.2",
-			gpus[0].VRAMUsed)
+	// 39117 MiB ~ 38.2 GB
+	if gpus[0].VRAMUsed < 38.0 ||
+		gpus[0].VRAMUsed > 39.0 {
+		t.Errorf(
+			"gpu0 vram_used = %.1f, want ~38.2",
+			gpus[0].VRAMUsed,
+		)
 	}
 	if gpus[1].Index != 1 {
-		t.Errorf("gpu1 index = %d, want 1", gpus[1].Index)
+		t.Errorf(
+			"gpu1 index = %d, want 1",
+			gpus[1].Index,
+		)
 	}
 }
 
 func TestParseNvidiaSMI_SingleGPU(t *testing.T) {
-	input := "95 %, 76800 MiB, 81920 MiB, 80"
+	input := testutil.LoadFixture(t, "nvidia/1gpu.csv")
 	gpus, err := ParseNvidiaSMI(input)
 	if err != nil {
 		t.Fatalf("error: %v", err)
@@ -44,7 +57,10 @@ func TestParseNvidiaSMI_SingleGPU(t *testing.T) {
 }
 
 func TestParseNvidiaSMI_NotFound(t *testing.T) {
-	gpus, err := ParseNvidiaSMI("nvidia-smi not found")
+	input := testutil.LoadFixture(
+		t, "nvidia/not-found.txt",
+	)
+	gpus, err := ParseNvidiaSMI(input)
 	if err != nil {
 		t.Fatalf("error: %v", err)
 	}
@@ -64,7 +80,10 @@ func TestParseNvidiaSMI_Empty(t *testing.T) {
 }
 
 func TestParseNvidiaSMI_BadFormat(t *testing.T) {
-	_, err := ParseNvidiaSMI("bad data here")
+	input := testutil.LoadFixture(
+		t, "nvidia/bad-format.txt",
+	)
+	_, err := ParseNvidiaSMI(input)
 	if err == nil {
 		t.Error("expected error for bad format")
 	}

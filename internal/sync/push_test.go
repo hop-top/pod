@@ -8,6 +8,7 @@ import (
 	"hop.top/pod/internal/domain"
 	"hop.top/pod/internal/ssh/sshtest"
 	psync "hop.top/pod/internal/sync"
+	"hop.top/pod/tests/testutil"
 )
 
 func testPod() *domain.Pod {
@@ -26,17 +27,19 @@ func testConn() *domain.SSHConfig {
 	}
 }
 
-const rsyncStatsOutput = `Number of files: 150
-Number of regular files transferred: 142
-Total transferred file size: 2,300,000,000 bytes
-`
+func loadPushStats(t *testing.T) []byte {
+	t.Helper()
+	return testutil.LoadFixtureBytes(
+		t, "rsync/push-stats.txt",
+	)
+}
 
 func TestPush(t *testing.T) {
 	runner := sshtest.NewFakeRunner()
 	// mkdir succeeds
 	runner.RunOutput["ssh"] = nil
 	// rsync returns stats
-	runner.RunOutput["rsync"] = []byte(rsyncStatsOutput)
+	runner.RunOutput["rsync"] = loadPushStats(t)
 
 	svc := psync.NewRsyncService(runner)
 
@@ -87,7 +90,7 @@ func TestPush(t *testing.T) {
 
 func TestPush_DryRun(t *testing.T) {
 	runner := sshtest.NewFakeRunner()
-	runner.RunOutput["rsync"] = []byte(rsyncStatsOutput)
+	runner.RunOutput["rsync"] = loadPushStats(t)
 
 	svc := psync.NewRsyncService(runner)
 
@@ -114,7 +117,7 @@ func TestPush_DryRun(t *testing.T) {
 
 func TestPush_Delete(t *testing.T) {
 	runner := sshtest.NewFakeRunner()
-	runner.RunOutput["rsync"] = []byte(rsyncStatsOutput)
+	runner.RunOutput["rsync"] = loadPushStats(t)
 
 	svc := psync.NewRsyncService(runner)
 
@@ -141,7 +144,7 @@ func TestPush_Delete(t *testing.T) {
 
 func TestPush_CustomExcludes(t *testing.T) {
 	runner := sshtest.NewFakeRunner()
-	runner.RunOutput["rsync"] = []byte(rsyncStatsOutput)
+	runner.RunOutput["rsync"] = loadPushStats(t)
 
 	svc := psync.NewRsyncService(runner)
 
@@ -174,7 +177,7 @@ func TestPush_CustomExcludes(t *testing.T) {
 
 func TestPush_NonStandardPort(t *testing.T) {
 	runner := sshtest.NewFakeRunner()
-	runner.RunOutput["rsync"] = []byte(rsyncStatsOutput)
+	runner.RunOutput["rsync"] = loadPushStats(t)
 
 	svc := psync.NewRsyncService(runner)
 	conn := testConn()

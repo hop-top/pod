@@ -3,15 +3,14 @@ package sync
 import (
 	"testing"
 	"time"
+
+	"hop.top/pod/tests/testutil"
 )
 
 func TestParseStats(t *testing.T) {
-	output := []byte(`
-Number of files: 200
-Number of regular files transferred: 142
-Total transferred file size: 2,300,000,000 bytes
-Total file size: 2,400,000,000 bytes
-`)
+	output := testutil.LoadFixtureBytes(
+		t, "rsync/stats.txt",
+	)
 	elapsed := 48 * time.Second
 	st := parseStats(output, elapsed)
 
@@ -19,17 +18,24 @@ Total file size: 2,400,000,000 bytes
 		t.Errorf("files = %d; want 142", st.Files)
 	}
 	if st.Bytes != 2_300_000_000 {
-		t.Errorf("bytes = %d; want 2300000000", st.Bytes)
+		t.Errorf(
+			"bytes = %d; want 2300000000", st.Bytes,
+		)
 	}
 	if st.Elapsed != elapsed {
-		t.Errorf("elapsed = %v; want %v", st.Elapsed, elapsed)
+		t.Errorf(
+			"elapsed = %v; want %v",
+			st.Elapsed, elapsed,
+		)
 	}
 }
 
 func TestParseStats_Empty(t *testing.T) {
 	st := parseStats(nil, time.Second)
 	if st.Files != 0 || st.Bytes != 0 {
-		t.Errorf("expected zero stats; got %+v", st)
+		t.Errorf(
+			"expected zero stats; got %+v", st,
+		)
 	}
 }
 

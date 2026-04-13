@@ -1,0 +1,8 @@
+name: file-pod
+provider: mock
+image: ubuntu:22.04
+gpu:
+  type: H100
+  count: 2
+env:
+  CUDA_VISIBLE_DEVICES: "0,1"

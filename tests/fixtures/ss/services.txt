@@ -1,0 +1,6 @@
+State  Recv-Q Send-Q  Local Address:Port
+LISTEN 0      128     *:8888  *:*
+LISTEN 0      128     *:8741  *:*
+LISTEN 0      128     *:6006  *:*
+LISTEN 0      128     *:7860  *:*
+LISTEN 0      128     *:22    *:*
