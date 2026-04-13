@@ -1,0 +1,21 @@
+# Gen-1 Pokemon names
+bulbasaur
+charmander
+squirtle
+pikachu
+eevee
+jigglypuff
+meowth
+psyduck
+snorlax
+gengar
+ditto
+magikarp
+gyarados
+lapras
+dragonite
+mew
+vulpix
+abra
+machop
+geodude

@@ -1,0 +1,21 @@
+# Scientist names
+newton
+einstein
+curie
+darwin
+tesla
+galileo
+kepler
+hawking
+feynman
+turing
+lovelace
+hopper
+bohr
+planck
+maxwell
+faraday
+pasteur
+euler
+gauss
+dirac
