@@ -1,0 +1,22 @@
+pod:
+  name:
+    dict: nato
+    fmt: "%name%-%provider%-%region%"
+
+launch:
+  tool: ""
+
+vllm:
+  build: release
+
+env:
+  sync: true
+  keys:
+    - HF_TOKEN
+    - POD_API_KEY
+    - DATADOG_API_KEY
+
+ssh:
+  dotfiles: false
+  persistent_session: true
+  auto_forward: false

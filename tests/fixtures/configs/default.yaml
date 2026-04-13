@@ -1,0 +1,24 @@
+pod:
+  name:
+    dict: docker
+    fmt: "%name%"
+
+launch:
+  tool: ""
+
+vllm:
+  build: release
+
+env:
+  sync: false
+  keys:
+    - HF_TOKEN
+    - POD_API_KEY
+
+ssh:
+  dotfiles: true
+  persistent_session: true
+  auto_forward: true
+  forward_ports:
+    - 8888   # jupyter
+    - 6006   # tensorboard

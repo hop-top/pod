@@ -1,0 +1,4 @@
+provider: runpod
+gpus: A100:1
+image: ubuntu-22.04-cuda-12.2
+vllm_build: release

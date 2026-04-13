@@ -1,0 +1,94 @@
+# https://taskfile.dev
+version: '3'
+
+vars:
+  DOCS_DIR: docs
+  FIXTURES_DIR: tests/fixtures
+
+tasks:
+  # === Setup ===
+
+  setup:
+    desc: Install all dev tools
+    cmds:
+      - task: setup:task
+      - task: setup:lint
+
+  setup:lint:
+    desc: Install doc linting tools
+    cmds:
+      - brew install markdownlint-cli2 vale lychee
+    status:
+      - which markdownlint-cli2
+      - which vale
+      - which lychee
+
+  setup:task:
+    desc: Install task runner
+    cmds:
+      - brew install go-task
+    status:
+      - which task
+
+  # === Lint ===
+
+  lint:
+    desc: Run all linters
+    cmds:
+      - task: lint:md
+      - task: lint:prose
+      - task: lint:links
+
+  lint:md:
+    desc: Lint markdown files
+    deps: [setup:lint]
+    cmds:
+      - markdownlint-cli2 "{{.DOCS_DIR}}/**/*.md" "*.md"
+
+  lint:prose:
+    desc: Check prose style with Vale
+    deps: [setup:lint, vale:sync]
+    cmds:
+      - vale --config .vale.ini {{.DOCS_DIR}}/
+
+  vale:sync:
+    desc: Download Vale packages
+    cmds:
+      - vale sync
+    status:
+      - test -d .vale/styles/Google
+      - test -d .vale/styles/write-good
+
+  lint:links:
+    desc: Check for broken links (internal + external)
+    deps: [setup:lint]
+    cmds:
+      - lychee --config .lychee.toml "{{.DOCS_DIR}}/**/*.md" "*.md"
+
+  # === Check ===
+
+  check:
+    desc: Full pre-push gate
+    cmds:
+      - task: lint
+
+  # === Docs ===
+
+  docs:list:
+    desc: List all doc files
+    cmds:
+      - find {{.DOCS_DIR}} -name '*.md' -type f | sort
+
+  docs:stats:
+    desc: Doc file counts and line totals
+    cmds:
+      - |
+        echo "=== Doc Stats ==="
+        echo "Files: $(find {{.DOCS_DIR}} -name '*.md' | wc -l | tr -d ' ')"
+        echo "Lines: $(find {{.DOCS_DIR}} -name '*.md' -exec cat {} + | wc -l | tr -d ' ')"
+        echo ""
+        echo "By directory:"
+        for dir in adr stories personas plans; do
+          count=$(find {{.DOCS_DIR}}/$dir -name '*.md' 2>/dev/null | wc -l | tr -d ' ')
+          echo "  $dir: $count files"
+        done

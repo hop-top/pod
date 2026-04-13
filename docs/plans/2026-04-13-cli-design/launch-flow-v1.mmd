@@ -1,0 +1,24 @@
+flowchart TD
+    A[pod launch tool] --> B{tool type?}
+
+    B -->|remote-ide| C[Ensure SSH config entry]
+    C --> D[Install/update remote server]
+    D --> E[Launch local editor w/ remote URI]
+
+    B -->|local-agent| F{--model specified?}
+    F -->|yes| G{--pod specified?}
+    F -->|no| H[Auto-detect sole running model]
+    H -->|1 found| I[Resolve pod from model]
+    H -->|0 or 2+| ERR1[Error: specify --model]
+
+    G -->|yes| I
+    G -->|no| J[Scan all pods for model]
+    J -->|1 match| I
+    J -->|2+ matches| ERR2[Error: specify --pod]
+
+    I --> K[Port forward model endpoint]
+    K --> L[Set env vars for tool]
+    L --> M[Spawn tool locally]
+
+    style ERR1 fill:#8b0000,color:#fff
+    style ERR2 fill:#8b0000,color:#fff

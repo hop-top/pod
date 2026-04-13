@@ -1,0 +1,3 @@
+provider: runpod
+gpus: H100:1
+image: ubuntu-22.04-cuda-12.4

@@ -1,0 +1,41 @@
+# https://github.com/DavidAnson/markdownlint
+config:
+  # Line length: 100 for prose, relaxed for tables/code
+  MD013:
+    line_length: 100
+    tables: false
+    code_blocks: false
+    heading_line_length: 100
+
+  # Allow duplicate headings in different sections
+  MD024:
+    siblings_only: true
+
+  # Allow inline HTML (mermaid, etc.)
+  MD033: false
+
+  # Allow bare URLs in code blocks
+  MD034: false
+
+  # First line must be top-level heading
+  MD041: true
+
+  # Allow emphasis as heading (used in ADRs)
+  MD036: false
+
+  # Fenced code blocks must have language
+  MD040: true
+
+  # Allow multiple blank lines (readability)
+  MD012: false
+
+  # Trailing punctuation in headings — allow ?
+  MD026:
+    punctuation: ".,;:!"
+
+  # Table column spacing — compact style intentional
+  MD060: false
+
+ignores:
+  - "node_modules/**"
+  - ".xray/**"

@@ -1,0 +1,20 @@
+# https://lychee.cli.rs
+verbose = "warn"
+no_progress = true
+cache = true
+max_cache_age = "1d"
+
+# Anchors in markdown files
+include_fragments = true
+
+# Accept 429 (rate-limited) as ok — retry handles it
+accept = [200, 429]
+max_retries = 3
+retry_wait_time = 5
+
+# Skip URLs that require auth or are known-flaky
+exclude = [
+  "^https://hop.top",
+  "^https://github.com/.*/compare/",
+]
+

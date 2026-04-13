@@ -1,0 +1,51 @@
+graph TD
+    POD[pod]
+
+    POD --> CREATE[create]
+    POD --> DESTROY[destroy]
+    POD --> PS[ps]
+    POD --> SHOW[show]
+    POD --> START[start]
+    POD --> STOP[stop]
+    POD --> USE[use]
+    POD --> SSH[ssh]
+    POD --> EXEC[exec]
+    POD --> TOP[top]
+    POD --> SYNC[sync]
+    POD --> FORWARD[forward]
+    POD --> LAUNCH[launch]
+    POD --> AGENT[agent]
+    POD --> MODEL[model]
+    POD --> CONFIG[config]
+    POD --> JOB[job]
+
+    SYNC --> SYNC_PUSH[push]
+    SYNC --> SYNC_PULL[pull]
+    SYNC --> SYNC_WATCH[watch]
+
+    MODEL --> M_SERVE[serve]
+    MODEL --> M_PS[ps]
+    MODEL --> M_LOGS[logs]
+    MODEL --> M_STOP[stop]
+
+    CONFIG --> CFG_INIT[init]
+    CONFIG --> CFG_GET[get]
+    CONFIG --> CFG_SET[set]
+    CONFIG --> CFG_LIST[list]
+    CONFIG --> CFG_DICT[dict]
+
+    CFG_DICT --> DICT_LIST[list]
+    CFG_DICT --> DICT_PREVIEW[preview]
+    CFG_DICT --> DICT_ADD[add]
+    CFG_DICT --> DICT_REMOVE[remove]
+
+    JOB --> J_SUBMIT[submit]
+    JOB --> J_STATUS[status]
+    JOB --> J_LOGS[logs]
+    JOB --> J_CANCEL[cancel]
+
+    style POD fill:#1a1a2e,color:#fff
+    style MODEL fill:#16213e,color:#fff
+    style CONFIG fill:#16213e,color:#fff
+    style JOB fill:#16213e,color:#fff,stroke-dasharray: 5 5
+    style SYNC fill:#16213e,color:#fff

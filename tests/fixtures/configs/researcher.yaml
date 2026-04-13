@@ -1,0 +1,26 @@
+pod:
+  name:
+    dict: sci
+    fmt: "%name%-%gpu%x%ngpu%"
+
+launch:
+  tool: claude
+
+vllm:
+  build: nightly
+
+env:
+  sync: true
+  keys:
+    - HF_TOKEN
+    - WANDB_API_KEY
+    - POD_API_KEY
+
+ssh:
+  dotfiles: true
+  persistent_session: true
+  auto_forward: true
+  forward_ports:
+    - 8888   # jupyter
+    - 6006   # tensorboard
+    - 8787   # ray dashboard

@@ -1,0 +1,107 @@
+# Open Decisions
+
+Decisions that need to be made before or during implementation.
+
+---
+
+## Language / Build
+
+- [ ] **Language choice.** Go is implied (hop.top family is Go),
+  but not formally decided. ADR needed if any consideration of
+  alternatives.
+- [ ] **Build system.** justfile? Makefile? goreleaser config?
+- [ ] **Module path.** `hop.top/pod`? `github.com/ideacrafterslabs/pod`?
+- [ ] **Minimum Go version.** 1.22+? 1.23+?
+
+## SkyPilot Integration
+
+- [ ] **SkyPilot invocation method.** Shell out to `sky` CLI?
+  Import SkyPilot as Python lib via subprocess? Go bindings?
+- [ ] **SkyPilot version pinning.** Which version(s) supported?
+- [ ] **Provider abstraction.** Does pod expose provider-specific
+  flags, or does SkyPilot handle all provider differences?
+- [ ] **SkyPilot state sharing.** Does pod maintain its own state
+  DB, or read SkyPilot's `~/.sky/` state?
+
+## vLLM Integration
+
+- [ ] **vLLM invocation.** SSH + remote `vllm serve` command?
+  systemd unit? Docker on the pod?
+- [ ] **Model template format.** YAML? TOML? Embedded Go structs?
+  Where do templates live (bundled vs fetchable)?
+- [ ] **Model template update mechanism.** How are templates
+  updated without releasing a new pod binary?
+- [ ] **Health check mechanism.** Poll `/health` endpoint?
+  Check PID? Both?
+
+## SSH & Sessions
+
+- [ ] **Dotfile sync mechanism.** rsync? scp? Embedded in pod
+  binary on remote? Which dotfiles by default?
+- [ ] **tmux vs screen.** tmux assumed; should screen be
+  supported as fallback?
+- [ ] **SSH config management scope.** Only add entries? Also
+  clean up stale entries on destroy? Namespace prefix?
+- [ ] **Port forwarding persistence.** SSH tunnel (`-L`)? autossh?
+  Pod daemon on remote?
+
+## Naming
+
+- [ ] **Docker dict implementation.** Adjective + noun from two
+  word lists (like Docker), or single combined list?
+- [ ] **Name uniqueness enforcement.** Per-user unique? Global
+  unique? Collision handling?
+- [ ] **Format token escaping.** How to use literal `%` in format?
+
+## Config
+
+- [ ] **Config file location.** `~/.config/pod/config.yaml`?
+  XDG compliance? kit/config determines this?
+- [ ] **Config file format.** YAML? TOML? JSON? (kit/config
+  may dictate.)
+- [ ] **Env var sync security.** How are secrets stored on the
+  remote pod? Ephemeral env only? Encrypted at rest?
+
+## Launch
+
+- [ ] **Tool registry format.** How does pod know which tools
+  are `remote-ide` vs `local-agent`? Hardcoded? Config?
+  Plugin system?
+- [ ] **Tool detection.** Does pod check if the tool binary
+  exists locally before launching? Error message if not
+  installed?
+- [ ] **Env var convention.** `OPENAI_BASE_URL` for all tools?
+  Per-tool env var overrides?
+
+## Agent
+
+- [ ] **Agent implementation.** Built-in REPL? Delegate to
+  existing tool? How deep is the agent feature?
+- [ ] **Codebase indexing.** What indexes `--context <path>`?
+  Embedded or external?
+- [ ] **Agent vs `pod launch claude`.** Is `pod agent` distinct
+  enough from `pod launch claude`? Could be aliased?
+
+## Distribution
+
+- [ ] **Release mechanism.** goreleaser? GitHub releases?
+  Homebrew tap? `go install`?
+- [ ] **Self-update.** kit/upgrade handles this, but what
+  update channel? Stable/nightly?
+- [ ] **Plugin/extension system.** Should pod support plugins
+  for new providers, tools, or dict sources?
+
+## Interop
+
+- [ ] **wsm event schema.** What events does pod emit? Pod
+  created, destroyed, model started, model stopped?
+- [ ] **tlc integration depth.** Auto-create tasks on pod
+  create? Link to tracks?
+- [ ] **uhp hook points.** Which lifecycle events expose hooks?
+  Pre/post create, destroy, model serve, SSH connect?
+- [ ] **usp daemon packaging.** How is usp installed on the pod?
+  Part of pod setup? Separate install step?
+- [ ] **eva contract definitions.** What contracts validate?
+  Pod spec? Model deploy args? Config values?
+- [ ] **asm session registration.** What session metadata does
+  pod register? Tool, pod, model, timestamp, duration?
