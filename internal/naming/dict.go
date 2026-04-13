@@ -123,9 +123,16 @@ func (r *DictRegistry) Add(name string, content io.Reader) (
 	if err != nil {
 		return nil, fmt.Errorf("create dict file: %w", err)
 	}
-	defer f.Close()
 	for _, w := range words {
-		fmt.Fprintln(f, w)
+		if _, err := fmt.Fprintln(f, w); err != nil {
+			f.Close()
+			return nil, fmt.Errorf(
+				"write dict file: %w", err)
+		}
+	}
+	if err := f.Close(); err != nil {
+		return nil, fmt.Errorf(
+			"close dict file: %w", err)
 	}
 	return &Dictionary{
 		Name:  name,

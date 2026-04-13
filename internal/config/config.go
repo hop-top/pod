@@ -94,7 +94,7 @@ func Load() (*Config, error) {
 	cfg := applyDefaults()
 	path, err := configPath()
 	if err != nil {
-		return cfg, nil
+		return nil, fmt.Errorf("config path: %w", err)
 	}
 	err = kitconfig.Load(cfg, kitconfig.Options{
 		UserConfigPath: path,
@@ -129,9 +129,11 @@ func Init() error {
 	}
 	// Load existing config (defaults fill gaps).
 	cfg := applyDefaults()
-	_ = kitconfig.Load(cfg, kitconfig.Options{
+	if err := kitconfig.Load(cfg, kitconfig.Options{
 		UserConfigPath: path,
-	})
+	}); err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
 	return save(cfg, path)
 }
 
@@ -154,8 +156,8 @@ func Set(key, value string) error {
 	if err != nil {
 		return err
 	}
-	if !setField(cfg, key, value) {
-		return fmt.Errorf("unknown config key: %q", key)
+	if err := setField(cfg, key, value); err != nil {
+		return err
 	}
 	path, err := configPath()
 	if err != nil {
@@ -208,8 +210,9 @@ func getField(cfg *Config, key string) (string, bool) {
 	}
 }
 
-// setField writes a config value by dot-path.
-func setField(cfg *Config, key, value string) bool {
+// setField writes a config value by dot-path. Returns an error
+// for unknown keys or invalid values.
+func setField(cfg *Config, key, value string) error {
 	switch key {
 	case KeyNameDict:
 		cfg.Pod.Name.Dict = value
@@ -223,13 +226,16 @@ func setField(cfg *Config, key, value string) bool {
 		// Validate boolean.
 		v := strings.ToLower(value)
 		if v != "true" && v != "false" {
-			return false
+			return fmt.Errorf(
+				"invalid boolean value for %q: %q",
+				key, value)
 		}
 		cfg.Env.Sync = v
 	default:
-		return false
+		return fmt.Errorf(
+			"unknown config key: %q", key)
 	}
-	return true
+	return nil
 }
 
 // allFields returns every config key-value pair.

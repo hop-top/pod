@@ -69,7 +69,12 @@ func resolveSeq() string {
 
 func resolveRand() string {
 	b := make([]byte, 2)
-	_, _ = rand.Read(b)
+	if _, err := rand.Read(b); err != nil {
+		// Fallback: crypto/rand unavailable (e.g. entropy
+		// pool exhausted). Use static placeholder so callers
+		// still get a usable name rather than crashing.
+		return "0000"
+	}
 	return hex.EncodeToString(b)
 }
 

@@ -30,10 +30,12 @@ func (n *Namer) Generate(
 
 	resolve := tokenResolver(ctx)
 
+	var dictErr error
 	result := tokenRE(format, func(token string) string {
 		if token == "name" {
 			word, err := n.pickWord(dictName)
 			if err != nil {
+				dictErr = err
 				return "%name%"
 			}
 			return word
@@ -41,6 +43,10 @@ func (n *Namer) Generate(
 		return resolve(token)
 	})
 
+	if dictErr != nil {
+		return "", fmt.Errorf(
+			"resolve %%name%%: %w", dictErr)
+	}
 	return result, nil
 }
 
