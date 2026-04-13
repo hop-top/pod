@@ -76,7 +76,8 @@ type processCloser struct {
 
 func (pc *processCloser) Close() error {
 	if pc.cmd.Process != nil {
-		return pc.cmd.Process.Kill()
+		_ = pc.cmd.Process.Kill()
+		return pc.cmd.Wait()
 	}
 	return nil
 }

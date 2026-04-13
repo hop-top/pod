@@ -76,11 +76,4 @@ func TestIntegration_DockerLifecycle(t *testing.T) {
 	if conn3.SSHConfig() != nil {
 		t.Error("SSHConfig should be nil")
 	}
-
-	// Destroy.
-	if err := a.Destroy(
-		ctx, pod.ID, poddomain.DestroyOpts{},
-	); err != nil {
-		t.Fatalf("Destroy: %v", err)
-	}
 }

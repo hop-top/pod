@@ -74,9 +74,14 @@ func Validate(spec *poddomain.PodSpec) error {
 	}
 
 	img, _ := spec.Overrides["docker.image"].(string)
+	if img == "" && spec.Image != "" {
+		img = spec.Image
+		spec.Overrides["docker.image"] = img
+	}
 	if img == "" {
 		return fmt.Errorf(
-			"docker: docker.image is required",
+			"docker: docker.image is required "+
+				"(set spec.Image or docker.image)",
 		)
 	}
 
@@ -87,7 +92,7 @@ func Validate(spec *poddomain.PodSpec) error {
 		spec.Overrides["docker.runtime"] = "nvidia"
 	}
 
-	return nil
+	return ValidateOverrides(spec.Overrides)
 }
 
 func (a *Adapter) Create(
@@ -114,10 +119,17 @@ func (a *Adapter) Create(
 
 	containerID := strings.TrimSpace(stdout)
 	if containerID == "" {
-		containerID = "docker-container"
+		return nil, nil, fmt.Errorf(
+			"docker run: empty container ID\n"+
+				"stdout: %s\nstderr: %s",
+			stdout, stderr,
+		)
 	}
 
-	podName := containerID[:12]
+	podName := containerID
+	if len(containerID) >= 12 {
+		podName = containerID[:12]
+	}
 	if spec.Name != "" {
 		podName = spec.Name
 	}
@@ -225,25 +237,22 @@ func buildRunArgs(spec poddomain.PodSpec) []string {
 		args = append(args, "--name", spec.Name)
 	}
 
-	if vols, ok :=
-		spec.Overrides["docker.volumes"].([]string); ok {
-		for _, v := range vols {
-			args = append(args, "-v", v)
-		}
+	for _, v := range toStringSlice(
+		spec.Overrides["docker.volumes"],
+	) {
+		args = append(args, "-v", v)
 	}
 
-	if ports, ok :=
-		spec.Overrides["docker.ports"].([]string); ok {
-		for _, p := range ports {
-			args = append(args, "-p", p)
-		}
+	for _, p := range toStringSlice(
+		spec.Overrides["docker.ports"],
+	) {
+		args = append(args, "-p", p)
 	}
 
-	if envs, ok :=
-		spec.Overrides["docker.env"].([]string); ok {
-		for _, e := range envs {
-			args = append(args, "-e", e)
-		}
+	for _, e := range toStringSlice(
+		spec.Overrides["docker.env"],
+	) {
+		args = append(args, "-e", e)
 	}
 
 	for k, v := range spec.EnvVars {
@@ -254,6 +263,28 @@ func buildRunArgs(spec poddomain.PodSpec) []string {
 	args = append(args, img)
 
 	return args
+}
+
+// toStringSlice converts v to []string. It accepts both
+// []string (Go) and []any (YAML-decoded) slices.
+func toStringSlice(v any) []string {
+	if v == nil {
+		return nil
+	}
+	if ss, ok := v.([]string); ok {
+		return ss
+	}
+	items, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		if s, ok := item.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // checkGPURuntime logs a warning if nvidia runtime is not
