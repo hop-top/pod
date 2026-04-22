@@ -29,8 +29,14 @@ CLI ──→ PodService (domain.Service[Pod]) ──→ Adapter
  │                                            ├─ SSH-only
  │                                            ├─ Mock
  │                                            ├─ Daytona
- │                                            └─ E2B
- │
+ │                                            ├─ E2B
+ │                                            ├─ Docker
+ │                                            ├─ DigitalOcean
+ │                                            ├─ Hetzner
+ │                                            ├─ GCP (gcloud)
+ │                                            └─ AWS (aws-cli)
+```
+
  ├─ ssh/         client, config, dotfiles, tmux, ports
  │   └─ sshtest/ exported test fakes
  ├─ sync/        file push/pull/watch
@@ -56,6 +62,11 @@ bus hooks. Pod is the first consumer; tlc and aps follow.
 | Mock | In-memory | Testing, CI, demos | v1 |
 | Daytona | CLI shell-out | Persistent dev environments | v1 |
 | E2B | Go SDK / HTTP | Ephemeral sandboxed execution | v1 |
+| Docker | CLI shell-out | Local container lifecycle | v1 |
+| DigitalOcean | CLI (doctl) | Droplet provisioning | v1 |
+| Hetzner | CLI (hcloud) | Cloud server lifecycle | v1 |
+| GCP | CLI (gcloud) | Compute Engine instances | v1 |
+| AWS | CLI (aws) | EC2 instance management | v1 |
 
 Candidates (no design changes needed): Codespaces, Gitpod,
 Lambda Cloud, Fly Machines.
@@ -63,8 +74,13 @@ Lambda Cloud, Fly Machines.
 ## Quick start
 
 ```bash
-pod create --provider runpod --gpus H100:2
+# Create a pod with specific hardware requirements
+pod create my-gpu-server --provider aws --cpu 4 --ram 16 --disk 100 --gpu A100
+
+# Serve a model
 pod model serve Qwen2.5-Coder-32B
+
+# Launch an agent tool
 pod launch claude --model Qwen2.5-Coder-32B
 ```
 
@@ -94,7 +110,8 @@ Implementation complete. 9 tracks delivered.
 | top-monitoring | Live GPU/CPU/memory utilization | done |
 | adapters | Daytona + E2B adapters | done |
 
-See [CLI design](docs/plans/2026-04-13-cli-design/design.md)
+See [CLI design](docs/plans/2026-04-13-cli-design/design.md), 
+[Scraping Jobs](docs/guides/scraping-jobs.md), 
 and [docs/](docs/) for guides.
 
 ## Part of hop.top

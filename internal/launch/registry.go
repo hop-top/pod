@@ -109,6 +109,16 @@ func (r *Registry) registerBuiltins() {
 				"OPENAI_API_KEY":  "{{api_key}}",
 			},
 		},
+		{
+			Name:   "ibr",
+			Type:   LocalAgent,
+			Binary: "ibr",
+			Ports:  []int{8741},
+			EnvVars: map[string]string{
+				"OPENAI_BASE_URL": "http://localhost:{{port}}/v1",
+				"OPENAI_API_KEY":  "{{api_key}}",
+			},
+		},
 	}
 
 	// Remote IDEs — SSH config + remote server + open.

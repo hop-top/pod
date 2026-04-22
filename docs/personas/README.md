@@ -8,6 +8,9 @@
 | [Product Engineer](individuals/product-engineer.md) | Build AI-native apps | Private endpoints, IDE integration |
 | [Infra Specialist](individuals/infra-specialist.md) | Manage GPU fleet | Monitoring, naming, cost control |
 | [Power-User Dev](individuals/power-user-dev.md) | Run large models, AI coding | Raw tuning, agent chat |
+| [Homeowner](individuals/homeowner.md) | Household automation, buy research | Price drops, local services |
+| [Business Manager](individuals/business-manager.md) | Market intelligence, lead gen | Competitor intel, lead scraping |
+| [Personal Shopper](individuals/personal-shopper.md) | Product sourcing, arbitrage | Stock sniping, region checks |
 
 ## Persona Origins
 
