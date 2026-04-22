@@ -93,6 +93,16 @@ func (a *Adapter) Create(
 		args = append(args, "--image-id", spec.Image)
 	}
 
+	if spec.CPU > 0 {
+		args = append(args, "--cpus", fmt.Sprintf("%d", spec.CPU))
+	}
+	if spec.RAM > 0 {
+		args = append(args, "--memory", fmt.Sprintf("%d", spec.RAM))
+	}
+	if spec.Disk > 0 {
+		args = append(args, "--disk", fmt.Sprintf("%d", spec.Disk))
+	}
+
 	for k, v := range spec.EnvVars {
 		args = append(args, "--env", k+"="+v)
 	}

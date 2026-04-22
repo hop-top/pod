@@ -229,6 +229,13 @@ func buildRunArgs(spec poddomain.PodSpec) []string {
 		args = append(args, "--runtime", runtime)
 	}
 
+	if spec.CPU > 0 {
+		args = append(args, "--cpus", fmt.Sprintf("%d", spec.CPU))
+	}
+	if spec.RAM > 0 {
+		args = append(args, "--memory", fmt.Sprintf("%dg", spec.RAM))
+	}
+
 	if name, ok :=
 		spec.Overrides["docker.name"].(string); ok &&
 		name != "" {

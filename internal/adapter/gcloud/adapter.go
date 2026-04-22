@@ -1,0 +1,170 @@
+package gcloud
+
+import (
+	"context"
+	"fmt"
+	"os/exec"
+	"strings"
+	"time"
+
+	poddomain "hop.top/pod/internal/domain"
+)
+
+// Compile-time check.
+var _ poddomain.Adapter = (*Adapter)(nil)
+
+// runner abstracts command execution for testability.
+type runner interface {
+	Run(
+		ctx context.Context,
+		name string,
+		args ...string,
+	) (stdout, stderr string, err error)
+}
+
+// execRunner shells out via os/exec.
+type execRunner struct{}
+
+func (r *execRunner) Run(
+	ctx context.Context,
+	name string,
+	args ...string,
+) (string, string, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	var outBuf, errBuf strings.Builder
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+	err := cmd.Run()
+	return outBuf.String(), errBuf.String(), err
+}
+
+// Option configures an Adapter.
+type Option func(*Adapter)
+
+// WithRunner injects a custom runner (test double).
+func WithRunner(r runner) Option {
+	return func(a *Adapter) { a.run = r }
+}
+
+// Adapter implements poddomain.Adapter by shelling out to
+// the gcloud CLI binary.
+type Adapter struct {
+	run runner
+}
+
+// New creates a GCP adapter.
+func New(opts ...Option) *Adapter {
+	a := &Adapter{run: &execRunner{}}
+	for _, o := range opts {
+		o(a)
+	}
+	return a
+}
+
+func (a *Adapter) Provider() poddomain.PodProvider {
+	return poddomain.ProviderGCP
+}
+
+func (a *Adapter) Create(
+	ctx context.Context,
+	spec poddomain.PodSpec,
+) (*poddomain.Pod, poddomain.Connector, error) {
+	// Basic implementation placeholder using gcloud.
+	// Users can provide overrides like gcp.project, gcp.zone, gcp.machine_type.
+	
+	zone, _ := spec.Overrides["gcp.zone"].(string)
+	if zone == "" {
+		zone = "us-central1-a"
+	}
+	
+	machineType, _ := spec.Overrides["gcp.machine_type"].(string)
+	if machineType == "" {
+		if spec.CPU > 0 && spec.RAM > 0 {
+			// Custom machine type: n1-custom-<cpu>-<ram_in_mb>
+			machineType = fmt.Sprintf("n1-custom-%d-%d", spec.CPU, spec.RAM*1024)
+		} else {
+			machineType = "n1-standard-1"
+		}
+	}
+	
+	image, _ := spec.Overrides["gcp.image"].(string)
+	if image == "" {
+		image = spec.Image
+	}
+	if image == "" {
+		image = "projects/ubuntu-os-cloud/global/images/family/ubuntu-2204-lts"
+	}
+
+	name := spec.Name
+	if name == "" {
+		name = "pod-gcp-" + strings.ToLower(strings.ReplaceAll(time.Now().Format(time.RFC3339), ":", "-"))
+	}
+
+	args := []string{
+		"compute", "instances", "create", name,
+		"--zone", zone,
+		"--machine-type", machineType,
+		"--image", image,
+		"--quiet",
+	}
+
+	if spec.Disk > 0 {
+		args = append(args, "--boot-disk-size", fmt.Sprintf("%dGB", spec.Disk))
+	}
+
+	// Add project if provided.
+	if project, ok := spec.Overrides["gcp.project"].(string); ok && project != "" {
+		args = append(args, "--project", project)
+	}
+
+	stdout, stderr, err := a.run.Run(ctx, "gcloud", args...)
+	if err != nil {
+		return nil, nil, fmt.Errorf("gcloud create: %w\nstderr: %s", err, stderr)
+	}
+
+	now := time.Now().UTC()
+	pod := &poddomain.Pod{
+		ID:        name,
+		Name:      name,
+		Spec:      spec,
+		Status:    poddomain.StatusRunning,
+		Active:    true,
+		CreatedAt: now,
+		UpdatedAt: now,
+		Metadata:  map[string]string{"instance": name, "zone": zone},
+	}
+
+	return pod, nil, nil // Connector implementation needed.
+}
+
+func (a *Adapter) Destroy(ctx context.Context, id string, opts poddomain.DestroyOpts) error {
+	// Need to resolve zone from metadata or overrides for delete.
+	args := []string{"compute", "instances", "delete", id, "--quiet"}
+	
+	stdout, stderr, err := a.run.Run(ctx, "gcloud", args...)
+	if err != nil {
+		return fmt.Errorf("gcloud delete: %w\nstderr: %s", err, stderr)
+	}
+	_ = stdout
+	return nil
+}
+
+func (a *Adapter) Start(ctx context.Context, id string) (poddomain.Connector, error) {
+	_, stderr, err := a.run.Run(ctx, "gcloud", "compute", "instances", "start", id, "--quiet")
+	if err != nil {
+		return nil, fmt.Errorf("gcloud start: %w\nstderr: %s", err, stderr)
+	}
+	return nil, nil
+}
+
+func (a *Adapter) Stop(ctx context.Context, id string) error {
+	_, stderr, err := a.run.Run(ctx, "gcloud", "compute", "instances", "stop", id, "--quiet")
+	if err != nil {
+		return fmt.Errorf("gcloud stop: %w\nstderr: %s", err, stderr)
+	}
+	return nil
+}
+
+func (a *Adapter) Connect(ctx context.Context, id string) (poddomain.Connector, error) {
+	return nil, nil
+}

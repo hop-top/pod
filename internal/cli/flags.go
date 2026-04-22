@@ -14,6 +14,12 @@ func addSpecFlags(cmd *cobra.Command) {
 		"Compute provider (skypilot, ssh, mock, daytona, e2b)")
 	cmd.Flags().String("image", "",
 		"Container image")
+	cmd.Flags().Int("cpu", 0,
+		"Number of vCPUs")
+	cmd.Flags().Int("ram", 0,
+		"RAM in GB")
+	cmd.Flags().Int("disk", 0,
+		"Disk size in GB")
 	cmd.Flags().String("gpu", "",
 		"GPU type (e.g. A100, H100)")
 	cmd.Flags().Int("gpu-count", 0,

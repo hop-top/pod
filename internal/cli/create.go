@@ -127,6 +127,15 @@ func specFromFlags(cmd *cobra.Command, args []string) *domain.PodSpec {
 	if v, _ := cmd.Flags().GetString("image"); v != "" {
 		s.Image = v
 	}
+	if v, _ := cmd.Flags().GetInt("cpu"); v > 0 {
+		s.CPU = v
+	}
+	if v, _ := cmd.Flags().GetInt("ram"); v > 0 {
+		s.RAM = v
+	}
+	if v, _ := cmd.Flags().GetInt("disk"); v > 0 {
+		s.Disk = v
+	}
 	if v, _ := cmd.Flags().GetString("gpu"); v != "" {
 		s.GPUs.Type = v
 	}

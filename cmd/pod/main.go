@@ -8,9 +8,13 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"hop.top/pod/internal/adapter/aws"
 	"hop.top/pod/internal/adapter/daytona"
+	"hop.top/pod/internal/adapter/digitalocean"
 	dockeradapter "hop.top/pod/internal/adapter/docker"
 	"hop.top/pod/internal/adapter/e2b"
+	"hop.top/pod/internal/adapter/gcloud"
+	"hop.top/pod/internal/adapter/hetzner"
 	"hop.top/pod/internal/adapter/mock"
 	"hop.top/pod/internal/adapter/skypilot"
 	"hop.top/pod/internal/adapter/sshonly"
@@ -71,6 +75,30 @@ func discoverAdapters() []domain.Adapter {
 	if _, err := exec.LookPath("docker"); err == nil {
 		adapters = append(adapters,
 			dockeradapter.New())
+	}
+
+	// DigitalOcean: available if `doctl` binary in PATH.
+	if _, err := exec.LookPath("doctl"); err == nil {
+		adapters = append(adapters,
+			digitalocean.New())
+	}
+
+	// Hetzner: available if `hcloud` binary in PATH.
+	if _, err := exec.LookPath("hcloud"); err == nil {
+		adapters = append(adapters,
+			hetzner.New())
+	}
+
+	// GCP: available if `gcloud` binary in PATH.
+	if _, err := exec.LookPath("gcloud"); err == nil {
+		adapters = append(adapters,
+			gcloud.New())
+	}
+
+	// AWS: available if `aws` binary in PATH.
+	if _, err := exec.LookPath("aws"); err == nil {
+		adapters = append(adapters,
+			aws.New())
 	}
 
 	// E2B: available if E2B_API_KEY is set.

@@ -1,0 +1,163 @@
+package aws
+
+import (
+	"context"
+	"fmt"
+	"os/exec"
+	"strings"
+	"time"
+
+	poddomain "hop.top/pod/internal/domain"
+)
+
+// Compile-time check.
+var _ poddomain.Adapter = (*Adapter)(nil)
+
+// runner abstracts command execution for testability.
+type runner interface {
+	Run(
+		ctx context.Context,
+		name string,
+		args ...string,
+	) (stdout, stderr string, err error)
+}
+
+// execRunner shells out via os/exec.
+type execRunner struct{}
+
+func (r *execRunner) Run(
+	ctx context.Context,
+	name string,
+	args ...string,
+) (string, string, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	var outBuf, errBuf strings.Builder
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+	err := cmd.Run()
+	return outBuf.String(), errBuf.String(), err
+}
+
+// Option configures an Adapter.
+type Option func(*Adapter)
+
+// WithRunner injects a custom runner (test double).
+func WithRunner(r runner) Option {
+	return func(a *Adapter) { a.run = r }
+}
+
+// Adapter implements poddomain.Adapter by shelling out to
+// the aws CLI binary.
+type Adapter struct {
+	run runner
+}
+
+// New creates an AWS adapter.
+func New(opts ...Option) *Adapter {
+	a := &Adapter{run: &execRunner{}}
+	for _, o := range opts {
+		o(a)
+	}
+	return a
+}
+
+func (a *Adapter) Provider() poddomain.PodProvider {
+	return poddomain.ProviderAWS
+}
+
+func (a *Adapter) Create(
+	ctx context.Context,
+	spec poddomain.PodSpec,
+) (*poddomain.Pod, poddomain.Connector, error) {
+	// Basic implementation placeholder using aws-cli.
+	// Users can provide overrides like aws.region, aws.instance_type, aws.image_id.
+	
+	instanceType, _ := spec.Overrides["aws.instance_type"].(string)
+	if instanceType == "" {
+		if spec.CPU == 1 && spec.RAM <= 1 {
+			instanceType = "t2.micro"
+		} else if spec.CPU == 1 && spec.RAM <= 2 {
+			instanceType = "t2.small"
+		} else if spec.CPU == 2 && spec.RAM <= 4 {
+			instanceType = "t2.medium"
+		} else {
+			instanceType = "t2.micro"
+		}
+	}
+	
+	imageID, _ := spec.Overrides["aws.image_id"].(string)
+	if imageID == "" {
+		imageID = spec.Image
+	}
+	if imageID == "" {
+		// Use a dummy image ID if not provided, though typically required.
+		imageID = "ami-xxxxxxxx" 
+	}
+
+	args := []string{
+		"ec2", "run-instances",
+		"--image-id", imageID,
+		"--instance-type", instanceType,
+		"--count", "1",
+	}
+
+	// Add region if provided.
+	if region, ok := spec.Overrides["aws.region"].(string); ok && region != "" {
+		args = append(args, "--region", region)
+	}
+
+	stdout, stderr, err := a.run.Run(ctx, "aws", args...)
+	if err != nil {
+		return nil, nil, fmt.Errorf("aws create: %w\nstderr: %s", err, stderr)
+	}
+
+	// Simplified ID parsing from JSON output.
+	id := parseInstanceID(stdout)
+
+	now := time.Now().UTC()
+	pod := &poddomain.Pod{
+		ID:        id,
+		Name:      spec.Name,
+		Spec:      spec,
+		Status:    poddomain.StatusRunning,
+		Active:    true,
+		CreatedAt: now,
+		UpdatedAt: now,
+		Metadata:  map[string]string{"instance": id},
+	}
+
+	return pod, nil, nil // Connector implementation needed.
+}
+
+func (a *Adapter) Destroy(ctx context.Context, id string, opts poddomain.DestroyOpts) error {
+	_, stderr, err := a.run.Run(ctx, "aws", "ec2", "terminate-instances", "--instance-ids", id)
+	if err != nil {
+		return fmt.Errorf("aws terminate: %w\nstderr: %s", err, stderr)
+	}
+	return nil
+}
+
+func (a *Adapter) Start(ctx context.Context, id string) (poddomain.Connector, error) {
+	_, stderr, err := a.run.Run(ctx, "aws", "ec2", "start-instances", "--instance-ids", id)
+	if err != nil {
+		return nil, fmt.Errorf("aws start: %w\nstderr: %s", err, stderr)
+	}
+	return nil, nil
+}
+
+func (a *Adapter) Stop(ctx context.Context, id string) error {
+	_, stderr, err := a.run.Run(ctx, "aws", "ec2", "stop-instances", "--instance-ids", id)
+	if err != nil {
+		return fmt.Errorf("aws stop: %w\nstderr: %s", err, stderr)
+	}
+	return nil
+}
+
+func (a *Adapter) Connect(ctx context.Context, id string) (poddomain.Connector, error) {
+	return nil, nil
+}
+
+func parseInstanceID(stdout string) string {
+	// Implementation to extract InstanceId from aws-cli JSON output.
+	return ""
+}

@@ -54,6 +54,10 @@ const (
 	ProviderDaytona
 	ProviderE2B
 	ProviderDocker
+	ProviderDigitalOcean
+	ProviderHetzner
+	ProviderGCP
+	ProviderAWS
 )
 
 var podProviderNames = [...]string{
@@ -63,6 +67,10 @@ var podProviderNames = [...]string{
 	"daytona",
 	"e2b",
 	"docker",
+	"digitalocean",
+	"hetzner",
+	"gcp",
+	"aws",
 }
 
 func (p PodProvider) String() string {
@@ -100,7 +108,10 @@ type PodSpec struct {
 	Provider  PodProvider
 	Name      string
 	GPUs      GPUSpec
-	Image     string
+	CPU       int    // Number of vCPUs
+	RAM       int    // RAM in GB
+	Disk      int    // Disk size in GB
+	Image     string // OS image or container image
 	Storage   []MountSpec
 	EnvVars   map[string]string
 	VLLMBuild string
