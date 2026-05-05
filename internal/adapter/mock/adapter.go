@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"hop.top/kit/domain"
+	"hop.top/kit/go/runtime/domain"
 
 	poddomain "hop.top/pod/internal/domain"
 )

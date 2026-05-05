@@ -3,7 +3,7 @@ package domain
 import (
 	"testing"
 
-	kitdomain "hop.top/kit/domain"
+	kitdomain "hop.top/kit/go/runtime/domain"
 )
 
 func TestPod_ImplementsEntity(t *testing.T) {

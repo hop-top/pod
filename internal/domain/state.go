@@ -1,6 +1,6 @@
 package domain
 
-import "hop.top/kit/domain"
+import "hop.top/kit/go/runtime/domain"
 
 // Pod lifecycle states as domain.State values.
 var (

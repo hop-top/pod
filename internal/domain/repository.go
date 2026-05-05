@@ -3,7 +3,7 @@ package domain
 import (
 	"context"
 
-	kitdomain "hop.top/kit/domain"
+	kitdomain "hop.top/kit/go/runtime/domain"
 )
 
 // PodRepository extends domain.Repository[Pod] with

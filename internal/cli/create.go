@@ -78,31 +78,31 @@ func (a *App) runCreate(cmd *cobra.Command, args []string) error {
 		return renderSpec(cmd.OutOrStdout(), format, *base)
 	}
 
-	// Resolve adapter for the provider. If missing, offer
-	// auto-install and retry once.
-	adapter, err := a.Comp.Registry.Get(base.Provider)
-	if err != nil {
+	// Verify the adapter is installed before going through the
+	// service. The service will dispatch to the adapter inside
+	// LifecycleRepository.Create AFTER pre_validated and
+	// pre_persisted seams fire — but we want to surface a
+	// missing-adapter prompt before any of that.
+	if _, err := a.Comp.Registry.Get(base.Provider); err != nil {
 		provName := base.Provider.String()
 		if PromptAdapterInstall(cmd, provName) {
-			// Retry after install.
-			adapter, err = a.Comp.Registry.Get(
-				base.Provider,
-			)
-		}
-		if err != nil {
+			if _, err = a.Comp.Registry.Get(base.Provider); err != nil {
+				return err
+			}
+		} else {
 			return err
 		}
 	}
 
-	// Create via adapter.
-	pod, _, err := adapter.Create(ctx, *base)
-	if err != nil {
-		return fmt.Errorf("create pod: %w", err)
-	}
-
-	// Persist to local store.
+	// Create via the service. The Service publishes pre_validated
+	// (raw input) → runs validation → publishes pre_persisted
+	// (validated entity) → calls LifecycleRepository.Create which
+	// dispatches to the adapter (cloud) and then persists to
+	// SQLite. A pre-event subscriber returning an error vetoes
+	// the whole operation BEFORE the adapter is touched.
+	pod := &domain.Pod{Spec: *base}
 	if err := a.Comp.Service.Create(ctx, pod); err != nil {
-		return fmt.Errorf("persist pod: %w", err)
+		return fmt.Errorf("create pod: %w", err)
 	}
 
 	// Set as active.

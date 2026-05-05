@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	kitdomain "hop.top/kit/domain"
+	kitdomain "hop.top/kit/go/runtime/domain"
 )
 
 func TestPodValidator_ValidSpec(t *testing.T) {

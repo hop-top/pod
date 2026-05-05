@@ -117,7 +117,7 @@ func (a *Adapter) Create(
 		args = append(args, "--project", project)
 	}
 
-	stdout, stderr, err := a.run.Run(ctx, "gcloud", args...)
+	_, stderr, err := a.run.Run(ctx, "gcloud", args...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("gcloud create: %w\nstderr: %s", err, stderr)
 	}

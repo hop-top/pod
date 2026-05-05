@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"time"
 
-	"hop.top/kit/domain"
-	domsql "hop.top/kit/domain/sqlite"
-	"hop.top/kit/sqlstore"
+	"hop.top/kit/go/runtime/domain"
+	domsql "hop.top/kit/go/runtime/domain/sqlite"
+	"hop.top/kit/go/storage/sqlstore"
 )
 
 const podMigrateSQL = `CREATE TABLE IF NOT EXISTS pods (

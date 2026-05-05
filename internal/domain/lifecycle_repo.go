@@ -1,0 +1,134 @@
+package domain
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	kitdomain "hop.top/kit/go/runtime/domain"
+)
+
+// destroyOptsKey carries DestroyOpts through Service.Delete via
+// context. The Service's Delete signature is fixed by kit
+// (ctx, id), so per-op options ride on context.
+type destroyOptsKey struct{}
+
+// WithDestroyOpts attaches DestroyOpts to ctx for downstream
+// LifecycleRepository.Delete to read.
+func WithDestroyOpts(ctx context.Context, opts DestroyOpts) context.Context {
+	return context.WithValue(ctx, destroyOptsKey{}, opts)
+}
+
+// destroyOptsFromContext extracts DestroyOpts from ctx, returning
+// a zero value when not set.
+func destroyOptsFromContext(ctx context.Context) DestroyOpts {
+	if v, ok := ctx.Value(destroyOptsKey{}).(DestroyOpts); ok {
+		return v
+	}
+	return DestroyOpts{}
+}
+
+// Compile-time check.
+var _ kitdomain.Repository[Pod] = (*LifecycleRepository)(nil)
+
+// LifecycleRepository is the dispatch wrapper that turns a
+// per-provider Adapter map plus a local Pod store into a single
+// kit/domain.Repository[Pod]. By using this as the repository
+// passed to kit/domain.NewService[Pod], every cloud-mutating
+// operation (adapter.Create / adapter.Destroy) sits BEHIND the
+// Service's pre_validated and pre_persisted seams — so a policy
+// subscriber that vetoes either seam aborts the operation BEFORE
+// any cloud API call (and therefore before any cost is incurred).
+//
+// Read paths (Get, List) and Update forward to the underlying
+// store without touching adapters. Update intentionally stays
+// local-only here: stop/start/destroy adapter dispatch through
+// Update is a deliberate follow-up; this commit covers Create
+// and Delete (the two ops the brief calls out as cost-bearing).
+type LifecycleRepository struct {
+	store    PodRepository
+	registry *Registry
+}
+
+// NewLifecycleRepository returns a Repository[Pod] whose Create
+// dispatches to the per-provider adapter before persisting, and
+// whose Delete dispatches to the per-provider adapter before
+// soft-marking the local row.
+func NewLifecycleRepository(store PodRepository, reg *Registry) *LifecycleRepository {
+	return &LifecycleRepository{store: store, registry: reg}
+}
+
+// Create dispatches to the adapter for pod.Spec.Provider, then
+// persists the adapter-populated Pod to the local store.
+//
+// On entry pod.Spec must be set. The adapter mints ID, Name (if
+// empty), Status, timestamps, and metadata; this method copies
+// those fields onto the caller-supplied *Pod so the Service can
+// publish post-events with the live ID.
+func (r *LifecycleRepository) Create(ctx context.Context, pod *Pod) error {
+	if pod == nil {
+		return fmt.Errorf("lifecycle: pod is nil")
+	}
+	adapter, err := r.registry.Get(pod.Spec.Provider)
+	if err != nil {
+		return fmt.Errorf("lifecycle: %w", err)
+	}
+	created, _, err := adapter.Create(ctx, pod.Spec)
+	if err != nil {
+		return fmt.Errorf("lifecycle: adapter create: %w", err)
+	}
+	// Copy adapter-minted fields onto the caller-supplied pod
+	// so the Service sees the live ID after repo.Create returns.
+	*pod = *created
+	if err := r.store.Create(ctx, pod); err != nil {
+		return fmt.Errorf("lifecycle: persist: %w", err)
+	}
+	return nil
+}
+
+// Get forwards to the local store.
+func (r *LifecycleRepository) Get(ctx context.Context, id string) (*Pod, error) {
+	return r.store.Get(ctx, id)
+}
+
+// List forwards to the local store.
+func (r *LifecycleRepository) List(ctx context.Context, q kitdomain.Query) ([]Pod, error) {
+	return r.store.List(ctx, q)
+}
+
+// Update forwards to the local store. No adapter dispatch — pod's
+// adapter state transitions (stop/start/destroy) are still issued
+// directly by the CLI today; routing those through Service is a
+// deferred follow-up.
+func (r *LifecycleRepository) Update(ctx context.Context, pod *Pod) error {
+	return r.store.Update(ctx, pod)
+}
+
+// Delete dispatches to the adapter for the pod's provider, then
+// soft-marks the local row (Status=Destroyed, DestroyedAt=now).
+// The row is preserved (not SQL DELETE'd) so historical queries
+// keep working — matches existing pod semantics. DestroyOpts may
+// be passed via WithDestroyOpts(ctx, opts).
+func (r *LifecycleRepository) Delete(ctx context.Context, id string) error {
+	pod, err := r.store.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	adapter, err := r.registry.Get(pod.Spec.Provider)
+	if err != nil {
+		return fmt.Errorf("lifecycle: %w", err)
+	}
+	opts := destroyOptsFromContext(ctx)
+	if err := adapter.Destroy(ctx, id, opts); err != nil {
+		return fmt.Errorf("lifecycle: adapter destroy: %w", err)
+	}
+	now := time.Now().UTC()
+	pod.Status = StatusDestroyed
+	pod.Active = false
+	pod.UpdatedAt = now
+	pod.DestroyedAt = &now
+	if err := r.store.Update(ctx, pod); err != nil {
+		return fmt.Errorf("lifecycle: mark destroyed: %w", err)
+	}
+	return nil
+}

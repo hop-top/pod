@@ -5,8 +5,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"hop.top/kit/cli"
-	kitdomain "hop.top/kit/domain"
+	"hop.top/kit/go/console/cli"
+	kitdomain "hop.top/kit/go/runtime/domain"
 	"hop.top/pod/internal/domain"
 )
 

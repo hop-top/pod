@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"hop.top/kit/domain"
+	"hop.top/kit/go/runtime/domain"
 )
 
 // Compile-time check: Pod implements domain.Entity.

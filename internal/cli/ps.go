@@ -3,7 +3,7 @@ package cli
 import (
 	"github.com/spf13/cobra"
 
-	kitdomain "hop.top/kit/domain"
+	kitdomain "hop.top/kit/go/runtime/domain"
 )
 
 func (a *App) newPsCmd() *cobra.Command {

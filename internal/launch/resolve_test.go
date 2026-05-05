@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	kitdomain "hop.top/kit/domain"
+	kitdomain "hop.top/kit/go/runtime/domain"
 	"hop.top/pod/internal/domain"
 	"hop.top/pod/internal/model"
 )

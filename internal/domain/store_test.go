@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	kitdomain "hop.top/kit/domain"
+	kitdomain "hop.top/kit/go/runtime/domain"
 )
 
 func openTestStore(t *testing.T) *SQLitePodRepository {

@@ -4,11 +4,10 @@ package e2e
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"testing"
 
-	kitdomain "hop.top/kit/domain"
+	kitdomain "hop.top/kit/go/runtime/domain"
 
 	"hop.top/pod/internal/adapter/mock"
 	poddomain "hop.top/pod/internal/domain"
@@ -36,25 +35,18 @@ func TestE2E_FullLifecycle(t *testing.T) {
 	ctx := context.Background()
 	comp, adapter := bootstrap(t)
 
-	// 1. Create via adapter.
-	pod, conn, err := adapter.Create(ctx, poddomain.PodSpec{
+	// 1. Create via the service. LifecycleRepository.Create
+	// dispatches to the mock adapter behind the pre-event seams.
+	pod := &poddomain.Pod{Spec: poddomain.PodSpec{
 		Provider: poddomain.ProviderMock,
 		Name:     "lifecycle-pod",
 		GPUs:     poddomain.GPUSpec{Type: "A100", Count: 1},
-	})
-	if err != nil {
-		t.Fatalf("adapter.Create: %v", err)
-	}
-	if conn == nil {
-		t.Fatal("expected non-nil connector")
-	}
-
-	// 2. Persist via service.
+	}}
 	if err := comp.Service.Create(ctx, pod); err != nil {
 		t.Fatalf("Service.Create: %v", err)
 	}
 
-	// 3. Verify Get returns pod.
+	// 2. Verify Get returns pod.
 	got, err := comp.Service.Get(ctx, pod.ID)
 	if err != nil {
 		t.Fatalf("Service.Get: %v", err)
@@ -68,7 +60,7 @@ func TestE2E_FullLifecycle(t *testing.T) {
 		)
 	}
 
-	// 4. Set active, verify GetActive.
+	// 3. Set active, verify GetActive.
 	if err := comp.Repo.SetActive(ctx, pod.ID); err != nil {
 		t.Fatalf("SetActive: %v", err)
 	}
@@ -83,48 +75,46 @@ func TestE2E_FullLifecycle(t *testing.T) {
 		)
 	}
 
-	// 5. Stop via adapter, verify transition.
+	// 4. Stop via adapter (intermediate-cost ops not yet routed
+	// through Service — deferred follow-up).
 	if err := adapter.Stop(ctx, pod.ID); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
 
-	// 6. Start via adapter, verify running again.
-	_, err = adapter.Start(ctx, pod.ID)
-	if err != nil {
+	// 5. Start via adapter, verify running again.
+	if _, err := adapter.Start(ctx, pod.ID); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 
-	// 7. Destroy via adapter, verify cleanup.
-	err = adapter.Destroy(
-		ctx, pod.ID, poddomain.DestroyOpts{},
-	)
-	if err != nil {
-		t.Fatalf("Destroy: %v", err)
-	}
-
-	// Verify Service.Delete removes from repo.
+	// 6. Destroy via the service. LifecycleRepository.Delete
+	// dispatches to adapter.Destroy behind the pre-event seams,
+	// then soft-marks the row (Status=Destroyed). Row stays —
+	// not a hard delete — so Get still returns the pod.
 	if err := comp.Service.Delete(ctx, pod.ID); err != nil {
 		t.Fatalf("Service.Delete: %v", err)
 	}
-	_, err = comp.Service.Get(ctx, pod.ID)
-	if !errors.Is(err, kitdomain.ErrNotFound) {
-		t.Errorf("expected ErrNotFound after delete, got: %v", err)
+	dead, err := comp.Service.Get(ctx, pod.ID)
+	if err != nil {
+		t.Fatalf("Service.Get after delete: %v", err)
+	}
+	if dead.Status != poddomain.StatusDestroyed {
+		t.Errorf("after Delete, Status = %v, want destroyed", dead.Status)
+	}
+	if dead.DestroyedAt == nil {
+		t.Errorf("DestroyedAt unset after Delete")
 	}
 }
 
 func TestE2E_ListAndFilter(t *testing.T) {
 	ctx := context.Background()
-	comp, adapter := bootstrap(t)
+	comp, _ := bootstrap(t)
 
 	names := []string{"pod-a", "pod-b", "pod-c"}
 	for _, n := range names {
-		pod, _, err := adapter.Create(ctx, poddomain.PodSpec{
+		pod := &poddomain.Pod{Spec: poddomain.PodSpec{
 			Provider: poddomain.ProviderMock,
 			Name:     n,
-		})
-		if err != nil {
-			t.Fatalf("Create %s: %v", n, err)
-		}
+		}}
 		if err := comp.Service.Create(ctx, pod); err != nil {
 			t.Fatalf("Service.Create %s: %v", n, err)
 		}
@@ -154,31 +144,19 @@ func TestE2E_ListAndFilter(t *testing.T) {
 
 func TestE2E_ActivePodSwitching(t *testing.T) {
 	ctx := context.Background()
-	comp, adapter := bootstrap(t)
+	comp, _ := bootstrap(t)
 
-	// Create two pods.
-	p1, _, err := adapter.Create(ctx, poddomain.PodSpec{
+	// Create two pods via the service.
+	p1 := &poddomain.Pod{Spec: poddomain.PodSpec{
 		Provider: poddomain.ProviderMock, Name: "active-1",
-	})
-	if err != nil {
-		t.Fatalf("adapter.Create p1: %v", err)
-	}
-	if p1 == nil {
-		t.Fatal("adapter.Create p1 returned nil pod")
-	}
+	}}
 	if err := comp.Service.Create(ctx, p1); err != nil {
 		t.Fatalf("Service.Create p1: %v", err)
 	}
 
-	p2, _, err := adapter.Create(ctx, poddomain.PodSpec{
+	p2 := &poddomain.Pod{Spec: poddomain.PodSpec{
 		Provider: poddomain.ProviderMock, Name: "active-2",
-	})
-	if err != nil {
-		t.Fatalf("adapter.Create p2: %v", err)
-	}
-	if p2 == nil {
-		t.Fatal("adapter.Create p2 returned nil pod")
-	}
+	}}
 	if err := comp.Service.Create(ctx, p2); err != nil {
 		t.Fatalf("Service.Create p2: %v", err)
 	}

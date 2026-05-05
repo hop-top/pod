@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	kitdomain "hop.top/kit/domain"
+	kitdomain "hop.top/kit/go/runtime/domain"
 
 	"hop.top/pod/internal/adapter/mock"
 	poddomain "hop.top/pod/internal/domain"
@@ -39,17 +39,17 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 		t.Errorf("provider = %v, want mock", got.Provider())
 	}
 
-	// Create via adapter, persist in repo.
-	pod, _, err := adapter.Create(ctx, poddomain.PodSpec{
-		Provider: poddomain.ProviderMock,
-		Name:     "integ-pod",
-		GPUs:     poddomain.GPUSpec{Type: "H100", Count: 2},
-	})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
+	// Create via the service. LifecycleRepository.Create
+	// dispatches to the mock adapter inside Service.Create
+	// (after pre_validated + validation + pre_persisted seams),
+	// then persists to SQLite. No separate adapter.Create call.
+	pod := &poddomain.Pod{
+		Spec: poddomain.PodSpec{
+			Provider: poddomain.ProviderMock,
+			Name:     "integ-pod",
+			GPUs:     poddomain.GPUSpec{Type: "H100", Count: 2},
+		},
 	}
-
-	// Persist in repo.
 	if err := comp.Service.Create(ctx, pod); err != nil {
 		t.Fatalf("Service.Create: %v", err)
 	}
@@ -84,7 +84,8 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 		t.Errorf("active = %q, want %q", active.ID, pod.ID)
 	}
 
-	// Stop via adapter.
+	// Stop via adapter (intermediate-cost ops aren't routed
+	// through the service yet — follow-up).
 	if err := adapter.Stop(ctx, pod.ID); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
@@ -94,9 +95,12 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 
-	// Destroy via adapter.
-	if err := adapter.Destroy(ctx, pod.ID, poddomain.DestroyOpts{}); err != nil {
-		t.Fatalf("Destroy: %v", err)
+	// Destroy via the service. Service.Delete fires
+	// pre_validated + pre_persisted, then
+	// LifecycleRepository.Delete dispatches to the adapter and
+	// soft-marks the row.
+	if err := comp.Service.Delete(ctx, pod.ID); err != nil {
+		t.Fatalf("Service.Delete: %v", err)
 	}
 }
 
@@ -122,24 +126,18 @@ func TestIntegration_ValidationRejectsInvalid(t *testing.T) {
 
 func TestIntegration_ListByProvider(t *testing.T) {
 	ctx := context.Background()
-	comp, adapter := bootstrapTest(t)
+	comp, _ := bootstrapTest(t)
 
-	p1, _, err := adapter.Create(ctx, poddomain.PodSpec{
+	p1 := &poddomain.Pod{Spec: poddomain.PodSpec{
 		Provider: poddomain.ProviderMock, Name: "mock-1",
-	})
-	if err != nil {
-		t.Fatalf("adapter.Create mock-1: %v", err)
-	}
+	}}
 	if err := comp.Service.Create(ctx, p1); err != nil {
 		t.Fatalf("Service.Create mock-1: %v", err)
 	}
 
-	p2, _, err := adapter.Create(ctx, poddomain.PodSpec{
+	p2 := &poddomain.Pod{Spec: poddomain.PodSpec{
 		Provider: poddomain.ProviderMock, Name: "mock-2",
-	})
-	if err != nil {
-		t.Fatalf("adapter.Create mock-2: %v", err)
-	}
+	}}
 	if err := comp.Service.Create(ctx, p2); err != nil {
 		t.Fatalf("Service.Create mock-2: %v", err)
 	}

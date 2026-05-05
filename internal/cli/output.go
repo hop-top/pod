@@ -6,7 +6,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"hop.top/kit/output"
+	"hop.top/kit/go/console/output"
 	"hop.top/pod/internal/domain"
 )
 

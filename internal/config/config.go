@@ -16,7 +16,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	kitconfig "hop.top/kit/config"
+	kitconfig "hop.top/kit/go/core/config"
 )
 
 // Key constants for dot-separated config paths.
