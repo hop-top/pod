@@ -148,23 +148,28 @@ pod start my-pod        # resume it
 
 ## Cleanup
 
-Destroy a pod and release its resources:
+Destroy a pod and release its resources. The default policy
+`delete-requires-note` insists on `--note|-n` for the audit trail:
 
 ```bash
-pod destroy my-pod
+pod destroy my-pod --note "training complete"
 ```
 
 Force destroy (no confirmation):
 
 ```bash
-pod destroy my-pod --force
+pod destroy my-pod --force --note "decom-001"
 ```
 
 Keep attached storage:
 
 ```bash
-pod destroy my-pod --keep-storage
+pod destroy my-pod --keep-storage --note "snapshot before tear-down"
 ```
+
+For policy authoring + override recipes see
+[pod/policies.md](pod/policies.md) and
+[pod/policy-migration.md](pod/policy-migration.md).
 
 ## Switch active pod
 
