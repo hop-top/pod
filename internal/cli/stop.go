@@ -9,6 +9,12 @@ import (
 	"hop.top/pod/internal/domain"
 )
 
+// stop.go intentionally omits direct adapter.Stop dispatch. Stop
+// flows through Service.Update so the policy engine vetoes from
+// pre_persisted apply uniformly across Create, Delete, Stop, Start.
+// LifecycleRepository.Update detects the status delta and calls
+// adapter.Stop on its own — see internal/domain/lifecycle_repo.go.
+
 func (a *App) newStopCmd() *cobra.Command {
 	var note string
 	cmd := &cobra.Command{
@@ -41,20 +47,14 @@ func (a *App) runStop(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	adapter, err := a.Comp.Registry.Get(pod.Spec.Provider)
-	if err != nil {
-		return err
-	}
-
-	if err := adapter.Stop(ctx, pod.ID); err != nil {
-		return fmt.Errorf("stop pod: %w", err)
-	}
-
-	// Update local state.
+	// Route through Service.Update so pre_validated +
+	// pre_persisted fire BEFORE LifecycleRepository.Update
+	// dispatches adapter.Stop. A policy deny aborts the
+	// transition with no cloud-side side effect.
 	pod.Status = domain.StatusStopped
 	pod.UpdatedAt = time.Now().UTC()
 	if err := a.Comp.Service.Update(ctx, pod); err != nil {
-		return fmt.Errorf("update pod state: %w", err)
+		return fmt.Errorf("stop pod: %w", err)
 	}
 
 	cmd.Printf("Pod %q stopped\n", pod.Name)

@@ -263,6 +263,8 @@ type recordingAdapter struct {
 	domain.Adapter
 	destroys int
 	creates  int
+	stops    int
+	starts   int
 }
 
 func (r *recordingAdapter) Destroy(ctx context.Context, id string, opts domain.DestroyOpts) error {
@@ -275,7 +277,166 @@ func (r *recordingAdapter) Create(ctx context.Context, spec domain.PodSpec) (*do
 	return r.Adapter.Create(ctx, spec)
 }
 
+func (r *recordingAdapter) Stop(ctx context.Context, id string) error {
+	r.stops++
+	return r.Adapter.Stop(ctx, id)
+}
+
+func (r *recordingAdapter) Start(ctx context.Context, id string) (domain.Connector, error) {
+	r.starts++
+	return r.Adapter.Start(ctx, id)
+}
+
 func (r *recordingAdapter) reset() {
 	r.destroys = 0
 	r.creates = 0
+	r.stops = 0
+	r.starts = 0
+}
+
+// stopRequiresNotePolicy denies a status flip to "stopped" without a
+// note. Mirrors delete-requires-note for the Stop seam, exercising
+// the LifecycleRepository.Update dispatch refactor (T-1305) — the
+// adapter MUST NOT see a Stop call when the pre_persisted veto fires.
+const stopRequiresNotePolicy = `policies:
+  - name: stop-requires-note
+    on: kit.runtime.entity.pre_persisted
+    when: 'payload.Op != "update" || !has(resource.fields.Status) || resource.fields.Status != 2 || context.note != ""'
+    effect: allow
+    otherwise: deny
+    message: "stopping a pod requires --note explaining why"
+`
+
+// startRequiresNotePolicy is the symmetric Start guard. Status 1 in
+// the JSON projection is StatusRunning (PodStatus iota: 0=Provisioning,
+// 1=Running, 2=Stopped, 3=Destroyed). The rule denies any Update that
+// flips to Running without a note.
+const startRequiresNotePolicy = `policies:
+  - name: start-requires-note
+    on: kit.runtime.entity.pre_persisted
+    when: 'payload.Op != "update" || !has(resource.fields.Status) || resource.fields.Status != 1 || context.note != ""'
+    effect: allow
+    otherwise: deny
+    message: "starting a pod requires --note explaining why"
+`
+
+func TestPolicy_StopVetoBeforeAdapter(t *testing.T) {
+	useTempPolicy(t, stopRequiresNotePolicy)
+
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	b := kitbus.New()
+	pub := domain.NewBusPublisher(b)
+	cancel, err := cli.WirePolicyToBus(b)
+	if err != nil {
+		t.Fatalf("wire: %v", err)
+	}
+	t.Cleanup(cancel)
+
+	rec := &recordingAdapter{Adapter: mock.New(nil, nil)}
+	comp, err := domain.Bootstrap(dbPath, pub, rec)
+	if err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	app := cli.New(comp)
+
+	if _, err := run(t, app,
+		"create", "stop-veto",
+		"--provider", "mock",
+	); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	rec.reset()
+	_, err = run(t, app, "stop", "stop-veto") // no --note
+	if err == nil {
+		t.Fatal("expected stop denial")
+	}
+	var pde *policy.PolicyDeniedError
+	if !errors.As(err, &pde) {
+		t.Fatalf("expected PolicyDeniedError, got %T: %v", err, err)
+	}
+	if rec.stops != 0 {
+		t.Fatalf("adapter.Stop called %d times after deny — want 0", rec.stops)
+	}
+}
+
+func TestPolicy_StopWithNote_Allowed(t *testing.T) {
+	useTempPolicy(t, stopRequiresNotePolicy)
+
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	b := kitbus.New()
+	pub := domain.NewBusPublisher(b)
+	cancel, err := cli.WirePolicyToBus(b)
+	if err != nil {
+		t.Fatalf("wire: %v", err)
+	}
+	t.Cleanup(cancel)
+
+	rec := &recordingAdapter{Adapter: mock.New(nil, nil)}
+	comp, err := domain.Bootstrap(dbPath, pub, rec)
+	if err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	app := cli.New(comp)
+
+	if _, err := run(t, app,
+		"create", "stop-allow",
+		"--provider", "mock",
+	); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	rec.reset()
+	if _, err := run(t, app, "stop", "stop-allow", "--note", "patch"); err != nil {
+		t.Fatalf("stop with note: %v", err)
+	}
+	if rec.stops != 1 {
+		t.Fatalf("adapter.Stop call count: got %d want 1", rec.stops)
+	}
+}
+
+func TestPolicy_StartVetoBeforeAdapter(t *testing.T) {
+	useTempPolicy(t, startRequiresNotePolicy)
+
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	b := kitbus.New()
+	pub := domain.NewBusPublisher(b)
+	cancel, err := cli.WirePolicyToBus(b)
+	if err != nil {
+		t.Fatalf("wire: %v", err)
+	}
+	t.Cleanup(cancel)
+
+	rec := &recordingAdapter{Adapter: mock.New(nil, nil)}
+	comp, err := domain.Bootstrap(dbPath, pub, rec)
+	if err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	app := cli.New(comp)
+
+	// Create the pod (status=Running by default), then stop it
+	// with a note (allowed under start-requires-note since the
+	// rule only fires on flips to Running). Then attempt Start
+	// without a note — adapter.Start MUST NOT be called.
+	if _, err := run(t, app,
+		"create", "start-veto",
+		"--provider", "mock",
+	); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if _, err := run(t, app, "stop", "start-veto", "--note", "pause"); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	rec.reset()
+	_, err = run(t, app, "start", "start-veto") // no --note
+	if err == nil {
+		t.Fatal("expected start denial")
+	}
+	var pde *policy.PolicyDeniedError
+	if !errors.As(err, &pde) {
+		t.Fatalf("expected PolicyDeniedError, got %T: %v", err, err)
+	}
+	if rec.starts != 0 {
+		t.Fatalf("adapter.Start called %d times after deny — want 0", rec.starts)
+	}
 }

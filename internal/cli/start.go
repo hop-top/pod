@@ -40,20 +40,14 @@ func (a *App) runStart(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	adapter, err := a.Comp.Registry.Get(pod.Spec.Provider)
-	if err != nil {
-		return err
-	}
-
-	if _, err := adapter.Start(ctx, pod.ID); err != nil {
-		return fmt.Errorf("start pod: %w", err)
-	}
-
-	// Update local state.
+	// Route through Service.Update so pre_validated +
+	// pre_persisted fire BEFORE LifecycleRepository.Update
+	// dispatches adapter.Start. A policy deny aborts the
+	// transition with no cloud-side side effect.
 	pod.Status = domain.StatusRunning
 	pod.UpdatedAt = time.Now().UTC()
 	if err := a.Comp.Service.Update(ctx, pod); err != nil {
-		return fmt.Errorf("update pod state: %w", err)
+		return fmt.Errorf("start pod: %w", err)
 	}
 
 	cmd.Printf("Pod %q started\n", pod.Name)
