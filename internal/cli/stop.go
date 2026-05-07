@@ -10,7 +10,8 @@ import (
 )
 
 func (a *App) newStopCmd() *cobra.Command {
-	return &cobra.Command{
+	var note string
+	cmd := &cobra.Command{
 		Use:   "stop [name]",
 		Short: "Stop a running pod",
 		Long: `Stop pauses a running pod. The pod can be resumed with
@@ -18,8 +19,13 @@ pod start.
 
 Without a name argument, operates on the active pod.`,
 		Args: cobra.MaximumNArgs(1),
-		RunE: a.runStop,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cmd.SetContext(withNoteCtx(cmd.Context(), note))
+			return a.runStop(cmd, args)
+		},
 	}
+	addNoteFlag(cmd, &note)
+	return cmd
 }
 
 func (a *App) runStop(cmd *cobra.Command, args []string) error {

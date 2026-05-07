@@ -208,7 +208,7 @@ func TestStopAndStart(t *testing.T) {
 		t.Fatalf("create error: %v", err)
 	}
 
-	out, err := run(t, app, "stop", "lifecycle-pod")
+	out, err := run(t, app, "stop", "lifecycle-pod", "--note", "ci")
 	if err != nil {
 		t.Fatalf("stop error: %v", err)
 	}
@@ -216,7 +216,7 @@ func TestStopAndStart(t *testing.T) {
 		t.Errorf("expected stopped message, got: %s", out)
 	}
 
-	out, err = run(t, app, "start", "lifecycle-pod")
+	out, err = run(t, app, "start", "lifecycle-pod", "-n", "resume")
 	if err != nil {
 		t.Fatalf("start error: %v", err)
 	}

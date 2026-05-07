@@ -10,15 +10,21 @@ import (
 )
 
 func (a *App) newStartCmd() *cobra.Command {
-	return &cobra.Command{
+	var note string
+	cmd := &cobra.Command{
 		Use:   "start [name]",
 		Short: "Start a stopped pod",
 		Long: `Start resumes a previously stopped pod.
 
 Without a name argument, operates on the active pod.`,
 		Args: cobra.MaximumNArgs(1),
-		RunE: a.runStart,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cmd.SetContext(withNoteCtx(cmd.Context(), note))
+			return a.runStart(cmd, args)
+		},
 	}
+	addNoteFlag(cmd, &note)
+	return cmd
 }
 
 func (a *App) runStart(cmd *cobra.Command, args []string) error {

@@ -16,6 +16,8 @@ type File struct {
 	Name      string            `yaml:"name,omitempty"`
 	Provider  string            `yaml:"provider,omitempty"`
 	Image     string            `yaml:"image,omitempty"`
+	Region    string            `yaml:"region,omitempty"`
+	Tags      []string          `yaml:"tags,omitempty"`
 	GPU       gpuYAML           `yaml:"gpu,omitempty"`
 	Storage   []mountYAML       `yaml:"storage,omitempty"`
 	Env       map[string]string `yaml:"env,omitempty"`
@@ -68,6 +70,8 @@ func toSpec(f *File) (*domain.PodSpec, error) {
 	spec := &domain.PodSpec{
 		Name:      f.Name,
 		Image:     f.Image,
+		Region:    f.Region,
+		Tags:      append([]string(nil), f.Tags...),
 		VLLMBuild: f.VLLMBuild,
 		EnvVars:   f.Env,
 		Overrides: f.Overrides,
@@ -107,6 +111,12 @@ func Merge(base *domain.PodSpec, flags *domain.PodSpec) {
 	}
 	if flags.Image != "" {
 		base.Image = flags.Image
+	}
+	if flags.Region != "" {
+		base.Region = flags.Region
+	}
+	if len(flags.Tags) > 0 {
+		base.Tags = append([]string(nil), flags.Tags...)
 	}
 	if flags.GPUs.Type != "" {
 		base.GPUs.Type = flags.GPUs.Type

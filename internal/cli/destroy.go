@@ -9,6 +9,7 @@ import (
 )
 
 func (a *App) newDestroyCmd() *cobra.Command {
+	var note string
 	cmd := &cobra.Command{
 		Use:   "destroy [name]",
 		Short: "Destroy a pod",
@@ -18,9 +19,13 @@ Without a name argument, operates on the active pod.
 Use --force to skip confirmation. Use --keep-storage to
 preserve attached volumes.`,
 		Args: cobra.MaximumNArgs(1),
-		RunE: a.runDestroy,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cmd.SetContext(withNoteCtx(cmd.Context(), note))
+			return a.runDestroy(cmd, args)
+		},
 	}
 	addDestroyFlags(cmd)
+	addNoteFlag(cmd, &note)
 	return cmd
 }
 

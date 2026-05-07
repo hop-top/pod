@@ -112,6 +112,17 @@ type PodSpec struct {
 	RAM       int    // RAM in GB
 	Disk      int    // Disk size in GB
 	Image     string // OS image or container image
+	// Region selects a provider-specific region (e.g. gcp
+	// "us-central1", hetzner "fsn1"). Empty means provider
+	// default; populated values surface in policy CEL via
+	// resource.fields.Region for cross-region-launch rules.
+	Region    string
+	// Tags are user-supplied metadata visible to policy CEL
+	// via resource.fields.Tags. Used for environment gating
+	// (e.g. payload.entity.tags includes "prod"). Pod's
+	// existing Metadata map is provider-set; Tags is the
+	// caller-controlled equivalent.
+	Tags      []string
 	Storage   []MountSpec
 	EnvVars   map[string]string
 	VLLMBuild string
