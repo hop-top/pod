@@ -74,7 +74,13 @@ run_leaf() {
 # make F10 evidence vacuous. Expand the story files and assert a
 # non-zero scan count so a silent no-op can never read as a pass.
 echo "==> verify-no-leak ($STORY_PATHS)"
-STORY_FILES="$(cd "$REPO_ROOT" && ls "$STORY_PATHS"/*.yaml 2>/dev/null | paste -sd, -)"
+# Shell glob, not `ls`: an interactive `ls` alias (exa/eza and friends)
+# would otherwise inject a long-format listing into the path list.
+STORY_FILES=""
+for story in "$REPO_ROOT/$STORY_PATHS"/*.yaml; do
+  [ -f "$story" ] || continue
+  STORY_FILES="${STORY_FILES:+$STORY_FILES,}$story"
+done
 if [ -z "$STORY_FILES" ]; then
   echo "ERROR: no story files under $STORY_PATHS" >&2
   exit 1
