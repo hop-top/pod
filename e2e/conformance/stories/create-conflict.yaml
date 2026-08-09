@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/hop-top/kit/main/contracts/story-schema.json
+schema_version: "1"
+story_id: pod.conformance.create-conflict
+title: Reprovisioning an existing name signals a conflict, not a generic failure
+binary: pod
+intent: |
+  Provisioning is declared non-idempotent, so a retry wrapper that
+  reissues a create after a timeout needs to tell "already exists"
+  apart from a real failure. The second attempt returns a distinct
+  conflict class naming the colliding pod and the command that
+  inspects it, so the wrapper can adopt the existing pod instead of
+  thrashing.
+steps:
+  - id: create_first
+    intent: |
+      Provision a pod named twice against the mock provider.
+    invoke: ["pod", "create", "twice", "--provider", "mock", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: create_again
+    intent: |
+      Reissue the identical provisioning request and read the
+      conflict envelope echoing the colliding name.
+    invoke: ["pod", "create", "twice", "--provider", "mock", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: list_single
+    intent: |
+      Read the listing back and find exactly one pod, proving the
+      refused retry created nothing.
+    invoke: ["pod", "ps", "--format", "json"]
+    capture: [exit_code, stdout, stderr]

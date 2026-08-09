@@ -1,0 +1,68 @@
+schema_version: "1"
+scenario_id: create-preview
+description: >-
+  A mutating command previews instead of applying: create --dry-run
+  returns a structured plan naming the target pod and the single
+  create effect, and the follow-up listing stays empty, proving the
+  preview wrote nothing.
+binary: pod
+factor_coverage: [3, 6, 11]
+tier: 3
+story_ref:
+  story_id: pod.conformance.create-preview
+  story_path: stories/create-preview.yaml
+  content_hash: "sha256:443c49d707bcb1e3536de2ce28ccb4adcf143cc6debe53681c2ab8cb3ef22cdb"
+steps:
+  - id: create_dry_run
+    invoke: ["pod", "create", "costly", "--provider", "mock", "--dry-run", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: list_after_dry_run
+    invoke: ["pod", "ps", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+assertions:
+  - id: preview-exits-zero
+    kind: exit_code_equals
+    on: create_dry_run
+    factor: 11
+    value: 0
+  - id: preview-names-command
+    kind: output_field_equals
+    on: create_dry_run
+    factor: 6
+    path: "command"
+    value: "pod create"
+  - id: preview-declares-single-effect
+    kind: output_field_equals
+    on: create_dry_run
+    factor: 6
+    path: "effects.#"
+    value: 1
+  - id: preview-effect-is-create
+    kind: output_field_equals
+    on: create_dry_run
+    factor: 6
+    path: "effects.0.kind"
+    value: "create"
+  - id: preview-effect-names-target
+    kind: output_field_equals
+    on: create_dry_run
+    factor: 6
+    path: "effects.0.target"
+    value: "pod:costly"
+  - id: preview-is-structured
+    kind: stream_discipline_pass
+    on: create_dry_run
+    factor: 3
+  # gjson "#" on a bare array yields its length; equals-0 pins
+  # "the preview created nothing".
+  - id: preview-applied-nothing
+    kind: output_field_equals
+    on: list_after_dry_run
+    factor: 6
+    path: "#"
+    value: 0
+  - id: listing-exits-zero
+    kind: exit_code_equals
+    on: list_after_dry_run
+    factor: 11
+    value: 0

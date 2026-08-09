@@ -1,0 +1,25 @@
+schema_version: "1"
+binary: pod
+binary_version: 9f51de4
+recorder: xrr
+recorder_version: 0.1.0-alpha.3
+recorded_at: 2026-08-09T12:07:07Z
+scenario_id: pod/use-idempotent
+scenario_version: 1.0.0
+story_ref:
+  story_id: pod.conformance.use-idempotent
+  story_path: story.yaml
+  content_hash: sha256:adc3ce4cff2e83da1199a7ad434fd7de3a1915051153bfcc0ad89a1b78a2928a
+steps:
+  - id: create_target
+    cassette_dir: steps/create_target/cassette
+    captures: steps/create_target
+  - id: use_first
+    cassette_dir: steps/use_first/cassette
+    captures: steps/use_first
+  - id: use_again
+    cassette_dir: steps/use_again/cassette
+    captures: steps/use_again
+  - id: show_active
+    cassette_dir: steps/show_active/cassette
+    captures: steps/show_active

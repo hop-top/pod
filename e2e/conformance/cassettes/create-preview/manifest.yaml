@@ -1,0 +1,19 @@
+schema_version: "1"
+binary: pod
+binary_version: 9f51de4
+recorder: xrr
+recorder_version: 0.1.0-alpha.3
+recorded_at: 2026-08-09T12:07:06Z
+scenario_id: pod/create-preview
+scenario_version: 1.0.0
+story_ref:
+  story_id: pod.conformance.create-preview
+  story_path: story.yaml
+  content_hash: sha256:443c49d707bcb1e3536de2ce28ccb4adcf143cc6debe53681c2ab8cb3ef22cdb
+steps:
+  - id: create_dry_run
+    cassette_dir: steps/create_dry_run/cassette
+    captures: steps/create_dry_run
+  - id: list_after_dry_run
+    cassette_dir: steps/list_after_dry_run/cassette
+    captures: steps/list_after_dry_run

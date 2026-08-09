@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/hop-top/kit/main/contracts/story-schema.json
+schema_version: "1"
+story_id: pod.conformance.capabilities-surface
+title: Read the declared contract surface before delegating work
+binary: pod
+intent: |
+  An orchestrator learns what pod may do from the machine-readable
+  capability document: every invocable leaf with its side-effect tier,
+  idempotency contract, and dry-run support. It also confirms the
+  declared output contract is closed by offering a format outside the
+  registry and finding it refused rather than silently coerced.
+steps:
+  - id: capabilities_probe
+    intent: |
+      Fetch the capability document mirroring the live command tree.
+    invoke: ["pod", "capabilities", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: format_refused
+    intent: |
+      Offer a format outside the declared registry and observe the
+      loud refusal naming the accepted set.
+    invoke: ["pod", "ps", "--format", "xml"]
+    capture: [exit_code, stdout, stderr]

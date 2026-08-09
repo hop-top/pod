@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/hop-top/kit/main/contracts/story-schema.json
+schema_version: "1"
+story_id: pod.status.runtime-state-inspection
+title: Inspect the runtime state pod would act under
+binary: pod
+intent: |
+  An automation builder embedding pod into a provisioning service
+  needs to see the implicit state the binary carries: which config
+  files were discovered, which environment variables are in scope,
+  and what version is running. They request JSON so a monitor can
+  branch on structured fields rather than scraping a human report,
+  and so a misconfigured host is caught before any pod is created.
+steps:
+  - id: status_json
+    intent: |
+      Render every status section — profile, environment, config
+      discovery, and version — as one JSON document on stdout.
+    invoke: ["pod", "status", "--format", "json"]
+    capture: [exit_code, stdout]

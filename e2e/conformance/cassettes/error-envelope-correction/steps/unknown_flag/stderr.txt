@@ -1,0 +1,5 @@
+          
+   ERROR  
+          
+  Usage: unknown flag: --bogus-flag — run `pod ps --help` for accepted flags.                                         
+

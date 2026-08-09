@@ -1,0 +1,11 @@
+{
+  "code": "NOT_FOUND",
+  "message": "pod \"warpcore\" not found",
+  "suggested_fix": "run `pod ps` to list known pods",
+  "exit_code": 3
+}
+          
+   ERROR  
+          
+  Not_found: pod "warpcore" not found.                                                                                
+

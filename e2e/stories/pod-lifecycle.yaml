@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/hop-top/kit/main/contracts/story-schema.json
+schema_version: "1"
+story_id: pod.lifecycle.create-inspect-destroy
+title: Provision a pod, inspect it, then tear it down
+binary: pod
+intent: |
+  An engineer needs a short-lived GPU box for an experiment. They
+  provision one against the built-in mock provider, confirm it landed
+  by listing and inspecting it as structured data, then release the
+  resources when the experiment ends. Each step is checked as JSON so
+  the same sequence works unattended in a batch job, where nobody is
+  watching a table scroll by.
+steps:
+  - id: create_pod
+    intent: |
+      Provision a pod named experiment against the mock provider and
+      return the created record, including the minted id and status.
+    invoke: ["pod", "create", "experiment", "--provider", "mock", "--format", "json"]
+    capture: [exit_code, stdout]
+  - id: list_pods
+    intent: |
+      List every known pod as a JSON array so the caller can confirm
+      the new pod is present and read its provider and status.
+    invoke: ["pod", "ps", "--format", "json"]
+    capture: [exit_code, stdout]
+  - id: show_pod
+    intent: |
+      Render the full detail record for the single named pod: image,
+      GPU shape, timestamps, and current lifecycle status.
+    invoke: ["pod", "show", "experiment", "--format", "json"]
+    capture: [exit_code, stdout]
+  - id: destroy_pod
+    intent: |
+      Tear the pod down and release its resources, confirming the
+      teardown in the returned record.
+    invoke: ["pod", "destroy", "experiment", "--confirm", "yes", "--format", "json"]
+    capture: [exit_code, stdout]

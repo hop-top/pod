@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/hop-top/kit/main/contracts/story-schema.json
+schema_version: "1"
+story_id: pod.use.active-context-convergence
+title: Pin an active pod and confirm reissuing the choice is safe
+binary: pod
+intent: |
+  An operator juggling two pods pins one as the active context so the
+  name argument can be omitted from later commands. Because a retry
+  wrapper may reissue the same selection after a network hiccup, they
+  confirm the second identical call converges rather than erroring:
+  a clean result both times, the same active pod, no drift.
+steps:
+  - id: create_first
+    intent: Provision the first pod so there is something to select.
+    invoke: ["pod", "create", "alpha", "--provider", "mock", "--format", "json"]
+    capture: [exit_code]
+  - id: create_second
+    intent: Provision a second pod so the selection is a real choice.
+    invoke: ["pod", "create", "beta", "--provider", "mock", "--format", "json"]
+    capture: [exit_code]
+  - id: use_first
+    intent: |
+      Pin alpha as the active pod, returning the record that confirms
+      which pod now answers commands that omit a name.
+    invoke: ["pod", "use", "alpha", "--format", "json"]
+    capture: [exit_code, stdout]
+  - id: use_first_again
+    intent: |
+      Reissue the identical selection and confirm it converges to the
+      same state instead of failing as a duplicate.
+    invoke: ["pod", "use", "alpha", "--format", "json"]
+    capture: [exit_code, stdout]
+  - id: show_active
+    intent: |
+      Read the active pod back with no name argument, proving the
+      pinned context is what answers.
+    invoke: ["pod", "show", "--format", "json"]
+    capture: [exit_code, stdout]

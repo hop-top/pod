@@ -1,3 +1,6 @@
 .vale/styles/
 .xray/
 .xray_cache.db
+
+# Build output (conformance recording builds ./bin/pod).
+/bin/

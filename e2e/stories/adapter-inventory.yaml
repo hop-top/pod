@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/hop-top/kit/main/contracts/story-schema.json
+schema_version: "1"
+story_id: pod.adapter.provider-inventory
+title: Check which compute providers are usable before provisioning
+binary: pod
+intent: |
+  Before choosing a provider an agent inventories which adapters are
+  actually usable on this machine — built-in, installed, configured,
+  or missing — so it never picks one whose binary is absent. The
+  listing is read as JSON and sorted by name, so the same probe gives
+  a stable answer across runs.
+steps:
+  - id: adapter_list
+    intent: |
+      List every known adapter with its install status as a JSON
+      array sorted by adapter name.
+    invoke: ["pod", "adapter", "list", "--format", "json"]
+    capture: [exit_code, stdout]

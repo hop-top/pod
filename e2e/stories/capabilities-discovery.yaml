@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/hop-top/kit/main/contracts/story-schema.json
+schema_version: "1"
+story_id: pod.capabilities.agent-discovery
+title: Discover the invocable surface before delegating pod work
+binary: pod
+intent: |
+  An orchestrator about to delegate GPU pod provisioning probes what
+  pod may do: it fetches the machine-readable capability listing to
+  learn every invocable leaf, each leaf's side-effect tier and
+  idempotency contract, and which leaves honor a dry-run preview —
+  all without scraping help text. Knowing that create is write-tier
+  and non-idempotent while ps is read-tier tells the orchestrator
+  which calls are safe to retry blindly.
+steps:
+  - id: capabilities_json
+    intent: |
+      Fetch the capability document mirroring the live command tree:
+      leaf paths, side-effect and idempotency contracts, dry-run
+      support, and per-leaf flags.
+    invoke: ["pod", "capabilities", "--format", "json"]
+    capture: [exit_code, stdout]

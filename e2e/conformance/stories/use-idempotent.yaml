@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/hop-top/kit/main/contracts/story-schema.json
+schema_version: "1"
+story_id: pod.conformance.use-idempotent
+title: Reissuing the active-pod selection converges
+binary: pod
+intent: |
+  Pinning the active pod is declared idempotent, so a retry wrapper
+  may reissue the same selection after a network hiccup. The second
+  identical call converges to the same state rather than erroring,
+  and reading the active pod back afterwards returns the same pod —
+  blind retries are safe by construction.
+steps:
+  - id: create_target
+    intent: |
+      Provision a pod so there is something to select.
+    invoke: ["pod", "create", "alpha", "--provider", "mock", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: use_first
+    intent: |
+      Pin the pod as the active context.
+    invoke: ["pod", "use", "alpha", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: use_again
+    intent: |
+      Reissue the identical selection and observe it converge.
+    invoke: ["pod", "use", "alpha", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: show_active
+    intent: |
+      Read the active pod back with no name argument.
+    invoke: ["pod", "show", "--format", "json"]
+    capture: [exit_code, stdout, stderr]

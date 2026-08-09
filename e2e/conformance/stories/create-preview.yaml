@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/hop-top/kit/main/contracts/story-schema.json
+schema_version: "1"
+story_id: pod.conformance.create-preview
+title: Preview a provisioning plan and confirm it applied nothing
+binary: pod
+intent: |
+  GPU capacity costs real money, so an agent previews the provisioning
+  before committing. It reads the returned plan — the effect kind and
+  the target pod — decides programmatically whether to proceed, and
+  confirms the preview was inert by finding the pod listing still
+  empty afterwards.
+steps:
+  - id: create_dry_run
+    intent: |
+      Produce the structured provisioning plan without contacting the
+      provider or persisting anything.
+    invoke: ["pod", "create", "costly", "--provider", "mock", "--dry-run", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: list_after_dry_run
+    intent: |
+      Read the pod listing back and find it still empty, proving the
+      preview applied nothing.
+    invoke: ["pod", "ps", "--format", "json"]
+    capture: [exit_code, stdout, stderr]

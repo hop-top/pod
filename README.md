@@ -1,5 +1,7 @@
 # pod
 
+[![12fc](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/hop-top/pod/main/.12fc.json)](https://github.com/hop-top/pod/actions/workflows/12fcc.yaml)
+
 Session, model, and tooling layer on top of any remote compute.
 
 ```text

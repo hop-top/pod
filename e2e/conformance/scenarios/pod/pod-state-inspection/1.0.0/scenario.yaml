@@ -1,0 +1,81 @@
+schema_version: "1"
+scenario_id: pod-state-inspection
+description: >-
+  Derived pod state is inspectable as structured data rather than
+  inferred from the arguments the caller typed: the minted id, the
+  resolved provider, the lifecycle status, the normalized GPU shape,
+  and the active-context flag are all readable as typed fields, and
+  the detail and listing views agree.
+binary: pod
+factor_coverage: [3, 8, 11]
+tier: 3
+story_ref:
+  story_id: pod.conformance.pod-state-inspection
+  story_path: stories/pod-state-inspection.yaml
+  content_hash: "sha256:0f3b005faf47705a65088fce30fd1d1df2e742cdc8e6f8fe7856963f2f169651"
+steps:
+  - id: create_inspectable
+    invoke: ["pod", "create", "observed", "--provider", "mock", "--gpu", "A100", "--gpu-count", "2", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: show_detail
+    invoke: ["pod", "show", "observed", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: list_state
+    invoke: ["pod", "ps", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+assertions:
+  - id: create-exits-zero
+    kind: exit_code_equals
+    on: create_inspectable
+    factor: 11
+    value: 0
+  - id: detail-exits-zero
+    kind: exit_code_equals
+    on: show_detail
+    factor: 11
+    value: 0
+  - id: derived-id-inspectable
+    kind: output_field_present
+    on: show_detail
+    factor: 8
+    path: "id"
+  - id: derived-provider-resolved
+    kind: output_field_equals
+    on: show_detail
+    factor: 8
+    path: "provider"
+    value: "mock"
+  - id: derived-status-inspectable
+    kind: output_field_equals
+    on: show_detail
+    factor: 8
+    path: "status"
+    value: "running"
+  - id: derived-gpu-shape-normalized
+    kind: output_field_equals
+    on: show_detail
+    factor: 3
+    path: "gpu"
+    value: "2xA100"
+  - id: derived-gpu-count-is-number
+    kind: output_field_equals
+    on: show_detail
+    factor: 3
+    path: "gpu_count"
+    value: 2
+  - id: detail-stream-discipline
+    kind: stream_discipline_pass
+    on: show_detail
+    factor: 3
+  - id: listing-agrees-on-name
+    kind: output_field_equals
+    on: list_state
+    factor: 8
+    path: "0.name"
+    value: "observed"
+  - id: listing-agrees-on-status
+    kind: output_field_equals
+    on: list_state
+    factor: 8
+    path: "0.status"
+    value: "running"

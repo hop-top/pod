@@ -1,0 +1,16 @@
+{
+  "command": "pod create",
+  "args": {
+    "name": "costly",
+    "provider": "mock"
+  },
+  "effects": [
+    {
+      "kind": "create",
+      "target": "pod:costly",
+      "reversible": true,
+      "detail": "provision via mock"
+    }
+  ],
+  "generated_at": "2026-08-09T12:07:06.847672Z"
+}

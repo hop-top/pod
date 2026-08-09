@@ -1,0 +1,19 @@
+schema_version: "1"
+binary: pod
+binary_version: 9f51de4
+recorder: xrr
+recorder_version: 0.1.0-alpha.3
+recorded_at: 2026-08-09T12:07:06Z
+scenario_id: pod/capabilities-surface
+scenario_version: 1.0.0
+story_ref:
+  story_id: pod.conformance.capabilities-surface
+  story_path: story.yaml
+  content_hash: sha256:2898ed3d47611e1516ef8ec46fe18caed715d35349dc02338b47e4e671e70389
+steps:
+  - id: capabilities_probe
+    cassette_dir: steps/capabilities_probe/cassette
+    captures: steps/capabilities_probe
+  - id: format_refused
+    cassette_dir: steps/format_refused/cassette
+    captures: steps/format_refused

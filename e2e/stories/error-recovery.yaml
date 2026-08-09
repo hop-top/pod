@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/hop-top/kit/main/contracts/story-schema.json
+schema_version: "1"
+story_id: pod.errors.corrective-envelopes
+title: Recover from bad invocations without a human reading logs
+binary: pod
+intent: |
+  An unattended agent mistypes a pod name, then a command name. It
+  needs to tell "this pod does not exist" apart from "I called the
+  wrong verb" without parsing prose: the first is a not-found class,
+  the second a usage class, and each envelope echoes the failing input
+  and names the command that would list the valid set. Branching on
+  the process result first and the error code second keeps the retry loop
+  from thrashing on a permanent failure.
+steps:
+  - id: show_missing_pod
+    intent: |
+      Ask for a pod that was never created and receive a corrective
+      not-found envelope echoing the requested name.
+    invoke: ["pod", "show", "warpcore", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: unknown_command
+    intent: |
+      Invoke a verb that does not exist and receive a usage-class
+      rejection pointing at the help listing, not help text on stdout
+      with a success code.
+    invoke: ["pod", "frobnicate"]
+    capture: [exit_code, stdout, stderr]
+  - id: unknown_flag
+    intent: |
+      Pass a flag the leaf does not declare and receive a usage-class
+      rejection naming the leaf's own help.
+    invoke: ["pod", "ps", "--bogus-flag"]
+    capture: [exit_code, stdout, stderr]

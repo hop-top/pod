@@ -1,0 +1,64 @@
+schema_version: "1"
+scenario_id: create-conflict
+description: >-
+  The declared non-idempotent create signals a re-issued name as a
+  distinct conflict class rather than a generic failure: the second
+  attempt echoes the colliding pod, names the inspect command, and
+  leaves exactly one pod behind.
+binary: pod
+factor_coverage: [4, 7, 11]
+tier: 3
+story_ref:
+  story_id: pod.conformance.create-conflict
+  story_path: stories/create-conflict.yaml
+  content_hash: "sha256:f5d9464c3311f41f19fa20dc1306e540773f1f8d89a044bc4bd4faa0d2fc1b97"
+steps:
+  - id: create_first
+    invoke: ["pod", "create", "twice", "--provider", "mock", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: create_again
+    invoke: ["pod", "create", "twice", "--provider", "mock", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: list_single
+    invoke: ["pod", "ps", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+assertions:
+  - id: first-create-clean
+    kind: exit_code_equals
+    on: create_first
+    factor: 11
+    value: 0
+  - id: retry-signals-conflict-class
+    kind: exit_code_class
+    on: create_again
+    factor: 11
+    classes: [CONFLICT]
+  - id: conflict-carries-stable-code
+    kind: stderr_contains
+    on: create_again
+    factor: 4
+    value: "CONFLICT"
+  - id: conflict-echoes-input
+    kind: stderr_contains
+    on: create_again
+    factor: 4
+    value: "twice"
+  - id: conflict-offers-correction
+    kind: stderr_contains
+    on: create_again
+    factor: 4
+    value: '"suggested_fix"'
+  # gjson "#" on a bare array yields its length; equals-1 pins "the
+  # refused retry created nothing".
+  - id: refused-retry-created-nothing
+    kind: output_field_equals
+    on: list_single
+    factor: 7
+    path: "#"
+    value: 1
+  - id: surviving-pod-is-the-first
+    kind: output_field_equals
+    on: list_single
+    factor: 7
+    path: "0.name"
+    value: "twice"

@@ -1,0 +1,90 @@
+{
+  "scenario_id": "capabilities-surface",
+  "schema_version": "1",
+  "verdict": "pass",
+  "scored_at": "2026-08-09T12:08:15.825172Z",
+  "grader_version": "1.0.0",
+  "rules_version": "2026.05.12.1",
+  "tier": 3,
+  "facets": [
+    {
+      "factor": 11,
+      "status": "pass"
+    },
+    {
+      "factor": 1,
+      "status": "pass"
+    },
+    {
+      "factor": 5,
+      "status": "pass"
+    }
+  ],
+  "assertions": [
+    {
+      "id": "capabilities-exits-zero",
+      "kind": "exit_code_equals",
+      "factor": 11,
+      "status": "pass",
+      "observed": 0,
+      "expected": 0
+    },
+    {
+      "id": "capabilities-names-tool",
+      "kind": "output_field_equals",
+      "factor": 1,
+      "status": "pass",
+      "observed": "pod",
+      "expected": "pod"
+    },
+    {
+      "id": "capabilities-declares-schema-version",
+      "kind": "output_field_present",
+      "factor": 5,
+      "status": "pass",
+      "observed": "schema_version",
+      "expected": "present"
+    },
+    {
+      "id": "capabilities-lists-leaves",
+      "kind": "output_field_present",
+      "factor": 1,
+      "status": "pass",
+      "observed": "leaves.0.path",
+      "expected": "present"
+    },
+    {
+      "id": "capabilities-declares-side-effect",
+      "kind": "output_field_present",
+      "factor": 5,
+      "status": "pass",
+      "observed": "leaves.0.side_effect",
+      "expected": "present"
+    },
+    {
+      "id": "capabilities-declares-idempotency",
+      "kind": "output_field_present",
+      "factor": 5,
+      "status": "pass",
+      "observed": "leaves.0.idempotent",
+      "expected": "present"
+    },
+    {
+      "id": "undeclared-format-refused",
+      "kind": "exit_code_class",
+      "factor": 11,
+      "status": "pass",
+      "observed": 2,
+      "expected": [
+        "USAGE"
+      ]
+    },
+    {
+      "id": "undeclared-format-names-valid-set",
+      "kind": "stderr_contains",
+      "factor": 5,
+      "status": "pass",
+      "expected": "json"
+    }
+  ]
+}

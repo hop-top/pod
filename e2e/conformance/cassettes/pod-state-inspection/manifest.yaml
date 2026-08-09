@@ -1,0 +1,22 @@
+schema_version: "1"
+binary: pod
+binary_version: 9f51de4
+recorder: xrr
+recorder_version: 0.1.0-alpha.3
+recorded_at: 2026-08-09T12:07:07Z
+scenario_id: pod/pod-state-inspection
+scenario_version: 1.0.0
+story_ref:
+  story_id: pod.conformance.pod-state-inspection
+  story_path: story.yaml
+  content_hash: sha256:0f3b005faf47705a65088fce30fd1d1df2e742cdc8e6f8fe7856963f2f169651
+steps:
+  - id: create_inspectable
+    cassette_dir: steps/create_inspectable/cassette
+    captures: steps/create_inspectable
+  - id: show_detail
+    cassette_dir: steps/show_detail/cassette
+    captures: steps/show_detail
+  - id: list_state
+    cassette_dir: steps/list_state/cassette
+    captures: steps/list_state

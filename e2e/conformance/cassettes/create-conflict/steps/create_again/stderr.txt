@@ -1,0 +1,11 @@
+{
+  "code": "CONFLICT",
+  "message": "pod \"twice\" already exists",
+  "suggested_fix": "pick another name, or run `pod show twice` to inspect the existing pod",
+  "exit_code": 4
+}
+          
+   ERROR  
+          
+  Conflict: pod "twice" already exists.                                                                               
+

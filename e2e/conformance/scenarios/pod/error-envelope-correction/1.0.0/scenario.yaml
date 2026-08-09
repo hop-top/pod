@@ -1,0 +1,70 @@
+schema_version: "1"
+scenario_id: error-envelope-correction
+description: >-
+  Flawed invocations yield structured, corrective errors and
+  class-accurate exit codes: not-found for a missing pod, usage for an
+  unknown command and an unknown flag. Each envelope carries a stable
+  code, echoes the failing input, and names the recovery command.
+binary: pod
+factor_coverage: [4, 11]
+tier: 3
+story_ref:
+  story_id: pod.conformance.error-envelope-correction
+  story_path: stories/error-envelope-correction.yaml
+  content_hash: "sha256:a5879fd1197e2d5f1c6ec12ecb08d17d775eb8447e4022f66c3cfe83950cee94"
+steps:
+  - id: show_missing
+    invoke: ["pod", "show", "warpcore", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: unknown_command
+    invoke: ["pod", "frobnicate"]
+    capture: [exit_code, stdout, stderr]
+  - id: unknown_flag
+    invoke: ["pod", "ps", "--bogus-flag"]
+    capture: [exit_code, stdout, stderr]
+assertions:
+  - id: envelope-has-code
+    kind: stderr_contains
+    on: show_missing
+    factor: 4
+    value: '"code"'
+  - id: envelope-offers-correction
+    kind: stderr_contains
+    on: show_missing
+    factor: 4
+    value: '"suggested_fix"'
+  - id: envelope-echoes-input
+    kind: stderr_contains
+    on: show_missing
+    factor: 4
+    value: "warpcore"
+  - id: missing-pod-not-found-class
+    kind: exit_code_class
+    on: show_missing
+    factor: 11
+    classes: [NOT_FOUND]
+  - id: missing-pod-names-recovery
+    kind: stderr_contains
+    on: show_missing
+    factor: 4
+    value: "pod ps"
+  - id: unknown-command-rejected
+    kind: stderr_contains
+    on: unknown_command
+    factor: 4
+    value: "unknown command"
+  - id: unknown-command-usage-class
+    kind: exit_code_class
+    on: unknown_command
+    factor: 11
+    classes: [USAGE]
+  - id: unknown-flag-correction-hint
+    kind: stderr_contains
+    on: unknown_flag
+    factor: 4
+    value: "--help"
+  - id: unknown-flag-usage-class
+    kind: exit_code_class
+    on: unknown_flag
+    factor: 11
+    classes: [USAGE]

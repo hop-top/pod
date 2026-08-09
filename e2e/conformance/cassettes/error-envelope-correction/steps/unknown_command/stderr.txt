@@ -1,0 +1,7 @@
+USAGE: unknown command "frobnicate" for "pod" — run `pod --help` for commands or `pod ps` to list pods
+Fix: run `pod --help` for commands or `pod ps` to list pods
+          
+   ERROR  
+          
+  Usage: unknown command "frobnicate" for "pod" — run `pod --help` for commands or `pod ps` to list pods.             
+

@@ -1,0 +1,22 @@
+schema_version: "1"
+binary: pod
+binary_version: 9f51de4
+recorder: xrr
+recorder_version: 0.1.0-alpha.3
+recorded_at: 2026-08-09T12:07:06Z
+scenario_id: pod/error-envelope-correction
+scenario_version: 1.0.0
+story_ref:
+  story_id: pod.conformance.error-envelope-correction
+  story_path: story.yaml
+  content_hash: sha256:a5879fd1197e2d5f1c6ec12ecb08d17d775eb8447e4022f66c3cfe83950cee94
+steps:
+  - id: show_missing
+    cassette_dir: steps/show_missing/cassette
+    captures: steps/show_missing
+  - id: unknown_command
+    cassette_dir: steps/unknown_command/cassette
+    captures: steps/unknown_command
+  - id: unknown_flag
+    cassette_dir: steps/unknown_flag/cassette
+    captures: steps/unknown_flag

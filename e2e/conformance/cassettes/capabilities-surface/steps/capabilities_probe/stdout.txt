@@ -1,0 +1,215 @@
+{
+  "tool": "pod",
+  "version": "dev",
+  "schema_version": "1.0",
+  "leaves": [
+    {
+      "path": "pod adapter install",
+      "name": "install",
+      "short": "Install an adapter's prerequisites",
+      "side_effect": "write",
+      "idempotent": "yes",
+      "dry_run_supported": true
+    },
+    {
+      "path": "pod adapter list",
+      "name": "list",
+      "short": "List available adapters and status",
+      "side_effect": "read",
+      "idempotent": "yes",
+      "dry_run_supported": false
+    },
+    {
+      "path": "pod agent",
+      "name": "agent",
+      "short": "Chat with a deployed model",
+      "side_effect": "interactive",
+      "idempotent": "no",
+      "dry_run_supported": false,
+      "flags": [
+        {
+          "name": "context",
+          "type": "string",
+          "description": "path to inject as context (file or directory)"
+        },
+        {
+          "name": "model",
+          "type": "string",
+          "description": "target model name"
+        },
+        {
+          "name": "pod",
+          "type": "string",
+          "description": "explicit pod name"
+        }
+      ]
+    },
+    {
+      "path": "pod capabilities",
+      "name": "capabilities",
+      "short": "Emit the machine-readable command surface",
+      "side_effect": "read",
+      "idempotent": "yes",
+      "dry_run_supported": false,
+      "flags": [
+        {
+          "name": "help",
+          "short": "h",
+          "type": "bool",
+          "description": "help for capabilities",
+          "default": "false"
+        }
+      ]
+    },
+    {
+      "path": "pod create",
+      "name": "create",
+      "short": "Create a new pod",
+      "side_effect": "write",
+      "idempotent": "no",
+      "dry_run_supported": true,
+      "flags": [
+        {
+          "name": "cpu",
+          "type": "int",
+          "description": "Number of vCPUs",
+          "default": "0"
+        },
+        {
+          "name": "disk",
+          "type": "int",
+          "description": "Disk size in GB",
+          "default": "0"
+        },
+        {
+          "name": "file",
+          "short": "f",
+          "type": "string",
+          "description": "Path to pod.yaml spec file"
+        },
+        {
+          "name": "gpu",
+          "type": "string",
+          "description": "GPU type (e.g. A100, H100)"
+        },
+        {
+          "name": "gpu-count",
+          "type": "int",
+          "description": "Number of GPUs",
+          "default": "0"
+        },
+        {
+          "name": "image",
+          "type": "string",
+          "description": "Container image"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Pod name (overrides spec file)"
+        },
+        {
+          "name": "provider",
+          "type": "string",
+          "description": "Compute provider (skypilot, ssh, mock, daytona, e2b)"
+        },
+        {
+          "name": "ram",
+          "type": "int",
+          "description": "RAM in GB",
+          "default": "0"
+        }
+      ]
+    },
+    {
+      "path": "pod destroy",
+      "name": "destroy",
+      "short": "Destroy a pod",
+      "side_effect": "destructive",
+      "idempotent": "yes",
+      "dry_run_supported": true,
+      "flags": [
+        {
+          "name": "force",
+          "type": "bool",
+          "description": "Force destroy without confirmation",
+          "default": "false"
+        },
+        {
+          "name": "keep-storage",
+          "type": "bool",
+          "description": "Preserve attached storage volumes",
+          "default": "false"
+        }
+      ]
+    },
+    {
+      "path": "pod launch",
+      "name": "launch",
+      "short": "Attach a dev tool to a running pod",
+      "side_effect": "write",
+      "idempotent": "no",
+      "dry_run_supported": true,
+      "flags": [
+        {
+          "name": "model",
+          "type": "string",
+          "description": "target model name (resolves pod automatically)"
+        },
+        {
+          "name": "pod",
+          "type": "string",
+          "description": "explicit pod name"
+        }
+      ]
+    },
+    {
+      "path": "pod ps",
+      "name": "ps",
+      "short": "List pods",
+      "side_effect": "read",
+      "idempotent": "yes",
+      "dry_run_supported": false
+    },
+    {
+      "path": "pod show",
+      "name": "show",
+      "short": "Show pod details",
+      "side_effect": "read",
+      "idempotent": "yes",
+      "dry_run_supported": false
+    },
+    {
+      "path": "pod start",
+      "name": "start",
+      "short": "Start a stopped pod",
+      "side_effect": "write",
+      "idempotent": "yes",
+      "dry_run_supported": true
+    },
+    {
+      "path": "pod status",
+      "name": "status",
+      "short": "Show kit runtime status (profile, env, workspace, auth, config)",
+      "side_effect": "read",
+      "idempotent": "yes",
+      "dry_run_supported": false
+    },
+    {
+      "path": "pod stop",
+      "name": "stop",
+      "short": "Stop a running pod",
+      "side_effect": "write",
+      "idempotent": "yes",
+      "dry_run_supported": true
+    },
+    {
+      "path": "pod use",
+      "name": "use",
+      "short": "Set the active pod",
+      "side_effect": "write",
+      "idempotent": "yes",
+      "dry_run_supported": true
+    }
+  ]
+}

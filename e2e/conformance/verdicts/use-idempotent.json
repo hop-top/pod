@@ -1,0 +1,81 @@
+{
+  "scenario_id": "use-idempotent",
+  "schema_version": "1",
+  "verdict": "pass",
+  "scored_at": "2026-08-09T12:08:16.115891Z",
+  "grader_version": "1.0.0",
+  "rules_version": "2026.05.12.1",
+  "tier": 3,
+  "facets": [
+    {
+      "factor": 7,
+      "status": "pass"
+    },
+    {
+      "factor": 8,
+      "status": "pass"
+    },
+    {
+      "factor": 11,
+      "status": "pass"
+    }
+  ],
+  "assertions": [
+    {
+      "id": "first-apply-clean",
+      "kind": "exit_code_equals",
+      "factor": 7,
+      "status": "pass",
+      "observed": 0,
+      "expected": 0
+    },
+    {
+      "id": "reapply-clean",
+      "kind": "exit_code_equals",
+      "factor": 7,
+      "status": "pass",
+      "observed": 0,
+      "expected": 0
+    },
+    {
+      "id": "first-apply-names-pod",
+      "kind": "output_field_equals",
+      "factor": 7,
+      "status": "pass",
+      "observed": "alpha",
+      "expected": "alpha"
+    },
+    {
+      "id": "reapply-converges-to-same-pod",
+      "kind": "output_field_equals",
+      "factor": 7,
+      "status": "pass",
+      "observed": "alpha",
+      "expected": "alpha"
+    },
+    {
+      "id": "reapply-still-active",
+      "kind": "output_field_equals",
+      "factor": 7,
+      "status": "pass",
+      "observed": true,
+      "expected": true
+    },
+    {
+      "id": "active-context-readable",
+      "kind": "output_field_equals",
+      "factor": 8,
+      "status": "pass",
+      "observed": "alpha",
+      "expected": "alpha"
+    },
+    {
+      "id": "readback-exits-zero",
+      "kind": "exit_code_equals",
+      "factor": 11,
+      "status": "pass",
+      "observed": 0,
+      "expected": 0
+    }
+  ]
+}

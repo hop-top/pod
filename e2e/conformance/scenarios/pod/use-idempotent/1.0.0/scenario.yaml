@@ -1,0 +1,66 @@
+schema_version: "1"
+scenario_id: use-idempotent
+description: >-
+  The declared-idempotent active-pod selection converges: reissuing
+  the same selection exits clean both times and the pod read back
+  afterwards is unchanged, so blind retries are safe.
+binary: pod
+factor_coverage: [7, 8, 11]
+tier: 3
+story_ref:
+  story_id: pod.conformance.use-idempotent
+  story_path: stories/use-idempotent.yaml
+  content_hash: "sha256:adc3ce4cff2e83da1199a7ad434fd7de3a1915051153bfcc0ad89a1b78a2928a"
+steps:
+  - id: create_target
+    invoke: ["pod", "create", "alpha", "--provider", "mock", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: use_first
+    invoke: ["pod", "use", "alpha", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: use_again
+    invoke: ["pod", "use", "alpha", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: show_active
+    invoke: ["pod", "show", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+assertions:
+  - id: first-apply-clean
+    kind: exit_code_equals
+    on: use_first
+    factor: 7
+    value: 0
+  - id: reapply-clean
+    kind: exit_code_equals
+    on: use_again
+    factor: 7
+    value: 0
+  - id: first-apply-names-pod
+    kind: output_field_equals
+    on: use_first
+    factor: 7
+    path: "name"
+    value: "alpha"
+  - id: reapply-converges-to-same-pod
+    kind: output_field_equals
+    on: use_again
+    factor: 7
+    path: "name"
+    value: "alpha"
+  - id: reapply-still-active
+    kind: output_field_equals
+    on: use_again
+    factor: 7
+    path: "active"
+    value: true
+  - id: active-context-readable
+    kind: output_field_equals
+    on: show_active
+    factor: 8
+    path: "name"
+    value: "alpha"
+  - id: readback-exits-zero
+    kind: exit_code_equals
+    on: show_active
+    factor: 11
+    value: 0

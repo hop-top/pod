@@ -1,0 +1,104 @@
+{
+  "scenario_id": "pod-state-inspection",
+  "schema_version": "1",
+  "verdict": "pass",
+  "scored_at": "2026-08-09T12:08:16.056131Z",
+  "grader_version": "1.0.0",
+  "rules_version": "2026.05.12.1",
+  "tier": 3,
+  "facets": [
+    {
+      "factor": 11,
+      "status": "pass"
+    },
+    {
+      "factor": 8,
+      "status": "pass"
+    },
+    {
+      "factor": 3,
+      "status": "pass"
+    }
+  ],
+  "assertions": [
+    {
+      "id": "create-exits-zero",
+      "kind": "exit_code_equals",
+      "factor": 11,
+      "status": "pass",
+      "observed": 0,
+      "expected": 0
+    },
+    {
+      "id": "detail-exits-zero",
+      "kind": "exit_code_equals",
+      "factor": 11,
+      "status": "pass",
+      "observed": 0,
+      "expected": 0
+    },
+    {
+      "id": "derived-id-inspectable",
+      "kind": "output_field_present",
+      "factor": 8,
+      "status": "pass",
+      "observed": "id",
+      "expected": "present"
+    },
+    {
+      "id": "derived-provider-resolved",
+      "kind": "output_field_equals",
+      "factor": 8,
+      "status": "pass",
+      "observed": "mock",
+      "expected": "mock"
+    },
+    {
+      "id": "derived-status-inspectable",
+      "kind": "output_field_equals",
+      "factor": 8,
+      "status": "pass",
+      "observed": "running",
+      "expected": "running"
+    },
+    {
+      "id": "derived-gpu-shape-normalized",
+      "kind": "output_field_equals",
+      "factor": 3,
+      "status": "pass",
+      "observed": "2xA100",
+      "expected": "2xA100"
+    },
+    {
+      "id": "derived-gpu-count-is-number",
+      "kind": "output_field_equals",
+      "factor": 3,
+      "status": "pass",
+      "observed": 2,
+      "expected": 2
+    },
+    {
+      "id": "detail-stream-discipline",
+      "kind": "stream_discipline_pass",
+      "factor": 3,
+      "status": "pass",
+      "expected": "stream discipline OK"
+    },
+    {
+      "id": "listing-agrees-on-name",
+      "kind": "output_field_equals",
+      "factor": 8,
+      "status": "pass",
+      "observed": "observed",
+      "expected": "observed"
+    },
+    {
+      "id": "listing-agrees-on-status",
+      "kind": "output_field_equals",
+      "factor": 8,
+      "status": "pass",
+      "observed": "running",
+      "expected": "running"
+    }
+  ]
+}

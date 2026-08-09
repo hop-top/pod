@@ -1,0 +1,80 @@
+{
+  "scenario_id": "create-conflict",
+  "schema_version": "1",
+  "verdict": "pass",
+  "scored_at": "2026-08-09T12:08:15.882344Z",
+  "grader_version": "1.0.0",
+  "rules_version": "2026.05.12.1",
+  "tier": 3,
+  "facets": [
+    {
+      "factor": 11,
+      "status": "pass"
+    },
+    {
+      "factor": 4,
+      "status": "pass"
+    },
+    {
+      "factor": 7,
+      "status": "pass"
+    }
+  ],
+  "assertions": [
+    {
+      "id": "first-create-clean",
+      "kind": "exit_code_equals",
+      "factor": 11,
+      "status": "pass",
+      "observed": 0,
+      "expected": 0
+    },
+    {
+      "id": "retry-signals-conflict-class",
+      "kind": "exit_code_class",
+      "factor": 11,
+      "status": "pass",
+      "observed": 4,
+      "expected": [
+        "CONFLICT"
+      ]
+    },
+    {
+      "id": "conflict-carries-stable-code",
+      "kind": "stderr_contains",
+      "factor": 4,
+      "status": "pass",
+      "expected": "CONFLICT"
+    },
+    {
+      "id": "conflict-echoes-input",
+      "kind": "stderr_contains",
+      "factor": 4,
+      "status": "pass",
+      "expected": "twice"
+    },
+    {
+      "id": "conflict-offers-correction",
+      "kind": "stderr_contains",
+      "factor": 4,
+      "status": "pass",
+      "expected": "\"suggested_fix\""
+    },
+    {
+      "id": "refused-retry-created-nothing",
+      "kind": "output_field_equals",
+      "factor": 7,
+      "status": "pass",
+      "observed": 1,
+      "expected": 1
+    },
+    {
+      "id": "surviving-pod-is-the-first",
+      "kind": "output_field_equals",
+      "factor": 7,
+      "status": "pass",
+      "observed": "twice",
+      "expected": "twice"
+    }
+  ]
+}

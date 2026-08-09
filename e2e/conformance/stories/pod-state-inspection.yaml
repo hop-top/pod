@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/hop-top/kit/main/contracts/story-schema.json
+schema_version: "1"
+story_id: pod.conformance.pod-state-inspection
+title: Inspect the derived state a provisioned pod carries
+binary: pod
+intent: |
+  An operator handed a running pod needs to see the state pod derived
+  for it rather than the arguments they typed: the minted id, the
+  resolved provider, the lifecycle status, and whether it is the
+  active context. Reading the full detail record and the listing as
+  structured documents makes that state inspectable without opening
+  the local database or trusting a human-formatted table.
+steps:
+  - id: create_inspectable
+    intent: |
+      Provision a pod so there is derived state to inspect.
+    invoke: ["pod", "create", "observed", "--provider", "mock", "--gpu", "A100", "--gpu-count", "2", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: show_detail
+    intent: |
+      Read the full detail record: minted id, resolved provider,
+      lifecycle status, GPU shape, and active flag.
+    invoke: ["pod", "show", "observed", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: list_state
+    intent: |
+      Read the same pod through the listing view and find the derived
+      provider and status reported consistently.
+    invoke: ["pod", "ps", "--format", "json"]
+    capture: [exit_code, stdout, stderr]

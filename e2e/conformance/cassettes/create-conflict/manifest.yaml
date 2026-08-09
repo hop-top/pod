@@ -1,0 +1,22 @@
+schema_version: "1"
+binary: pod
+binary_version: 9f51de4
+recorder: xrr
+recorder_version: 0.1.0-alpha.3
+recorded_at: 2026-08-09T12:07:06Z
+scenario_id: pod/create-conflict
+scenario_version: 1.0.0
+story_ref:
+  story_id: pod.conformance.create-conflict
+  story_path: story.yaml
+  content_hash: sha256:f5d9464c3311f41f19fa20dc1306e540773f1f8d89a044bc4bd4faa0d2fc1b97
+steps:
+  - id: create_first
+    cassette_dir: steps/create_first/cassette
+    captures: steps/create_first
+  - id: create_again
+    cassette_dir: steps/create_again/cassette
+    captures: steps/create_again
+  - id: list_single
+    cassette_dir: steps/list_single/cassette
+    captures: steps/list_single
