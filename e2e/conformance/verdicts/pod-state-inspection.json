@@ -2,7 +2,7 @@
   "scenario_id": "pod-state-inspection",
   "schema_version": "1",
   "verdict": "pass",
-  "scored_at": "2026-08-09T12:08:16.056131Z",
+  "scored_at": "2026-08-09T12:11:04.595185Z",
   "grader_version": "1.0.0",
   "rules_version": "2026.05.12.1",
   "tier": 3,
