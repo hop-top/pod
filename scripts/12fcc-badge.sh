@@ -54,7 +54,8 @@ run_leaf() {
   local leaf="$1" rc
   set +e
   (cd "$REPO_ROOT" && "$KIT_BIN" conformance "$leaf" \
-    --paths="$STORY_PATHS" --format=json) >"$TMP/$leaf.json" 2>&1
+    --paths="$STORY_PATHS" --format=json --no-hints -o "$TMP/$leaf.json") \
+    >/dev/null 2>&1
   rc=$?
   set -e
   case "$rc" in
@@ -68,10 +69,20 @@ run_leaf() {
   esac
 }
 
-echo "==> verify-no-leak (--audit)"
+# verify-no-leak takes explicit FILE paths: handed a directory it
+# reports "unsupported extension" and scans nothing, which would
+# make F10 evidence vacuous. Expand the story files and assert a
+# non-zero scan count so a silent no-op can never read as a pass.
+echo "==> verify-no-leak ($STORY_PATHS)"
+STORY_FILES="$(cd "$REPO_ROOT" && ls "$STORY_PATHS"/*.yaml 2>/dev/null | paste -sd, -)"
+if [ -z "$STORY_FILES" ]; then
+  echo "ERROR: no story files under $STORY_PATHS" >&2
+  exit 1
+fi
 set +e
-(cd "$REPO_ROOT" && "$KIT_BIN" conformance verify-no-leak --audit --format=json) \
-  >"$TMP/verify-no-leak.json" 2>&1
+(cd "$REPO_ROOT" && "$KIT_BIN" conformance verify-no-leak \
+  --paths="$STORY_FILES" --format=json --no-hints -o "$TMP/verify-no-leak.json") \
+  >/dev/null 2>&1
 leak_rc=$?
 set -e
 case "$leak_rc" in
@@ -83,11 +94,21 @@ case "$leak_rc" in
     exit 1
     ;;
 esac
-echo "    $NO_LEAK_STATUS"
+scanned="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("scanned_files",0))' "$TMP/verify-no-leak.json")"
+if [ "$scanned" -eq 0 ]; then
+  echo "ERROR: verify-no-leak scanned 0 files — F10 would be unmeasured" >&2
+  exit 1
+fi
+echo "    $NO_LEAK_STATUS ($scanned files scanned)"
 
 echo "==> verify-stories ($STORY_PATHS)"
 STORIES_STATUS="$(run_leaf verify-stories)"
-echo "    $STORIES_STATUS"
+stories_scanned="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("scanned_files",0))' "$TMP/verify-stories.json" 2>/dev/null || echo 0)"
+if [ "$stories_scanned" -eq 0 ]; then
+  echo "ERROR: verify-stories scanned 0 files — F1/F2/F9/F12 would be unmeasured" >&2
+  exit 1
+fi
+echo "    $STORIES_STATUS ($stories_scanned files scanned)"
 
 echo "==> assembling per-factor matrix from verdicts/"
 python3 - "$CONF/verdicts" "$TMP/matrix.json" "$NO_LEAK_STATUS" "$STORIES_STATUS" <<'PYEOF'
