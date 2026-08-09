@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	kitcli "hop.top/kit/go/console/cli"
 	"hop.top/pod/internal/launch"
 )
 
@@ -36,6 +37,9 @@ as system context.`,
 		"path to inject as context (file or directory)",
 	)
 
+	kitcli.SetSideEffect(cmd, kitcli.SideEffectInteractive)
+	kitcli.SetIdempotency(cmd, kitcli.IdempotencyNo)
+	kitcli.SetTopLevelVerb(cmd)
 	return cmd
 }
 

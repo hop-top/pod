@@ -2,11 +2,21 @@ package cli
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"hop.top/kit/go/console/cli"
+	"hop.top/kit/go/console/output"
 	"hop.top/pod/internal/domain"
 )
+
+// destroyResult is the structured success document for pod destroy.
+type destroyResult struct {
+	Name      string `json:"name" yaml:"name"`
+	ID        string `json:"id" yaml:"id"`
+	Destroyed bool   `json:"destroyed" yaml:"destroyed"`
+}
 
 func (a *App) newDestroyCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -16,16 +26,22 @@ func (a *App) newDestroyCmd() *cobra.Command {
 
 Without a name argument, operates on the active pod.
 Use --force to skip confirmation. Use --keep-storage to
-preserve attached volumes.`,
+preserve attached volumes. Use --dry-run to preview the
+teardown without touching anything.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: a.runDestroy,
 	}
 	addDestroyFlags(cmd)
+
+	cli.SetSideEffect(cmd, cli.SideEffectDestructive)
+	cli.SetIdempotency(cmd, cli.IdempotencyYes)
+	cli.SetTopLevelVerb(cmd)
 	return cmd
 }
 
 func (a *App) runDestroy(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
+	format := a.Root.Viper.GetString("format")
 
 	var name string
 	if len(args) > 0 {
@@ -35,6 +51,22 @@ func (a *App) runDestroy(cmd *cobra.Command, args []string) error {
 	pod, err := resolvePod(ctx, a.Comp.Repo, name)
 	if err != nil {
 		return err
+	}
+
+	// Dry-run: emit a structured plan and touch nothing.
+	if cli.IsDryRun(cmd) {
+		plan := cli.Plan{
+			Command: "pod destroy",
+			Args:    map[string]any{"name": pod.Name},
+			Effects: []cli.Effect{{
+				Kind:       "delete",
+				Target:     "pod:" + pod.Name,
+				Reversible: false,
+				Detail:     "tear down via " + pod.Spec.Provider.String(),
+			}},
+			GeneratedAt: time.Now().UTC(),
+		}
+		return output.RenderPlan(cmd.OutOrStdout(), format, plan)
 	}
 
 	force, _ := cmd.Flags().GetBool("force")
@@ -53,6 +85,15 @@ func (a *App) runDestroy(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("destroy pod: %w", err)
 	}
 
-	cmd.Printf("Pod %q destroyed\n", pod.Name)
-	return nil
+	switch format {
+	case output.JSON, output.YAML:
+		return output.Render(cmd.OutOrStdout(), format, destroyResult{
+			Name:      pod.Name,
+			ID:        pod.ID,
+			Destroyed: true,
+		})
+	default:
+		cmd.Printf("Pod %q destroyed\n", pod.Name)
+		return nil
+	}
 }

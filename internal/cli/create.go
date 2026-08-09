@@ -2,9 +2,12 @@ package cli
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"hop.top/kit/go/console/cli"
+	"hop.top/kit/go/console/output"
 	"hop.top/pod/internal/domain"
 	"hop.top/pod/internal/spec"
 )
@@ -18,11 +21,16 @@ func (a *App) newCreateCmd() *cobra.Command {
 Reads configuration from a pod.yaml spec file (-f/--file) and/or
 CLI flags. Flags override spec file values.
 
-Use --dry-run to preview the plan without provisioning.`,
+Use --dry-run to preview the plan without provisioning. Creating
+a name that already exists is a conflict (exit 4).`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: a.runCreate,
 	}
 	addSpecFlags(cmd)
+
+	cli.SetSideEffect(cmd, cli.SideEffectWrite)
+	cli.SetIdempotency(cmd, cli.IdempotencyNo)
+	cli.SetTopLevelVerb(cmd)
 	return cmd
 }
 
@@ -71,11 +79,45 @@ func (a *App) runCreate(cmd *cobra.Command, args []string) error {
 		base.Provider = adapter.Provider()
 	}
 
-	// Dry-run: print plan and exit.
-	if dryRun, _ := cmd.Flags().GetBool("dry-run"); dryRun {
-		cmd.Println("Dry run — no resources will be created:")
-		cmd.Println()
-		return renderSpec(cmd.OutOrStdout(), format, *base)
+	// Non-idempotent create: an existing name is a conflict
+	// (exit 4), signalled before any cloud call.
+	if base.Name != "" {
+		if _, err := findByName(ctx, a.Comp.Repo, base.Name); err == nil {
+			return &output.Error{
+				Code:         output.CodeConflict,
+				Message:      fmt.Sprintf("pod %q already exists", base.Name),
+				SuggestedFix: "pick another name, or run `pod show " + base.Name + "` to inspect the existing pod",
+				ExitCode:     4,
+			}
+		} else if !isNotFoundEnvelope(err) {
+			return err
+		}
+	}
+
+	// Dry-run: emit a structured plan and write nothing.
+	if cli.IsDryRun(cmd) {
+		target := base.Name
+		if target == "" {
+			target = "(generated)"
+		}
+		if format != output.JSON && format != output.YAML {
+			cmd.PrintErrln("Dry run — no resources will be created.")
+		}
+		plan := cli.Plan{
+			Command: "pod create",
+			Args: map[string]any{
+				"name":     base.Name,
+				"provider": base.Provider.String(),
+			},
+			Effects: []cli.Effect{{
+				Kind:       "create",
+				Target:     "pod:" + target,
+				Reversible: true,
+				Detail:     "provision via " + base.Provider.String(),
+			}},
+			GeneratedAt: time.Now().UTC(),
+		}
+		return output.RenderPlan(cmd.OutOrStdout(), format, plan)
 	}
 
 	// Verify the adapter is installed before going through the
@@ -110,8 +152,13 @@ func (a *App) runCreate(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("set active: %w", err)
 	}
 
-	cmd.Printf("Pod %q created (id=%s)\n", pod.Name, pod.ID)
-	return nil
+	switch format {
+	case output.JSON, output.YAML:
+		return output.Render(cmd.OutOrStdout(), format, toPodDetail(*pod))
+	default:
+		cmd.Printf("Pod %q created (id=%s)\n", pod.Name, pod.ID)
+		return nil
+	}
 }
 
 // specFromFlags extracts a PodSpec from cobra flags and args.

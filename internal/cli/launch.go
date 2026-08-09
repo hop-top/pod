@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	kitcli "hop.top/kit/go/console/cli"
 	"hop.top/pod/internal/launch"
 	"hop.top/pod/internal/model"
 )
@@ -35,11 +36,10 @@ Use --dry-run to preview steps without executing.`,
 		"pod", "",
 		"explicit pod name",
 	)
-	cmd.Flags().Bool(
-		"dry-run", false,
-		"print launch plan without executing",
-	)
 
+	kitcli.SetSideEffect(cmd, kitcli.SideEffectWrite)
+	kitcli.SetIdempotency(cmd, kitcli.IdempotencyNo)
+	kitcli.SetTopLevelVerb(cmd)
 	return cmd
 }
 
@@ -62,7 +62,7 @@ func (a *App) runLaunch(
 
 	modelName, _ := cmd.Flags().GetString("model")
 	podName, _ := cmd.Flags().GetString("pod")
-	dryRun, _ := cmd.Flags().GetBool("dry-run")
+	dryRun := kitcli.IsDryRun(cmd)
 
 	svc := a.launchService()
 

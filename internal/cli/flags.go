@@ -5,6 +5,8 @@ package cli
 import "github.com/spf13/cobra"
 
 // addSpecFlags registers create-time pod spec flags on cmd.
+// Dry-run is NOT registered here: kit's global persistent
+// --dry-run (ADR-0020) is inherited by every subcommand.
 func addSpecFlags(cmd *cobra.Command) {
 	cmd.Flags().StringP("file", "f", "",
 		"Path to pod.yaml spec file")
@@ -24,8 +26,6 @@ func addSpecFlags(cmd *cobra.Command) {
 		"GPU type (e.g. A100, H100)")
 	cmd.Flags().Int("gpu-count", 0,
 		"Number of GPUs")
-	cmd.Flags().Bool("dry-run", false,
-		"Print plan without provisioning")
 }
 
 // addDestroyFlags registers destroy-specific flags.
@@ -34,11 +34,4 @@ func addDestroyFlags(cmd *cobra.Command) {
 		"Force destroy without confirmation")
 	cmd.Flags().Bool("keep-storage", false,
 		"Preserve attached storage volumes")
-}
-
-// addFormatFlag registers --format on a single command
-// (for commands that don't inherit from root).
-func addFormatFlag(cmd *cobra.Command) {
-	cmd.Flags().String("format", "table",
-		"Output format (table, json, yaml, wide)")
 }

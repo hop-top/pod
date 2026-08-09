@@ -47,11 +47,18 @@ type podWide struct {
 	CreatedAt string `table:"CREATED"   json:"created_at" yaml:"created_at"`
 }
 
-// renderPods renders a list of pods in the requested format.
+// renderPods renders a list of pods in the requested format. An
+// empty result stays machine-parseable in json/yaml (empty array),
+// and human-friendly prose is reserved for the table formats.
 func renderPods(w io.Writer, format string, pods []domain.Pod) error {
 	if len(pods) == 0 {
-		fmt.Fprintln(w, "No pods found.")
-		return nil
+		switch format {
+		case output.JSON, output.YAML:
+			return output.Render(w, format, []podDetail{})
+		default:
+			fmt.Fprintln(w, "No pods found.")
+			return nil
+		}
 	}
 
 	switch format {

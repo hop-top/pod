@@ -3,11 +3,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 
+	"hop.top/kit/go/console/output"
+	"hop.top/kit/go/core/xdg"
 	"hop.top/pod/internal/adapter/aws"
 	"hop.top/pod/internal/adapter/daytona"
 	"hop.top/pod/internal/adapter/digitalocean"
@@ -24,9 +27,33 @@ import (
 
 func main() {
 	if err := run(); err != nil {
+		// Structured envelopes carry the authoritative exit code and
+		// were already rendered to stderr by kit's RunE middleware;
+		// re-printing them here would duplicate the diagnostic.
+		if code := exitCodeFromEnvelope(err); code != 0 {
+			os.Exit(code)
+		}
+		// Context cancellation is the one signal not modeled as an
+		// envelope (it comes from the cobra/fang plumbing).
+		if errors.Is(err, context.Canceled) {
+			os.Exit(130)
+		}
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+// exitCodeFromEnvelope returns the exit code carried by a structured
+// *output.Error envelope (usage=2, not-found=3, conflict=4, ...), or 0
+// when err does not unwrap to one.
+func exitCodeFromEnvelope(err error) int {
+	var ce interface{ AsCLIError() *output.Error }
+	if errors.As(err, &ce) {
+		if out := ce.AsCLIError(); out != nil && out.ExitCode != 0 {
+			return out.ExitCode
+		}
+	}
+	return 0
 }
 
 func run() error {
@@ -113,14 +140,15 @@ func discoverAdapters() []domain.Adapter {
 	return adapters
 }
 
+// defaultDBPath resolves the pod state database under the XDG data
+// dir (honoring XDG_DATA_HOME) so isolated environments — CI, the
+// conformance harness, tests — redirect state without touching the
+// developer's real data.
 func defaultDBPath() (string, error) {
-	dir, err := os.UserHomeDir()
+	dataDir, err := xdg.DataDir("pod")
 	if err != nil {
-		return "", fmt.Errorf("home dir: %w", err)
+		return "", fmt.Errorf("data dir: %w", err)
 	}
-	dataDir := filepath.Join(
-		dir, ".local", "share", "pod",
-	)
 	if err := os.MkdirAll(dataDir, 0o750); err != nil {
 		return "", fmt.Errorf("create data dir: %w", err)
 	}

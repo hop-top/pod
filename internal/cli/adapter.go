@@ -5,10 +5,14 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"hop.top/kit/go/console/cli"
+	"hop.top/kit/go/console/output"
 	podconfig "hop.top/pod/internal/config"
 )
 
@@ -62,24 +66,51 @@ var adapterInstallInfo = map[string]struct {
 // whether adapter auto-install prompts are skipped.
 const AutoInstallConfigKey = "adapter.auto-install"
 
+// adapterRow is the table/json/yaml serialisation for adapter list.
+type adapterRow struct {
+	Name   string `table:"NAME"   json:"name"   yaml:"name"`
+	Status string `table:"STATUS" json:"status" yaml:"status"`
+}
+
 func (a *App) newAdapterCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "adapter",
 		Short: "Manage compute adapters",
+		Long: `Adapter groups the compute-adapter management commands.
+
+  pod adapter list             adapters and their install status
+  pod adapter install <name>   install an adapter's prerequisites`,
 	}
 
 	cmd.AddCommand(a.newAdapterListCmd())
 	cmd.AddCommand(a.newAdapterInstallCmd())
+
+	// Runnable group (help path): kit's shape pass treats a depth-1
+	// runnable node as a top-level verb needing this annotation.
+	cli.SetTopLevelVerb(cmd)
 	return cmd
 }
 
 func (a *App) newAdapterListCmd() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
 		Short:   "List available adapters and status",
+		Long: `List every known compute adapter with its install status:
+built-in, installed, configured, or not installed. Rows are
+sorted by adapter name; --format json emits them as a JSON
+array for automation.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			for name, info := range adapterInstallInfo {
+			names := make([]string, 0, len(adapterInstallInfo))
+			for name := range adapterInstallInfo {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+
+			rows := make([]adapterRow, 0, len(names))
+			for _, name := range names {
+				info := adapterInstallInfo[name]
 				status := "not installed"
 				if info.Binary != "" {
 					if _, err := exec.LookPath(
@@ -96,26 +127,71 @@ func (a *App) newAdapterListCmd() *cobra.Command {
 				if name == "mock" || name == "ssh" {
 					status = "built-in"
 				}
-				fmt.Fprintf(cmd.OutOrStdout(),
-					"%-10s %s\n", name, status,
-				)
+				rows = append(rows, adapterRow{
+					Name:   name,
+					Status: status,
+				})
 			}
-			return nil
+			return output.Dispatch(cmd, a.Root.Viper, rows)
 		},
 	}
+
+	cli.SetSideEffect(cmd, cli.SideEffectRead)
+	cli.SetIdempotency(cmd, cli.IdempotencyYes)
+	return cmd
 }
 
 func (a *App) newAdapterInstallCmd() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "install <adapter>",
 		Short: "Install an adapter's prerequisites",
-		Args:  cobra.ExactArgs(1),
+		Long: `Install runs the shell commands that provision an adapter's
+prerequisites (package installs, downloads), then prints the
+post-install setup hint.
+
+Use --dry-run to preview the commands without executing them.
+Unknown adapter names are an error (exit 3); run
+'pod adapter list' for the valid set.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runAdapterInstall(
-				cmd, args[0], false,
-			)
+			name := args[0]
+			info, ok := adapterInstallInfo[name]
+			if !ok {
+				return &output.Error{
+					Code:         output.CodeNotFound,
+					Message:      fmt.Sprintf("unknown adapter %q", name),
+					SuggestedFix: "run `pod adapter list` to see available adapters",
+					ExitCode:     3,
+				}
+			}
+
+			if cli.IsDryRun(cmd) {
+				format := a.Root.Viper.GetString("format")
+				effects := make([]cli.Effect, 0, len(info.Install))
+				for _, c := range info.Install {
+					effects = append(effects, cli.Effect{
+						Kind:       "exec",
+						Target:     c,
+						Reversible: false,
+						Detail:     "install prerequisite for " + name,
+					})
+				}
+				plan := cli.Plan{
+					Command:     "pod adapter install",
+					Args:        map[string]any{"adapter": name},
+					Effects:     effects,
+					GeneratedAt: time.Now().UTC(),
+				}
+				return output.RenderPlan(cmd.OutOrStdout(), format, plan)
+			}
+
+			return runAdapterInstall(cmd, name, false)
 		},
 	}
+
+	cli.SetSideEffect(cmd, cli.SideEffectWrite)
+	cli.SetIdempotency(cmd, cli.IdempotencyYes)
+	return cmd
 }
 
 // PromptAdapterInstall is called when a command fails due
@@ -137,6 +213,17 @@ func PromptAdapterInstall(
 		isAutoInstallEnabled(cfg)
 
 	if !autoApproved {
+		// Never block on a prompt without a TTY: agents cannot
+		// answer y/n, so fall through to the manual-install hint.
+		if fi, statErr := os.Stdin.Stat(); statErr != nil ||
+			fi.Mode()&os.ModeCharDevice == 0 {
+			fmt.Fprintf(cmd.ErrOrStderr(),
+				"Adapter %q is not installed. Install manually:\n"+
+					"  pod adapter install %s\n",
+				provider, provider,
+			)
+			return false
+		}
 		fmt.Fprintf(cmd.ErrOrStderr(),
 			"\nAdapter %q is not installed.\n"+
 				"Install now? [y/N] ", provider,
@@ -165,7 +252,12 @@ func runAdapterInstall(
 ) error {
 	info, ok := adapterInstallInfo[name]
 	if !ok {
-		return fmt.Errorf("unknown adapter: %q", name)
+		return &output.Error{
+			Code:         output.CodeNotFound,
+			Message:      fmt.Sprintf("unknown adapter %q", name),
+			SuggestedFix: "run `pod adapter list` to see available adapters",
+			ExitCode:     3,
+		}
 	}
 
 	if name == "mock" || name == "ssh" {
@@ -179,6 +271,10 @@ func runAdapterInstall(
 				"Running: %s\n", c,
 			)
 		}
+		// c is a compile-time constant from adapterInstallInfo
+		// (some entries are pipelines, hence the shell). User
+		// input only selects the map entry above; it is never
+		// interpolated into the command string.
 		p := exec.Command("sh", "-c", c)
 		p.Stdout = os.Stdout
 		p.Stderr = os.Stderr
