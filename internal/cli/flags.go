@@ -2,7 +2,11 @@
 // kit/cli. All cloud operations go through PodService.
 package cli
 
-import "github.com/spf13/cobra"
+import (
+	"fmt"
+
+	"github.com/spf13/cobra"
+)
 
 // addSpecFlags registers create-time pod spec flags on cmd.
 // Dry-run is NOT registered here: kit's global persistent
@@ -31,7 +35,36 @@ func addSpecFlags(cmd *cobra.Command) {
 // addDestroyFlags registers destroy-specific flags.
 func addDestroyFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool("force", false,
-		"Force destroy without confirmation")
+		"Force destroy without confirmation (implies --confirm=yes)")
 	cmd.Flags().Bool("keep-storage", false,
 		"Preserve attached storage volumes")
+}
+
+// bridgeForceToConfirm wires --force to kit's global --confirm=yes so
+// the policy gate (wrapPolicyRunE → gateConfirm) accepts the
+// invocation. Must run from PreRunE: cobra fires it after flag
+// parsing and before the policy-wrapped RunE, so the gate resolves
+// the bridged value. When force is false this is a no-op and kit's
+// gate falls back to the resolved confirm mode (prompt on a TTY,
+// refuse on non-TTY).
+//
+// The flag keeps its adapter semantics independently: runDestroy
+// still forwards it to the adapter via DestroyOpts.Force.
+//
+// Idempotent: re-bridging rewrites the same value.
+func bridgeForceToConfirm(cmd *cobra.Command, force bool) error {
+	if !force {
+		return nil
+	}
+	// The persistent --confirm flag lives on kit's root; walk up.
+	for c := cmd; c != nil; c = c.Parent() {
+		if f := c.PersistentFlags().Lookup("confirm"); f != nil {
+			if err := f.Value.Set("yes"); err != nil {
+				return fmt.Errorf("bridge --force to --confirm=yes: %w", err)
+			}
+			f.Changed = true
+			break
+		}
+	}
+	return nil
 }

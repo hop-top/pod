@@ -25,10 +25,19 @@ func (a *App) newDestroyCmd() *cobra.Command {
 		Long: `Destroy tears down a pod and releases its resources.
 
 Without a name argument, operates on the active pod.
-Use --force to skip confirmation. Use --keep-storage to
-preserve attached volumes. Use --dry-run to preview the
-teardown without touching anything.`,
+Confirmation is gated by the global --confirm flag
+(auto|yes|no|prompt; shown with --help-all): prompts on a
+TTY, refuses on non-TTY. Use --force to skip confirmation
+(it implies --confirm=yes). Use --keep-storage to preserve
+attached volumes. Use --dry-run to preview the teardown
+without touching anything.`,
 		Args: cobra.MaximumNArgs(1),
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
+			// Bridge --force to --confirm=yes before kit's policy
+			// gate evaluates inside the wrapped RunE.
+			force, _ := cmd.Flags().GetBool("force")
+			return bridgeForceToConfirm(cmd, force)
+		},
 		RunE: a.runDestroy,
 	}
 	addDestroyFlags(cmd)

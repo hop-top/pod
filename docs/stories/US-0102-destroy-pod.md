@@ -42,13 +42,13 @@ resources so that I stop incurring costs when done.
 
 ### Unit
 
-- `internal/cli/destroy_test.go` — NOT YET IMPLEMENTED
+- `internal/cli/destroy_test.go`
 
 ## Acceptance Criteria Validation Status
 
 | Scenario | Criteria | Test | Status |
 |----------|----------|------|--------|
 | 1 | Destroy with confirmation | `lifecycle_test.go::TestE2E_FullLifecycle` | Done |
-| 2 | Force destroy | — | Planned |
+| 2 | Force destroy | `destroy_test.go::TestDestroyForceBypassesConfirmGateNonTTY` | Done |
 | 3 | Keep storage | — | Planned |
 | 4 | Stop models before destroy | — | Planned |
