@@ -115,20 +115,47 @@ Decisions that need to be made before or during implementation.
   not provide. TigerVNC, KasmVNC, and x11vnc are GPL-2.0; Xvfb is
   MIT/X11 — shell out to all, never vendor into the Go binary.
   See [ADR-014](adr-014-screenshare-view-only.md).
-- [ ] **Pod-side agent launcher.** `DISPLAY` names an X server on
-  the pod, so only a process executing on the pod can draw on the
-  framebuffer. `pod launch <agent>` spawns the agent on the
-  user's own machine and so cannot: it reports the limitation and
-  withholds the pod's `DISPLAY`, which would otherwise name the
-  user's own X server. Making an agent genuinely drive the
-  display needs a third launcher shape — the agent running on the
-  pod under an exported `DISPLAY`, over `ssh.SSHClient.Exec` or
-  an interactive SSH command. Neither `LocalAgentLauncher` nor
-  `RemoteIDELauncher` runs a tool on the pod with an environment,
-  so this is new surface, not a missing line. Open questions: how
-  the agent binary gets onto the pod, whose credentials it uses,
-  and whether it is a new tool type or a flag on the existing
-  agents. See [ADR-014](adr-014-screenshare-view-only.md).
+- [x] **Pod-side agent launcher.** CLOSED — the missing shape is
+  `computeruse.DisplayRunner.Start`: it runs a command on the pod
+  with the live stack's `DISPLAY` exported, which is the only way
+  to draw on the framebuffer a viewer watches.
+
+  Transport is `domain.Connector.Exec`, **not** `ssh.SSHClient`.
+  SSH-ness was the wrong question here for the same reason it was
+  wrong for the tunnelling gate: docker reaches a shell through
+  `docker exec` with a nil `SSHConfig`, and a docker-based showcase
+  depends on that path. The stack probe takes the `Connector` too,
+  so the whole path has one transport.
+
+  `DISPLAY` is read off the live stack via `Stack.DisplayEnv()` and
+  never re-derived; a caller that supplies its own is rejected.
+  Refusals are structured and keep the two causes apart, as
+  `pod launch viewer` does: `USAGE`/2 naming
+  `pod create --computer-use` for a pod without the capability,
+  `NOT_FOUND`/3 naming `pod start` for a capable pod whose stack is
+  down. Nothing runs on either path.
+
+  The process outlives the `Exec` call by being detached —
+  `setsid nohup <cmd> </dev/null >log 2>&1 &` — with its PID
+  recorded under the stack's state dir, where teardown already
+  reaps. Deliberately **not** built: no restart, no health check,
+  no log streaming, no readiness signal; a crash goes unnoticed, a
+  repeated name overwrites the earlier pid file, and pod stop takes
+  the process with the stack.
+
+  It is an internal API, not a launch tool: the showcase runner
+  calls it, no top-level verb is added (budget is full at 11/11),
+  and `pod launch <agent>` still spawns locally and still says so.
+
+  Still open, and split out below: getting the agent binary onto
+  the pod, and whose credentials it runs under.
+  See [ADR-014](adr-014-screenshare-view-only.md).
+- [ ] **Agent provisioning on the pod.** Pod-side exec runs a
+  command; it does not install one. How does an agent binary get
+  onto the pod — baked into the image, pushed at start, fetched by
+  the pod — and whose credentials does it run under once there?
+  The exec path is indifferent to the answer, which is why it
+  shipped without one.
 - [ ] **Idle reaping without a verb.** The idle timeout is swept
   on `pod start`, because pod runs no daemon. An idle viewer
   therefore survives until something walks past. If that latency

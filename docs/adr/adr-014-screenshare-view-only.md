@@ -43,10 +43,11 @@ Hard constraints:
   Exporting the pod's `DISPLAY` into a locally spawned process
   would name the *user's* X server: the agent would draw on the
   wrong screen or fail with an error naming neither machine. The
-  launcher therefore withholds it and says so on stderr. Running
-  an agent on the pod is a launcher shape pod does not have yet —
-  neither `LocalAgentLauncher` nor `RemoteIDELauncher` executes a
-  tool on the pod with an environment — and is left open.
+  launcher therefore withholds it and says so on stderr. The shape
+  that *can* drive the display is
+  [pod-side exec](#pod-side-exec), which runs the process on the
+  pod instead — it is an internal API, so `pod launch <agent>`
+  keeps its limitation and its note.
 - **No public ports, ever.** The web endpoint binds to localhost
   on the pod and reaches the user exclusively through the managed
   SSH local forward (reaffirms ADR-005).
@@ -170,6 +171,70 @@ One genuine limitation to carry: read-only clients cannot enter
 copy-mode, so the viewer has no scrollback (tmux issue #3488)
 and sees the live tail only.
 
+### Pod-side exec
+
+The display exists so pod-side processes can use it, and until now
+nothing started one. `computeruse.DisplayRunner.Start` is that shape:
+it runs a command on the pod with the live stack's `DISPLAY` exported.
+
+**Transport is `domain.Connector.Exec`, not `ssh.SSHClient`.** This is
+the same correction the tunnelling gate already carries: SSH-ness is
+the wrong question. The docker adapter reaches a shell through
+`docker exec` with a nil `SSHConfig`, and a showcase built on a docker
+image depends on that path working. Gating on SSH would have denied
+docker a display it is running. The stack probe takes the `Connector`
+for the same reason, so the whole path has one transport.
+
+**`DISPLAY` comes from `Stack.DisplayEnv()`, never re-derived.** The
+value is read off the live stack's marker, which is what the start
+script wrote; `TestStartScriptExportsTheStackDisplay` pins the two
+together so a change to one cannot silently diverge from the other.
+A caller that supplies its own `DISPLAY` is rejected rather than
+merged: the running stack is the only authority on which framebuffer
+exists.
+
+**Refusal is structured and two-valued**, matching
+`pod launch viewer`, because the two causes need different fixes:
+
+| Condition | Envelope | Fix named |
+|-----------|----------|-----------|
+| pod never declared computer-use | `USAGE`, exit 2 | `pod create <name> --computer-use` |
+| capable, no live stack | `NOT_FOUND`, exit 3 | `pod start <name>` |
+| no transport at all | `GENERIC`, exit 1 | `pod ps` |
+
+Nothing runs on any of those paths. A process is never started
+without a display in the hope that it copes.
+
+**The process outlives the call.** `Exec` returns when the shell it
+spawned exits, so a command started plainly would die with it. The
+process is detached instead — `setsid nohup <cmd> </dev/null >log
+2>&1 &` — putting it in a new session with no controlling terminal
+(`setsid`), immune to `SIGHUP` on images without `setsid` (`nohup`),
+unable to block on a terminal that is not attached (`</dev/null`), and
+backgrounded so the shell can exit. Its PID is recorded under
+`StateDir`, next to the stack's own pid files, which is what the
+existing teardown already reaps.
+
+**Limits, stated rather than implied.** This is a minimal exec path,
+not a remote-process supervisor:
+
+- A process that crashes stays crashed. Nothing notices, nothing
+  restarts it, and the next caller learns only by looking at the pod.
+- Stopping the pod takes the process with it, as it takes the stack.
+  There is no drain and no notification.
+- Starting the same name twice overwrites the first pid file and
+  leaves the first process running with no recorded handle. Callers
+  that care must pick distinct names.
+- No log streaming, no health check, no readiness signal. The log is
+  a file on the pod.
+
+**It is an internal API, not a `pod launch` tool.** The showcase
+runner has to start a browser and, later, an assistant, and both are
+the same three steps. A user-facing tool would route each through argv
+parsing and a registry entry to reach them. It adds no top-level verb —
+the budget is full at 11/11 — and no new tool kind. `pod launch
+<agent>` is unchanged and still spawns locally.
+
 ## Rejected
 
 - **A `pod share` command group.** The original design put start,
@@ -244,7 +309,12 @@ and sees the live tail only.
 - A pod image lacking every RFB server fails at `pod start` with a
   `NOT_FOUND` envelope listing the packages to install, rather
   than with a raw remote shell error.
-- Transport (VNC vs WebRTC), recording, control handoff,
-  multi-viewer, and a pod-side agent launcher — the only shape
-  that would let an agent actually drive the display — remain
-  open. See [OPEN-DECISIONS](OPEN-DECISIONS.md).
+- A process can now be started on the pod under the stack's
+  `DISPLAY` — see [pod-side exec](#pod-side-exec). It is an
+  internal API over `domain.Connector.Exec`, detached so it
+  outlives the call, with no supervision beyond that.
+- Transport (VNC vs WebRTC), recording, control handoff, and
+  multi-viewer remain open. So does getting an agent *binary* onto
+  the pod in the first place, and whose credentials it runs under:
+  pod-side exec runs a command, it does not install one. See
+  [OPEN-DECISIONS](OPEN-DECISIONS.md).
