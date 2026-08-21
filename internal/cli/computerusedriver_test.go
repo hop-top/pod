@@ -3,12 +3,15 @@ package cli
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"hop.top/pod/internal/computeruse"
+	"hop.top/pod/internal/config"
 	"hop.top/pod/internal/domain"
 	"hop.top/pod/internal/ssh"
 )
@@ -470,5 +473,119 @@ func TestSSHDriverDownKillsAForwardItDidNotOpen(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Down left the forward running; the local port leaks")
+	}
+}
+
+// TestSSHDriverPublishesToAConfiguredEventLog is the end-to-end half
+// of the events work: the payloads and topics were implemented long
+// before anything consumed them, because cmd/pod handed the driver a
+// nil publisher and Publish absorbs nil. This asserts that a
+// configured log actually receives the viewer lifecycle.
+func TestSSHDriverPublishesToAConfiguredEventLog(t *testing.T) {
+	client := &fakeStackClient{}
+	d := sshDriver(t, client)
+
+	// sshDriver redirects XDG_CONFIG_HOME itself, so the event log
+	// is configured AFTER it, into the dir the driver will read.
+	dir := os.Getenv("XDG_CONFIG_HOME")
+	logPath := filepath.Join(dir, "events.jsonl")
+	if err := config.Init(); err != nil {
+		t.Fatalf("config init: %v", err)
+	}
+	if err := config.Set(
+		config.KeyComputerUseEventLog, logPath,
+	); err != nil {
+		t.Fatalf("config set: %v", err)
+	}
+	// Rebuild the driver through the production constructor so this
+	// exercises the real wiring: assigning d.pub by hand would pass
+	// even if newDisplayDriver never attached a publisher at all.
+	built, skip, err := newDisplayDriver(resolvedConnector{
+		Pod:  cuDomainPod(),
+		Conn: tunnelConnFor(client),
+	})
+	if err != nil || skip != "" {
+		t.Fatalf("newDisplayDriver: err=%v skip=%q", err, skip)
+	}
+	wired, ok := built.(*sshDisplayDriver)
+	if !ok {
+		t.Fatalf("driver is %T", built)
+	}
+	if wired.pub == nil {
+		t.Fatal("newDisplayDriver attached no publisher despite a " +
+			"configured event log")
+	}
+	d.pub = wired.pub
+
+	pod, conn := cuDomainPod(), tunnelConnFor(client)
+	if _, _, err := d.Up(context.Background(), pod, conn); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+	if err := d.Down(
+		context.Background(), pod, conn, computeruse.ReasonPodStopped,
+	); err != nil {
+		t.Fatalf("Down: %v", err)
+	}
+
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("no event log was written: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("events = %d; want 2 (started, stopped):\n%s",
+			len(lines), raw)
+	}
+	for i, want := range []string{
+		computeruse.TopicStarted, computeruse.TopicStopped,
+	} {
+		if !strings.Contains(lines[i], want) {
+			t.Errorf("event %d = %s; want topic %s",
+				i, lines[i], want)
+		}
+	}
+}
+
+// TestSSHDriverPublishesOnAReusedStack pins the case the first cut
+// missed: a repeat `pod start` returns the recorded session early, and
+// emitting nothing there would make the event log claim a viewer was
+// opened once when it was opened every time.
+func TestSSHDriverPublishesOnAReusedStack(t *testing.T) {
+	client := &fakeStackClient{Live: true}
+	d := sshDriver(t, client)
+
+	dir := os.Getenv("XDG_CONFIG_HOME")
+	logPath := filepath.Join(dir, "events.jsonl")
+	if err := config.Init(); err != nil {
+		t.Fatalf("config init: %v", err)
+	}
+	if err := config.Set(
+		config.KeyComputerUseEventLog, logPath,
+	); err != nil {
+		t.Fatalf("config set: %v", err)
+	}
+	pub, _ := eventPublisher()
+	d.pub = pub
+
+	pod, conn := cuDomainPod(), tunnelConnFor(client)
+	if _, _, err := d.Up(context.Background(), pod, conn); err != nil {
+		t.Fatalf("first Up: %v", err)
+	}
+	_, reused, err := d.Up(context.Background(), pod, conn)
+	if err != nil {
+		t.Fatalf("second Up: %v", err)
+	}
+	if !reused {
+		t.Fatal("second Up did not reuse the live stack")
+	}
+
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("no event log: %v", err)
+	}
+	n := strings.Count(string(raw), computeruse.TopicStarted)
+	if n != 2 {
+		t.Errorf("started events = %d; want 2 — a reused stack is "+
+			"still a viewer being opened:\n%s", n, raw)
 	}
 }

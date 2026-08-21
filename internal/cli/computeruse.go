@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -95,9 +96,14 @@ var newDisplayDriver = func(
 	if serr != nil {
 		return nil, "", serr
 	}
+	pub, perr := eventPublisher()
+	if perr != nil {
+		return nil, "", perr
+	}
 	return &sshDisplayDriver{
 		prov:  computeruse.NewProvisioner(client),
 		store: store,
+		pub:   pub,
 	}, "", nil
 }
 
@@ -153,6 +159,14 @@ func (d *sshDisplayDriver) Up(
 			); touchErr != nil {
 				return computeruse.Session{}, false, touchErr
 			}
+			// A reused stack is still a viewer being opened, so
+			// it is still worth an event. Emitting only on a
+			// fresh start would make the log claim a viewer was
+			// opened once when it was opened every time.
+			_ = computeruse.Publish(
+				ctx, d.pub, computeruse.TopicStarted,
+				computeruse.StartedPayload(sess),
+			)
 			return sess, true, nil
 		}
 	}
@@ -184,6 +198,7 @@ func (d *sshDisplayDriver) Up(
 		LocalPort:  localPort,
 		RemotePort: stack.WebPort,
 		Display:    stack.Display,
+		MachineID:  computeruse.MachineID(),
 		Secret:     stack.Secret,
 		ForwardPID: computeruse.ForwardPID(closer),
 		StartedAt:  now,
@@ -295,9 +310,14 @@ var newIdleSweeper = func(a *App) (idleSweeper, error) {
 	if err != nil {
 		return nil, err
 	}
+	pub, perr := eventPublisher()
+	if perr != nil {
+		return nil, perr
+	}
 	return &computeruse.Reaper{
-		Store:    store,
-		Teardown: a.reapTeardown,
+		Store:     store,
+		Teardown:  a.reapTeardown,
+		Publisher: pub,
 	}, nil
 }
 
@@ -437,4 +457,29 @@ func (a *App) manageDisplay(
 		return
 	}
 	noteDisplay(cmd, "display stack %s", verb)
+}
+
+// eventPublisher builds the publisher the display verbs emit through,
+// or a nil one when no event log is configured.
+//
+// The viewer lifecycle events were implemented long before anything
+// consumed them: cmd/pod handed the driver a nil publisher, and
+// computeruse.Publish absorbs nil, so `pod.computer-use.*` reached
+// nothing. This is the seam that makes them observable without
+// requiring a message bus to exist first — a path turns the events on,
+// no path leaves them exactly as inert as before.
+//
+// It is a variable so tests substitute a recorder rather than writing
+// to the developer's real state directory.
+var eventPublisher = func() (computeruse.Publisher, error) {
+	path, err := config.Get(config.KeyComputerUseEventLog)
+	if err != nil || strings.TrimSpace(path) == "" {
+		// An unreadable setting is not a reason to refuse a
+		// display: events are observation, never the point of
+		// the operation that emits them.
+		return nil, nil
+	}
+	return computeruse.KitPublisher{
+		Publisher: &computeruse.FilePublisher{Path: path},
+	}, nil
 }

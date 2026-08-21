@@ -126,6 +126,10 @@ type Session struct {
 	// It is recorded because the forward outlives the `pod start`
 	// that opened it: a later `pod stop` has nothing else to kill.
 	ForwardPID int `json:"forward_pid,omitempty"`
+	// MachineID names the machine that opened this forward. A
+	// session's port and pid are meaningful only there, so a reader
+	// elsewhere may report it but must not act on it.
+	MachineID string `json:"machine_id,omitempty"`
 	// Secret is the stack's VNC password, carried so ViewURL can
 	// open the viewer without prompting. Local scratch on the
 	// owner's own machine, mode-600 like the rest of the record.

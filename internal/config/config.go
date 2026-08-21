@@ -36,6 +36,11 @@ const (
 	// KeyComputerUsePort is the local port for the forwarded
 	// viewer; 0 means auto-pick.
 	KeyComputerUsePort = "computer-use.port"
+	// KeyComputerUseEventLog is a path viewer lifecycle events are
+	// appended to as JSONL. Empty means no event log, which is the
+	// default: events are observation, and a pod must run without
+	// anything listening.
+	KeyComputerUseEventLog = "computer-use.event-log"
 )
 
 // defaults maps each config key to its default value.
@@ -48,6 +53,7 @@ var defaults = map[string]string{
 	KeyComputerUseEnabled:     "false",
 	KeyComputerUseIdleTimeout: "1800",
 	KeyComputerUsePort:        "0",
+	KeyComputerUseEventLog:    "",
 }
 
 // Config is the YAML-serialisable pod configuration.
@@ -87,6 +93,7 @@ type computerUseSection struct {
 	Enabled     string `yaml:"enabled,omitempty"`
 	IdleTimeout string `yaml:"idle-timeout,omitempty"`
 	Port        string `yaml:"port,omitempty"`
+	EventLog    string `yaml:"event-log,omitempty"`
 }
 
 // configDir returns the XDG config directory for pod.
@@ -239,6 +246,8 @@ func getField(cfg *Config, key string) (string, bool) {
 		return cfg.ComputerUse.IdleTimeout, true
 	case KeyComputerUsePort:
 		return cfg.ComputerUse.Port, true
+	case KeyComputerUseEventLog:
+		return cfg.ComputerUse.EventLog, true
 	default:
 		return "", false
 	}
@@ -274,6 +283,8 @@ func setField(cfg *Config, key, value string) error {
 			return err
 		}
 		cfg.ComputerUse.IdleTimeout = v
+	case KeyComputerUseEventLog:
+		cfg.ComputerUse.EventLog = value
 	case KeyComputerUsePort:
 		v, err := parseNonNegativeIntValue(key, value)
 		if err != nil {
@@ -320,6 +331,7 @@ func allFields(cfg *Config) [][2]string {
 	return [][2]string{
 		{KeyComputerUseEnabled, cfg.ComputerUse.Enabled},
 		{KeyComputerUseIdleTimeout, cfg.ComputerUse.IdleTimeout},
+		{KeyComputerUseEventLog, cfg.ComputerUse.EventLog},
 		{KeyComputerUsePort, cfg.ComputerUse.Port},
 		{KeyEnvSync, cfg.Env.Sync},
 		{KeyLaunchTool, cfg.Launch.Tool},
