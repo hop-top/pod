@@ -128,17 +128,30 @@ rejected, not simply dead.
 
 ## 6. Why no public port is opened
 
-Four independent things keep the view off the network:
+The view is kept off the network at both ends, and both halves
+matter.
+
+On the pod:
 
 - `Xvnc` runs with `-localhost yes`, so RFB binds the loopback only.
 - noVNC listens on `localhost:6080` (`novnc_proxy --listen localhost:6080`).
 - `docker port <pod>` publishes nothing.
-- The view was **not** reachable over the host's LAN IP — `curl` returned
-  `000`.
+- Inside the container both listeners show a local address of
+  `0100007F` (127.0.0.1) in `/proc/net/tcp`.
 
-Inside the container both listeners show a local address of `0100007F`
-(127.0.0.1) in `/proc/net/tcp`. The view reaches your browser through the
-forward `pod start` sets up, and nothing else.
+On your own machine:
+
+- The forward `pod start` opens binds `127.0.0.1` only. Connecting to
+  the port on the machine's LAN address is refused; connecting on
+  loopback works.
+
+That second half is worth stating separately because it is a different
+listener from the three above, and it is the one running on *your*
+computer rather than on the pod. An earlier version of this guide cited
+a `curl` that returned `000` from the LAN address as evidence — that
+measurement was a host firewall filtering the request, not the socket
+declining it, and the socket did accept LAN connections until the
+forward was pinned to loopback.
 
 ## 7. Which adapters support it
 

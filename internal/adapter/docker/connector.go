@@ -96,6 +96,30 @@ func (pc *processCloser) Close() error {
 	return nil
 }
 
+// listenAddress builds the local end of a forward.
+//
+// bind=127.0.0.1 is load-bearing. socat's TCP-LISTEN accepts on every
+// interface without it, which put a pod's noVNC endpoint on the LAN,
+// behind nothing but the display's short password. ADR-014's
+// no-public-ports rule was honoured on the pod side throughout — Xvnc
+// runs -localhost yes and nothing is published — but the rule is about
+// the view being unreachable, and the owner's own machine was the hole.
+//
+// SSH-backed adapters get this for free: `ssh -L` binds loopback
+// unless told otherwise.
+func listenAddress(localPort int) string {
+	return fmt.Sprintf(
+		"TCP-LISTEN:%d,bind=127.0.0.1,fork,reuseaddr", localPort)
+}
+
+// forwardTarget builds the far end: a socat inside the container
+// reaching the port Xvnc and noVNC bound to the container's loopback.
+func forwardTarget(containerID string, remotePort int) string {
+	return fmt.Sprintf(
+		"EXEC:'docker exec -i %s socat STDIO TCP:localhost\\:%d'",
+		containerID, remotePort)
+}
+
 func (c *dockerConnector) Forward(
 	ctx context.Context,
 	localPort, remotePort int,
@@ -104,14 +128,8 @@ func (c *dockerConnector) Forward(
 	// container's remotePort via docker exec.
 	cmd := exec.CommandContext(
 		ctx, "socat",
-		fmt.Sprintf(
-			"TCP-LISTEN:%d,fork,reuseaddr",
-			localPort,
-		),
-		fmt.Sprintf(
-			"EXEC:'docker exec -i %s socat STDIO TCP:localhost\\:%d'",
-			c.containerID, remotePort,
-		),
+		listenAddress(localPort),
+		forwardTarget(c.containerID, remotePort),
 	)
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf(

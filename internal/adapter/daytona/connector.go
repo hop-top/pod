@@ -93,6 +93,14 @@ func (pc *processCloser) Close() error {
 	return nil
 }
 
+// Forward delegates to the daytona CLI.
+//
+// UNVERIFIED: whether `daytona workspace forward` binds loopback or
+// every interface is not determinable from this repo, and the docker
+// adapter's own forward was found accepting LAN connections until it
+// was pinned (see listenAddress in the docker adapter). If this path
+// is ever used to carry a computer-use view, confirm the bind address
+// before trusting it.
 func (c *daytonaConnector) Forward(
 	ctx context.Context,
 	localPort, remotePort int,
