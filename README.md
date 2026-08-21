@@ -17,6 +17,8 @@ your own hardware.
 - **Deploys** models with best-tested defaults via vLLM
 - **Connects** your tools (Claude Code, Cursor, Codex) to pods
 - **Manages** SSH sessions with dotfiles, tmux, port-forwarding
+- **Shows** what an agent is doing, view-only, over the same SSH
+  connection
 
 ## Architecture
 
@@ -86,6 +88,41 @@ pod model serve Qwen2.5-Coder-32B
 pod launch claude --model Qwen2.5-Coder-32B
 ```
 
+## Watching an agent work
+
+A pod created with `--computer-use` carries a virtual display its
+agent can drive. The display stack follows the pod's own
+lifecycle — `pod start` brings it up, `pod stop` takes it down —
+so there is no new verb to learn, and no public port: the view
+rides the managed SSH connection.
+
+```bash
+# Create a pod that carries a display
+pod create my-rig --gpu H100 --computer-use
+
+# Start the pod; the display stack comes up with it
+pod start my-rig
+
+# See the capability and the local view URL, opening nothing
+pod show my-rig
+
+# Open the view in a browser, view-only
+pod launch viewer
+
+# Or print the URL and open it yourself
+pod launch viewer --no-open
+
+# No GUI stack? Watch the agent's tmux session read-only
+pod launch viewer --terminal
+```
+
+`viewer` is a `pod launch` tool alongside `claude`, `cursor`, and
+the rest — deliberately not a verb of its own (see
+[ADR-014](docs/adr/adr-014-screenshare-view-only.md)). Set
+`computer-use.port` to pin the local port the view is forwarded
+to; see [configuration](docs/configuration.md) for the other
+`computer-use.*` keys.
+
 ## Commands
 
 ```text
@@ -98,7 +135,7 @@ pod config {init,get,set,list,dict}
 
 ## Status
 
-Implementation complete. 9 tracks delivered.
+Implementation complete. 10 tracks delivered.
 
 | Track | Scope | Status |
 |-------|-------|--------|
@@ -111,6 +148,7 @@ Implementation complete. 9 tracks delivered.
 | config-naming | Config management, naming dictionaries | done |
 | top-monitoring | Live GPU/CPU/memory utilization | done |
 | adapters | Daytona + E2B adapters | done |
+| computer-use | Virtual display, view-only GUI + terminal viewer | done |
 
 See [CLI design](docs/plans/2026-04-13-cli-design/design.md), 
 [Scraping Jobs](docs/guides/scraping-jobs.md), 

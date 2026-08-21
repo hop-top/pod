@@ -6,7 +6,11 @@ Member of hop.top family. See docs/ for full design.
 ## Quick Ref
 
 - Lang: Go
-- CLI: kit/cli (NOT cobra/urfave)
+- CLI: kit/cli — `cli.Root` owns the `*cobra.Command`, so
+  `*cobra.Command` values are the kit-native way to add
+  subcommands. What is banned is a hand-rolled cobra root, urfave,
+  or bypassing kit's helpers (`SetSideEffect`, `SetIdempotency`,
+  `Root.Validate`, `output.Render`).
 - Config: kit/config
 - Logging: kit/log
 - Events: kit/bus
@@ -20,6 +24,7 @@ Member of hop.top family. See docs/ for full design.
 cmd/pod/         # entrypoint
 internal/
   cli/           # CLI commands + adapter install
+  computeruse/   # display stack, viewer sessions, events
   config/        # kit/config wrapper
   model/         # vLLM model management
   ssh/           # SSH client, config, dotfiles, tmux, ports
@@ -60,14 +65,42 @@ internal/
 
 ## Commands (top-level)
 
+Registered today — verify against `internal/cli/root.go`
+`register()` and `pod capabilities --format json`:
+
 ```text
-pod create  ps  show  start  stop  destroy
-pod use  ssh  exec  top  sync  forward
-pod launch  agent
+pod create  ps  show  start  stop  destroy  use
+pod launch  agent  adapter {install,list}
+pod capabilities            # the machine-readable command surface
+pod status                  # kit's reserved state-transparency leaf
+```
+
+`status` is mounted by `cli.WithStatus`, not by `register()`.
+`capabilities` is the deliberate 11th depth-1 verb; kit's default
+cap of 10 is raised to 11 in `cli.Config.MaxTopLevelVerbs`.
+
+Designed but not yet registered:
+
+```text
+pod ssh  exec  top  sync  forward
 pod model {serve,ps,logs,stop}
 pod config {init,get,set,list,dict}
 pod job {submit,status,logs,cancel}  # deferred
 ```
+
+## Launch tools
+
+`pod launch <tool>` — see `internal/launch/registry.go`:
+
+```text
+local agents  claude  codex  aider  opencode  ibr
+remote IDEs   vscode  cursor  jetbrains  zed
+viewer        viewer  [--terminal] [--no-open] [--port]
+```
+
+`viewer` is a tool, never a verb (ADR-014). `--port` parses into
+`launch.ViewerOptions.Port` but nothing reads it yet; the
+forwarded port comes from `computer-use.port` at `pod start`.
 
 ## Downstream Docs Gate
 

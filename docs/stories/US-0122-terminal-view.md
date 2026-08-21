@@ -42,21 +42,33 @@ have no GUI stack.
 
 ## Tests
 
-### E2E
+### Integration
 
-- `tests/e2e/computeruse_test.go` — NOT YET IMPLEMENTED
-
+- `internal/cli/computeruse_view_test.go` — `pod launch viewer
+  --terminal` through the CLI
 
 ### Unit
 
-- `internal/computeruse/terminal_test.go` — NOT YET IMPLEMENTED
+- `internal/ssh/tmux_test.go` — read-only attach arguments,
+  missing-session envelope, name guard, transport failures
+- `internal/launch/viewer_test.go` — the terminal branch of the
+  viewer launcher
 
 ## Acceptance Criteria Validation Status
 
 | Scenario | Criteria | Test | Status |
 |----------|----------|------|--------|
-| 1 | Read-only tmux attach | — | Planned |
-| 2 | Input and resize not forwarded | — | Planned |
-| 3 | Works without display stack | — | Planned |
-| 4 | No-session error | — | Planned |
+| 1 | Read-only tmux attach | `TestTmuxManager_AttachReadOnly_ExistingSession`, `TestViewerTerminalAttachesReadOnly` | Covered |
+| 2 | Input and resize not forwarded | `TestTmuxManager_AttachReadOnly_ExistingSession` | Covered |
+| 3 | Works without display stack | `TestViewerTerminalWorksWithoutCapability` | Covered |
+| 4 | No-session error | `TestTmuxManager_AttachReadOnly_MissingSession`, `TestViewerTerminalMissingSessionPropagatesEnvelope` | Covered |
 | 5 | Live tail only, no scrollback | — | Planned |
+
+Scenario 2 is pinned at the flag: `-r` is tmux's alias for
+`-f read-only,ignore-size`, so asserting the flag reaches the
+server is as far as this repo can enforce it. Both effects are
+tmux's to deliver.
+
+Scenario 5 has no test, and cannot have one here: no-copy-mode
+for read-only clients is tmux behaviour (tmux #3488), observable
+only against a live server.
