@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"hop.top/kit/go/console/output"
 	"hop.top/pod/internal/domain"
 )
 
@@ -100,6 +101,50 @@ func (m *TmuxManager) AttachOrCreate(
 	}
 
 	return []string{"-t", tmuxCmd}, nil
+}
+
+// AttachReadOnly returns SSH args that attach a read-only
+// client to an existing tmux session. Unlike AttachOrCreate it
+// never creates one: watching presumes a session already runs,
+// so a missing session is a NOT_FOUND envelope, not a new shell.
+//
+// tmux `-r` is an alias for `-f read-only,ignore-size`: only
+// keys bound to detach-client or switch-client reach the
+// server, and the viewer's window never constrains the driver's
+// session size.
+//
+// Read-only clients cannot enter copy-mode (tmux #3488), so the
+// viewer sees the live tail with no scrollback.
+func (m *TmuxManager) AttachReadOnly(
+	ctx context.Context,
+	cfg *domain.SSHConfig,
+	session string,
+) ([]string, error) {
+	if !validSessionName.MatchString(session) {
+		return nil, fmt.Errorf(
+			"invalid tmux session name: %q", session,
+		)
+	}
+
+	exists, err := m.HasSession(ctx, cfg, session)
+	if err != nil {
+		return nil, fmt.Errorf("tmux check: %w", err)
+	}
+	if !exists {
+		return nil, &output.Error{
+			Code: output.CodeNotFound,
+			Message: fmt.Sprintf(
+				"no tmux session %q to view on %s",
+				session, cfg.Host,
+			),
+			SuggestedFix: "run `pod ssh` to start a session, then retry",
+			ExitCode:     3,
+		}
+	}
+
+	return []string{"-t", fmt.Sprintf(
+		"tmux attach-session -r -t %s", session,
+	)}, nil
 }
 
 // Kill destroys a remote tmux session. No-op if absent.
