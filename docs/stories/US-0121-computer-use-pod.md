@@ -54,24 +54,46 @@ can watch it from my browser without interrupting it.
 
 ## Tests
 
-### E2E
+### Integration
 
-- `tests/e2e/computeruse_test.go` — NOT YET IMPLEMENTED
-
+- `internal/cli/computeruse_surface_test.go` — whole lifecycle
+  end to end on the mock adapter, no seam installed
+- `internal/cli/computeruse_test.go` — start/stop/destroy drive
+  the display through a recording driver
+- `internal/cli/computeruse_view_test.go` — `show` and
+  `pod launch viewer` against a redirected session store
 
 ### Unit
 
-- `internal/computeruse/display_test.go` — NOT YET IMPLEMENTED
+- `internal/cli/cli_test.go` — the `--computer-use` create flag
+- `internal/cli/computerusedriver_test.go` — SSH driver up/down,
+  session records, lifecycle events
+- `internal/computeruse/display_test.go` — stack provisioning,
+  reuse, health, teardown, start-script security
+- `internal/computeruse/session_test.go` — session store round
+  trip, view URL, idle accounting
+- `internal/computeruse/viewer_test.go` — tunnel capability probe
+- `internal/launch/viewer_test.go` — viewer tool registration and
+  every refusal path
 
 ## Acceptance Criteria Validation Status
 
 | Scenario | Criteria | Test | Status |
 |----------|----------|------|--------|
-| 1 | Capability recorded on create | — | Planned |
-| 2 | Start brings stack + forward up | — | Planned |
-| 3 | `show` reports URL, opens nothing | — | Planned |
-| 4 | `launch viewer` opens browser | — | Planned |
+| 1 | Capability recorded on create | `TestCreateComputerUseFlag`, `TestCreateComputerUseFromSpecFile` | Covered |
+| 2 | Start brings stack + forward up | `TestStartBringsDisplayUp`, `TestEnsureProvisionsFreshStack` | Covered |
+| 3 | `show` reports URL, opens nothing | `TestShowReportsComputerUseInTable`, `TestShowReportsViewURLWhenSessionIsLive` | Covered |
+| 4 | `launch viewer` opens browser | `TestLaunchViewerOpensBrowser`, `TestViewerGUIOpensBrowser` | Covered |
 | 5 | Agent drives same display | — | Planned |
-| 6 | Auto-resolve active pod | — | Planned |
+| 6 | Auto-resolve active pod | `TestLaunchViewerResolvesActivePod` | Covered |
 | 7 | `--port` override | — | Planned |
-| 8 | Unsupported adapter error | — | Planned |
+| 8 | Unsupported adapter error | `TestCreateComputerUseRejectedOnE2B`, `TestCreateComputerUseRejectedOnE2BDryRun` | Covered |
+
+Scenario 5 has no test: `Stack.DisplayEnv()` yields the `DISPLAY`
+value (`TestStackDisplayEnv`) but no launch path exports it to a
+spawned agent yet.
+
+Scenario 7 has no test: `--port` reaches
+`launch.ViewerOptions.Port` and stops there — the forwarded port
+comes from `computer-use.port` at `pod start`, so the flag is
+inert on `pod launch viewer`.

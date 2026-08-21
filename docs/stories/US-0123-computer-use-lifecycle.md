@@ -47,22 +47,43 @@ stray display processes behind.
 
 ## Tests
 
-### E2E
+### Integration
 
-- `tests/e2e/computeruse_test.go` — NOT YET IMPLEMENTED
-
+- `internal/cli/computeruse_test.go` — start/stop/destroy tear the
+  stack down with the pod and carry the right stop reason
+- `internal/cli/computeruse_surface_test.go` — the full verb
+  sequence on the mock adapter, no seam installed
+- `internal/cli/computeruse_view_test.go` — `show` reports state
+  and the local view port
 
 ### Unit
 
-- `internal/computeruse/lifecycle_test.go` — NOT YET IMPLEMENTED
+- `internal/cli/computerusedriver_test.go` — driver up/down,
+  session clearing, lifecycle events, reuse heartbeat
+- `internal/computeruse/display_test.go` — stack reuse and
+  teardown convergence
+- `internal/computeruse/session_test.go` — idle accounting
+- `internal/computeruse/events_test.go` — event topics, payloads,
+  stop reasons
 
 ## Acceptance Criteria Validation Status
 
 | Scenario | Criteria | Test | Status |
 |----------|----------|------|--------|
-| 1 | Stack stops with the pod | — | Planned |
-| 2 | Idempotent restart | — | Planned |
+| 1 | Stack stops with the pod | `TestStopTearsDisplayDown`, `TestSSHDriverPublishesLifecycleEvents` | Covered |
+| 2 | Idempotent restart | `TestStartTwiceStartsOneStack`, `TestEnsureTwiceStartsOneXvnc`, `TestStartReapplyConverges` | Covered |
 | 3 | Idle timeout teardown | — | Planned |
 | 4 | Restart after idle teardown | — | Planned |
-| 5 | State reported by `show` | — | Planned |
-| 6 | Destroy leaves nothing behind | — | Planned |
+| 5 | State reported by `show` | `TestShowReportsComputerUseInTable`, `TestShowReportsViewURLInJSON` | Covered |
+| 6 | Destroy leaves nothing behind | `TestDestroyTearsDownAndClearsSession`, `TestSSHDriverDownClearsSession` | Covered |
+
+Scenarios 3 and 4 have no test because nothing enforces the
+timeout yet. The parts exist and are tested —
+`computer-use.idle-timeout` config key, `Session.IdleFor`,
+`SessionStore.IdleSince` (`TestIdleSince`), the
+`idle_timeout` stop reason (`TestStoppedPayload`), and the reuse
+heartbeat that keeps a live session out of the reap set
+(`TestSSHDriverReuseTouchesSession`) — but no reaper calls
+`IdleSince` and tears the stack down. Scenario 4's restart path
+is the same reuse path scenario 2 covers; only its idle-teardown
+premise is unreachable.
