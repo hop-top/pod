@@ -13,14 +13,15 @@ import (
 
 // File is the YAML structure of a pod.yaml file.
 type File struct {
-	Name      string            `yaml:"name,omitempty"`
-	Provider  string            `yaml:"provider,omitempty"`
-	Image     string            `yaml:"image,omitempty"`
-	GPU       gpuYAML           `yaml:"gpu,omitempty"`
-	Storage   []mountYAML       `yaml:"storage,omitempty"`
-	Env       map[string]string `yaml:"env,omitempty"`
-	VLLMBuild string            `yaml:"vllm_build,omitempty"`
-	Overrides map[string]any    `yaml:"overrides,omitempty"`
+	Name        string            `yaml:"name,omitempty"`
+	Provider    string            `yaml:"provider,omitempty"`
+	Image       string            `yaml:"image,omitempty"`
+	GPU         gpuYAML           `yaml:"gpu,omitempty"`
+	Storage     []mountYAML       `yaml:"storage,omitempty"`
+	Env         map[string]string `yaml:"env,omitempty"`
+	VLLMBuild   string            `yaml:"vllm_build,omitempty"`
+	ComputerUse bool              `yaml:"computer_use,omitempty"`
+	Overrides   map[string]any    `yaml:"overrides,omitempty"`
 }
 
 type gpuYAML struct {
@@ -66,11 +67,12 @@ func Load(path string) (*LoadResult, error) {
 // toSpec converts a parsed YAML file to a domain PodSpec.
 func toSpec(f *File) (*domain.PodSpec, error) {
 	spec := &domain.PodSpec{
-		Name:      f.Name,
-		Image:     f.Image,
-		VLLMBuild: f.VLLMBuild,
-		EnvVars:   f.Env,
-		Overrides: f.Overrides,
+		Name:        f.Name,
+		Image:       f.Image,
+		VLLMBuild:   f.VLLMBuild,
+		ComputerUse: f.ComputerUse,
+		EnvVars:     f.Env,
+		Overrides:   f.Overrides,
 		GPUs: domain.GPUSpec{
 			Type:  f.GPU.Type,
 			Count: f.GPU.Count,
@@ -116,6 +118,12 @@ func Merge(base *domain.PodSpec, flags *domain.PodSpec) {
 	}
 	if flags.VLLMBuild != "" {
 		base.VLLMBuild = flags.VLLMBuild
+	}
+	// Opt-in capability: only a set flag overrides. An unset
+	// flag is the zero value and must not clear a spec file
+	// that already asked for it.
+	if flags.ComputerUse {
+		base.ComputerUse = true
 	}
 	if len(flags.Storage) > 0 {
 		base.Storage = flags.Storage

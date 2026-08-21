@@ -1,0 +1,4 @@
+name: display-pod
+provider: mock
+image: ubuntu:22.04
+computer_use: true

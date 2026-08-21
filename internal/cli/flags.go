@@ -26,6 +26,8 @@ func addSpecFlags(cmd *cobra.Command) {
 		"GPU type (e.g. A100, H100)")
 	cmd.Flags().Int("gpu-count", 0,
 		"Number of GPUs")
+	cmd.Flags().Bool("computer-use", false,
+		"Provision a virtual display an agent can drive")
 }
 
 // addDestroyFlags registers destroy-specific flags.
