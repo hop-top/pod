@@ -79,6 +79,13 @@ func (a *App) runCreate(cmd *cobra.Command, args []string) error {
 		base.Provider = adapter.Provider()
 	}
 
+	// The display stack rides an SSH forward, so a provider that
+	// cannot tunnel one can never host it. Reject at create time
+	// rather than stranding the capability until start.
+	if err := validateComputerUse(base); err != nil {
+		return err
+	}
+
 	// Non-idempotent create: an existing name is a conflict
 	// (exit 4), signalled before any cloud call.
 	if base.Name != "" {
@@ -161,6 +168,38 @@ func (a *App) runCreate(cmd *cobra.Command, args []string) error {
 	}
 }
 
+// computerUseUnsupported lists providers that cannot host a
+// virtual display. E2B sandboxes expose no port forwarding, so
+// the display could never be tunnelled back to a viewer.
+var computerUseUnsupported = map[domain.PodProvider]string{
+	domain.ProviderE2B: "E2B sandboxes expose no port forwarding",
+}
+
+// validateComputerUse rejects the computer-use capability on
+// providers that cannot serve it, as a usage error (exit 2).
+func validateComputerUse(s *domain.PodSpec) error {
+	if !s.ComputerUse {
+		return nil
+	}
+	reason, bad := computerUseUnsupported[s.Provider]
+	if !bad {
+		return nil
+	}
+	name := s.Provider.String()
+	return &output.Error{
+		Code: output.CodeUsage,
+		Message: fmt.Sprintf(
+			"computer-use is not supported on provider %q: %s",
+			name, reason,
+		),
+		SuggestedFix: "drop --computer-use and watch the agent " +
+			"read-only in terminal mode (`pod share --terminal`), " +
+			"or create the pod on a provider that supports port " +
+			"forwarding",
+		ExitCode: 2,
+	}
+}
+
 // specFromFlags extracts a PodSpec from cobra flags and args.
 func specFromFlags(cmd *cobra.Command, args []string) *domain.PodSpec {
 	s := &domain.PodSpec{}
@@ -188,6 +227,9 @@ func specFromFlags(cmd *cobra.Command, args []string) *domain.PodSpec {
 	}
 	if v, _ := cmd.Flags().GetInt("gpu-count"); v > 0 {
 		s.GPUs.Count = v
+	}
+	if v, _ := cmd.Flags().GetBool("computer-use"); v {
+		s.ComputerUse = true
 	}
 	// Provider is handled separately in runCreate to
 	// distinguish "not set" from "set to skypilot" (both
