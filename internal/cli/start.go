@@ -89,6 +89,16 @@ func (a *App) runStart(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("update pod state: %w", err)
 	}
 
+	// Pod has no daemon, so the idle timeout is enforced by whoever
+	// walks past. `start` is that walker: it is already doing
+	// computer-use work, it already tolerates SSH round-trips, and it
+	// is the verb a user runs when they come back to a machine whose
+	// viewers have been sitting idle. The sweep runs before this pod's
+	// own stack so a stale record for it is cleared rather than reused
+	// (US-0123 scenarios 3 and 4); a session that is actually live is
+	// not idle and so is never in the sweep's reach.
+	a.reapIdleDisplays(cmd)
+
 	// The display stack rides the pod up. It runs after the pod is
 	// persisted as running, so the transport it resolves is the one
 	// the adapter just started, and it never changes the outcome of

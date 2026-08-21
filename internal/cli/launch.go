@@ -53,10 +53,12 @@ Use --dry-run to preview steps without executing.`,
 		"no-open", false,
 		"viewer: print the view URL instead of opening a browser",
 	)
-	cmd.Flags().Int(
-		"port", 0,
-		"viewer: local port for the forwarded view (0 = auto)",
-	)
+	// There is deliberately no viewer --port flag. The forward the
+	// view rides is opened by `pod start`, and the viewer never
+	// provisions (ADR-014), so a viewer-time port could not bind
+	// anything — it would only relabel a URL pointing at a port
+	// nothing forwards. `computer-use.port` pins the local port at
+	// the one moment the forward is actually opened.
 
 	kitcli.SetSideEffect(cmd, kitcli.SideEffectWrite)
 	kitcli.SetIdempotency(cmd, kitcli.IdempotencyNo)
@@ -85,7 +87,6 @@ func (a *App) runLaunch(
 	podName, _ := cmd.Flags().GetString("pod")
 	terminal, _ := cmd.Flags().GetBool("terminal")
 	noOpen, _ := cmd.Flags().GetBool("no-open")
-	port, _ := cmd.Flags().GetInt("port")
 	dryRun := kitcli.IsDryRun(cmd)
 
 	svc := a.launchService(cmd)
@@ -101,7 +102,6 @@ func (a *App) runLaunch(
 		Viewer: launch.ViewerOptions{
 			Terminal: terminal,
 			NoOpen:   noOpen,
-			Port:     port,
 		},
 	})
 }
@@ -145,6 +145,11 @@ func (a *App) launchService(cmd *cobra.Command) *launch.Service {
 		nil, // port forwarder — wired when available
 	)
 	svc.ViewerLauncher = a.viewerLauncher(cmd)
+	// Notes land on stderr: stdout carries the verb's own result, and
+	// a JSON consumer parses stdout.
+	svc.Note = func(format string, args ...any) {
+		cmd.PrintErrf(format, args...)
+	}
 	return svc
 }
 

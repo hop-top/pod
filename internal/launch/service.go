@@ -34,6 +34,11 @@ type Service struct {
 	// caller wired no view support, which the viewer dispatch
 	// reports rather than dereferencing.
 	ViewerLauncher *ViewerLauncher
+	// Note receives advisory lines about a launch — above all the
+	// standing limitation that a local agent cannot drive the pod's
+	// display. It writes to stderr so a --format json consumer
+	// parsing stdout is unaffected. Nil silences the notes.
+	Note func(format string, args ...any)
 }
 
 // NewService creates a fully wired launch service.
@@ -103,6 +108,7 @@ func (s *Service) Launch(
 		launcher := &LocalAgentLauncher{
 			Runner:    s.Runner,
 			Forwarder: s.Forwarder,
+			Out:       s.Note,
 		}
 		return launcher.Launch(
 			ctx, pod, *target, tool, opts,

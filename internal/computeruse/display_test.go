@@ -492,3 +492,26 @@ func findCommand(f *fakeSSHClient, substr string) (string, error) {
 	}
 	return "", errors.New("no recorded command containing " + substr)
 }
+
+// The framebuffer is only useful to something that draws on it, and a
+// pod-side process finds it through DISPLAY. The start script exports
+// the value the Stack itself reports, so the one place that hands out
+// a DISPLAY and the one place that sets it cannot drift apart
+// (US-0121 scenario 5).
+func TestStartScriptExportsTheStackDisplay(t *testing.T) {
+	for _, display := range []int{1, 7} {
+		stack := Stack{
+			Display: display,
+			VNCPort: VNCBasePort + display,
+			WebPort: DefaultWebPort,
+		}
+		script := startScript(
+			StackOptions{Display: display}.resolve(), stack,
+		)
+		want := "export DISPLAY=" + stack.DisplayEnv()
+		if !strings.Contains(script, want) {
+			t.Errorf("display %d: script missing %q:\n%s",
+				display, want, script)
+		}
+	}
+}

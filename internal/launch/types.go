@@ -56,9 +56,6 @@ type ViewerOptions struct {
 	Terminal bool
 	// NoOpen prints the view URL rather than opening a browser.
 	NoOpen bool
-	// Port overrides the local forwarded port. Zero defers to the
-	// configured computer-use.port, and zero there means auto.
-	Port int
 }
 
 // AgentOptions captures user intent for the agent command.

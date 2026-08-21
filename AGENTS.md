@@ -95,12 +95,16 @@ pod job {submit,status,logs,cancel}  # deferred
 ```text
 local agents  claude  codex  aider  opencode  ibr
 remote IDEs   vscode  cursor  jetbrains  zed
-viewer        viewer  [--terminal] [--no-open] [--port]
+viewer        viewer  [--terminal] [--no-open]
 ```
 
-`viewer` is a tool, never a verb (ADR-014). `--port` parses into
-`launch.ViewerOptions.Port` but nothing reads it yet; the
-forwarded port comes from `computer-use.port` at `pod start`.
+`viewer` is a tool, never a verb (ADR-014). It has no `--port`:
+it opens a forward `pod start` created, so the local port comes
+from `computer-use.port`.
+
+Local agents run on the user's machine and cannot draw on the
+pod's display; `pod launch <agent>` says so on stderr rather than
+exporting a `DISPLAY` that would name the user's own X server.
 
 ## Downstream Docs Gate
 

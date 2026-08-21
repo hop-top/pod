@@ -17,7 +17,7 @@ pod create rig --gpu H100 --computer-use  # declare capability
 pod start rig      # pod + display stack up (idempotent)
 pod show rig       # reports "computer-use: on" + local view URL
 pod launch viewer  # opens the browser onto it
-pod launch claude  # agent drives that same display
+pod launch claude  # local agent; does NOT drive that display
 pod stop rig       # stack down with the pod
 pod destroy rig    # torn down with the pod
 ```
@@ -32,8 +32,20 @@ Hard constraints:
 - **View-only.** Enforced at the protocol level (`Xvnc
   -SecurityTypes` with a view-only password, `tmux -r`), not
   client UI. Interactive control by a second human is a future
-  decision, not a mode of this one. The agent drives the display
-  through the pod, never through the viewer.
+  decision, not a mode of this one. The display is driven through
+  the pod, never through the viewer.
+- **Only pod-side processes drive the display.** `DISPLAY` names
+  an X server on the pod, so a process has to be executing on the
+  pod to draw on it. `pod launch <agent>` is a *local* agent
+  launcher — it forwards the model port and spawns the binary on
+  the user's own machine — so it cannot, and must not pretend to.
+  Exporting the pod's `DISPLAY` into a locally spawned process
+  would name the *user's* X server: the agent would draw on the
+  wrong screen or fail with an error naming neither machine. The
+  launcher therefore withholds it and says so on stderr. Running
+  an agent on the pod is a launcher shape pod does not have yet —
+  neither `LocalAgentLauncher` nor `RemoteIDELauncher` executes a
+  tool on the pod with an environment — and is left open.
 - **No public ports, ever.** The web endpoint binds to localhost
   on the pod and reaches the user exclusively through the managed
   SSH local forward (reaffirms ADR-005).
@@ -57,11 +69,19 @@ apply to it.
 
 Agents increasingly do visible work: driving a browser, running
 GUI tools, iterating in a terminal. Pod could deploy the model
-and attach the tool, but the agent had no display to act on and
-the user had no way to watch it act. Computer-use closes both
-halves at once, and they are the same half: the display exists
-so the agent can use it, and a viewer is what makes that
-use observable.
+and attach the tool, but there was no display on the pod to act
+on and no way to watch it being acted on. Computer-use closes
+both halves at once, and they are the same half: the display
+exists so pod-side processes can use it, and a viewer is what
+makes that use observable.
+
+What computer-use does *not* do is make `pod launch <agent>` such
+a process. That verb spawns the agent locally, which is the right
+shape for a tool the user drives interactively at their own
+terminal, and the wrong shape for one that has to draw on a
+framebuffer 100ms away. Keeping the two apart is why the display
+promise is scoped to pod-side execution rather than to "the
+agent" generically.
 
 Framing this as a capability rather than a feature keeps the
 lifecycle in one place. The display stack has exactly the
@@ -138,7 +158,15 @@ and sees the live tail only.
   `pod stop`; `pod destroy` removes it with the pod. No separate
   teardown path exists.
 - `viewer` joins the `pod launch` tool registry, with a
-  `--terminal` variant for pods with no GUI stack.
+  `--terminal` variant for pods with no GUI stack. It carries no
+  `--port`: it opens a forward `pod start` created, so a
+  viewer-time port could not bind anything. `computer-use.port`
+  pins the local port where the forward is actually opened.
+- `pod launch <local agent>` on a computer-use pod prints the
+  display-scope limitation on stderr and withholds `DISPLAY`.
+- The idle timeout is enforced by a sweep on `pod start`, not by a
+  daemon pod does not have. An idle viewer survives until a verb
+  walks past; `computer-use.idle-timeout: 0` disables the sweep.
 - `share` session type with `mode` and `target_session` metadata;
   usp tracks the display stack in `display.json`.
 - New `pod.computer-use.started` / `pod.computer-use.stopped`
@@ -149,6 +177,7 @@ and sees the live tail only.
   those, never silently.
 - Config keys `computer-use.enabled`, `computer-use.idle-timeout`,
   `computer-use.port`.
-- Transport (VNC vs WebRTC), recording, control handoff, and
-  multi-viewer remain open — see
-  [OPEN-DECISIONS](OPEN-DECISIONS.md).
+- Transport (VNC vs WebRTC), recording, control handoff,
+  multi-viewer, and a pod-side agent launcher — the only shape
+  that would let an agent actually drive the display — remain
+  open. See [OPEN-DECISIONS](OPEN-DECISIONS.md).

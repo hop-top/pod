@@ -230,7 +230,12 @@ func startScript(opts StackOptions, stack Stack) string {
 			"printf '%%s %%s %%s\\n' %d %d %d > %s",
 			opts.Display, stack.VNCPort, stack.WebPort,
 			MarkerFile),
-		fmt.Sprintf("export DISPLAY=:%d", opts.Display),
+		// The framebuffer is only useful to something that draws on
+		// it, and DISPLAY is how a pod-side process finds it. The
+		// value comes from the stack itself rather than being
+		// re-formatted here, so the export and anything else that
+		// hands out a DISPLAY cannot drift apart.
+		"export DISPLAY=" + stack.DisplayEnv(),
 	}, "; ")
 }
 

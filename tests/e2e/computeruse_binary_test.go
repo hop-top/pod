@@ -319,3 +319,23 @@ func TestE2E_ShowIsSilentOnStderr(t *testing.T) {
 		t.Errorf("show stdout is not JSON:\n%s", stdout)
 	}
 }
+
+// US-0121 scenario 7, end to end: `pod launch viewer --port` is not a
+// knob. The forward is opened by `pod start` and pinned by
+// `computer-use.port`, so a viewer-time port is rejected outright
+// rather than accepted and ignored.
+func TestE2E_ViewerPortFlagIsRejected(t *testing.T) {
+	r := newPodRunner(t)
+	r.mustRun(t, "create", "rig", "--provider", "mock", "--computer-use")
+
+	stdout, stderr, code := r.run(
+		t, "launch", "viewer", "--pod", "rig", "--port", "6090",
+	)
+	if code == 0 {
+		t.Fatalf("--port was accepted:\nstdout:\n%s\nstderr:\n%s",
+			stdout, stderr)
+	}
+	if !strings.Contains(stderr, "port") {
+		t.Errorf("stderr does not name the rejected flag:\n%s", stderr)
+	}
+}

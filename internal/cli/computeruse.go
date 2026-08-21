@@ -248,6 +248,100 @@ func computerUseSkipReason(r resolvedConnector) string {
 	return ""
 }
 
+// --- idle reaping ----------------------------------------------------
+
+// idleSweeper is the slice of reaping the pod verbs need. It exists
+// for the same reason displayDriver does: a test substitutes a
+// recorder for the real store-and-SSH machinery.
+type idleSweeper interface {
+	Reap(
+		ctx context.Context, timeout time.Duration,
+	) (computeruse.ReapResult, error)
+}
+
+// newIdleSweeper builds the reaper one verb invocation uses, or nil
+// when there is no local session state to sweep.
+//
+// It is a variable for the same reason newDisplayDriver is: tests
+// replace the whole thing rather than reaching a network.
+var newIdleSweeper = func(a *App) (idleSweeper, error) {
+	store, err := a.sessionStore()
+	if err != nil {
+		return nil, err
+	}
+	return &computeruse.Reaper{
+		Store:    store,
+		Teardown: a.reapTeardown,
+	}, nil
+}
+
+// reapTeardown tears one idle session's stack down.
+//
+// It re-resolves the pod by name through the same path the verbs use,
+// because a session record is local scratch and the pod behind it may
+// since have been stopped, destroyed, or moved to an adapter with no
+// transport. Every one of those is ErrSkipReap rather than a failure:
+// the sweep is opportunistic, and a pod it cannot reach is a pod whose
+// record is worth keeping until it can.
+func (a *App) reapTeardown(
+	ctx context.Context, sess computeruse.Session,
+) error {
+	r, err := resolveConnector(ctx, a.Comp, sess.PodName)
+	if err != nil {
+		return fmt.Errorf("%w: %v", computeruse.ErrSkipReap, err)
+	}
+	driver, skip, err := newDisplayDriver(r)
+	if err != nil {
+		return err
+	}
+	if skip != "" {
+		return fmt.Errorf("%w: %s", computeruse.ErrSkipReap, skip)
+	}
+	return driver.Down(
+		ctx, r.Pod, r.Conn, computeruse.ReasonIdleTimeout,
+	)
+}
+
+// reapIdleDisplays sweeps viewer sessions idle past
+// computer-use.idle-timeout and reports what it tore down on stderr.
+//
+// It returns nothing by design, for the same reason manageDisplay
+// does: reaping someone else's stale viewer must never decide whether
+// the verb the user actually ran succeeds.
+func (a *App) reapIdleDisplays(cmd *cobra.Command) {
+	secs, err := config.GetInt(config.KeyComputerUseIdleTimeout)
+	if err != nil || secs <= 0 {
+		// Unreadable or zero both mean "do not reap". Guessing a
+		// timeout here would tear down viewers the user never
+		// asked to lose.
+		return
+	}
+
+	sweeper, err := newIdleSweeper(a)
+	if err != nil {
+		return
+	}
+
+	res, err := sweeper.Reap(cmd.Context(), time.Duration(secs)*time.Second)
+	if err != nil {
+		noteDisplay(cmd, "idle sweep failed: %v", err)
+		return
+	}
+	for _, name := range res.Reaped {
+		noteDisplay(cmd,
+			"display stack for pod %q torn down (%s)",
+			name, computeruse.ReasonIdleTimeout)
+	}
+	for _, name := range res.Skipped {
+		noteDisplay(cmd,
+			"idle viewer for pod %q could not be reached; "+
+				"its record is kept for the next sweep", name)
+	}
+	for _, rerr := range res.Errs {
+		noteDisplay(cmd, "idle sweep: %v", rerr)
+	}
+}
+
 // noteDisplay writes an informational line about the display stack to
 // stderr. Stdout carries the verb's own structured result, so a note
 // must never land there: a JSON consumer parses stdout.
