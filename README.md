@@ -129,6 +129,10 @@ processes can draw on it. `pod launch claude` spawns the agent on
 *your* machine, so it cannot — it prints that limitation rather
 than exporting a `DISPLAY` that would point at your own screen.
 
+For the full path end to end — building the showcase image, the pod
+lifecycle, what view-only means, and the honest limits — see the
+[computer-use showcase guide](docs/guides/computer-use-showcase.md).
+
 An idle view is torn down after `computer-use.idle-timeout`. Pod
 runs no daemon, so the sweep happens on the next `pod start`
 rather than on a timer; set the timeout to `0` to disable it.
