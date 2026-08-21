@@ -4,3 +4,6 @@
 
 # Build output (conformance recording builds ./bin/pod).
 /bin/
+
+# Local env (mise loads this; never commit)
+.env
