@@ -54,9 +54,18 @@ type Adapter struct {
 }
 
 // New creates a Daytona adapter.
+//
+// A nil Option is skipped rather than called. cmd/pod passes
+// New(nil) when it discovers the binary on PATH, so calling it
+// crashed every pod command the moment a daytona binary existed on
+// the machine — a panic triggered by an unrelated program being
+// installed, before any verb ran.
 func New(opts ...Option) *Adapter {
 	a := &Adapter{run: &execRunner{}}
 	for _, o := range opts {
+		if o == nil {
+			continue
+		}
 		o(a)
 	}
 	return a
