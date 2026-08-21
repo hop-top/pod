@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"hop.top/kit/go/console/output"
 	poddomain "hop.top/pod/internal/domain"
 )
 
@@ -66,6 +67,18 @@ func (a *Adapter) Provider() poddomain.PodProvider {
 	return poddomain.ProviderDocker
 }
 
+// wantsGPU reports whether the spec actually asks for a GPU.
+//
+// An explicit docker.gpus override counts too: a user who set it by
+// hand is asking for GPU wiring regardless of the portable field.
+func wantsGPU(spec *poddomain.PodSpec) bool {
+	if spec.GPUs.Type != "" || spec.GPUs.Count > 0 {
+		return true
+	}
+	gpus, _ := spec.Overrides["docker.gpus"].(string)
+	return gpus != "" && gpus != "0"
+}
+
 // Validate checks that docker.image is set and applies
 // defaults for docker.gpus and docker.runtime.
 func Validate(spec *poddomain.PodSpec) error {
@@ -85,11 +98,19 @@ func Validate(spec *poddomain.PodSpec) error {
 		)
 	}
 
-	if _, ok := spec.Overrides["docker.gpus"]; !ok {
-		spec.Overrides["docker.gpus"] = "all"
-	}
-	if _, ok := spec.Overrides["docker.runtime"]; !ok {
-		spec.Overrides["docker.runtime"] = "nvidia"
+	// GPU wiring is defaulted only for a pod that asked for a GPU.
+	// Defaulting it unconditionally put --runtime=nvidia on every
+	// docker pod, so `pod create --provider docker` failed with
+	// docker's exit 125 on any host without that runtime — which is
+	// every machine that has no NVIDIA card. Gating on spec.GPUs is
+	// what the skypilot and daytona adapters already do.
+	if wantsGPU(spec) {
+		if _, ok := spec.Overrides["docker.gpus"]; !ok {
+			spec.Overrides["docker.gpus"] = "all"
+		}
+		if _, ok := spec.Overrides["docker.runtime"]; !ok {
+			spec.Overrides["docker.runtime"] = "nvidia"
+		}
 	}
 
 	return ValidateOverrides(spec.Overrides)
@@ -103,7 +124,9 @@ func (a *Adapter) Create(
 		return nil, nil, err
 	}
 
-	a.checkGPURuntime(ctx)
+	if err := a.checkGPURuntime(ctx, &spec); err != nil {
+		return nil, nil, err
+	}
 
 	args := buildRunArgs(spec)
 
@@ -294,23 +317,44 @@ func toStringSlice(v any) []string {
 	return out
 }
 
-// checkGPURuntime logs a warning if nvidia runtime is not
-// detected in docker info output.
-func (a *Adapter) checkGPURuntime(ctx context.Context) {
+// checkGPURuntime refuses a GPU pod the host cannot run.
+//
+// It used to only log. That left docker to fail the run itself with
+// "unknown or invalid runtime name: nvidia" and exit 125, so a
+// detected, well-understood misconfiguration reached the user as a
+// raw docker error rather than a pod envelope naming the fix.
+//
+// A pod that asks for no GPU is not checked at all: it needs no
+// runtime, and refusing on a missing one would ground every pod on
+// every machine without an NVIDIA card.
+func (a *Adapter) checkGPURuntime(
+	ctx context.Context, spec *poddomain.PodSpec,
+) error {
+	if !wantsGPU(spec) {
+		return nil
+	}
 	stdout, _, err := a.run.Run(
 		ctx, "docker", "info",
 		"--format", "{{.Runtimes}}",
 	)
 	if err != nil {
+		// The probe itself failing is not proof the runtime is
+		// absent, so this stays a warning: refusing here would
+		// ground GPU pods whenever `docker info` is unhappy.
 		log.Printf(
 			"docker: could not check runtimes: %v", err,
 		)
-		return
+		return nil
 	}
 	if !strings.Contains(stdout, "nvidia") {
-		log.Printf(
-			"docker: nvidia runtime not detected; " +
-				"GPU support may not work",
-		)
+		return &output.Error{
+			Code: output.CodeNotFound,
+			Message: "docker: this host has no \"nvidia\" " +
+				"container runtime, which a GPU pod requires",
+			SuggestedFix: "install the NVIDIA Container Toolkit, " +
+				"or create the pod without --gpu to run on CPU",
+			ExitCode: 3,
+		}
 	}
+	return nil
 }

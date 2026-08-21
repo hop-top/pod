@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -15,6 +16,10 @@ type fakeRunner struct {
 	stdout string
 	stderr string
 	err    error
+	// infoOut answers `docker info` when set, so a test can say
+	// which runtimes the host has without also changing what
+	// `docker run` returns.
+	infoOut string
 }
 
 func (f *fakeRunner) Run(
@@ -26,6 +31,9 @@ func (f *fakeRunner) Run(
 		f.calls,
 		name+" "+strings.Join(args, " "),
 	)
+	if f.infoOut != "" && len(args) > 0 && args[0] == "info" {
+		return f.infoOut, "", nil
+	}
 	return f.stdout, f.stderr, f.err
 }
 
@@ -52,8 +60,31 @@ func TestValidate_ImageRequired(t *testing.T) {
 	}
 }
 
-func TestValidate_Defaults(t *testing.T) {
+// TestValidate_GPUDefaultsOnlyWhenRequested pins the rule the old
+// TestValidate_Defaults got backwards: it asserted nvidia defaults on
+// a spec that requested NO GPU, which is what made every docker pod
+// carry --runtime=nvidia and fail with exit 125 on any host without
+// that runtime. A GPU nobody asked for must not be configured.
+func TestValidate_GPUDefaultsOnlyWhenRequested(t *testing.T) {
 	spec := poddomain.PodSpec{
+		Overrides: map[string]any{"docker.image": "debian:trixie"},
+	}
+	if err := Validate(&spec); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if got, ok := spec.Overrides["docker.gpus"]; ok {
+		t.Errorf("gpus = %v on a pod with no GPU; want unset", got)
+	}
+	if got, ok := spec.Overrides["docker.runtime"]; ok {
+		t.Errorf("runtime = %v on a pod with no GPU; want unset", got)
+	}
+}
+
+// TestValidate_GPUDefaultsWhenRequested is the other half: a pod that
+// does ask for a GPU still gets the nvidia wiring for free.
+func TestValidate_GPUDefaultsWhenRequested(t *testing.T) {
+	spec := poddomain.PodSpec{
+		GPUs: poddomain.GPUSpec{Type: "A100", Count: 1},
 		Overrides: map[string]any{
 			"docker.image": "nvidia/cuda:12.4",
 		},
@@ -62,16 +93,12 @@ func TestValidate_Defaults(t *testing.T) {
 		t.Fatalf("Validate: %v", err)
 	}
 	if spec.Overrides["docker.gpus"] != "all" {
-		t.Errorf(
-			"gpus = %v; want all",
-			spec.Overrides["docker.gpus"],
-		)
+		t.Errorf("gpus = %v; want all",
+			spec.Overrides["docker.gpus"])
 	}
 	if spec.Overrides["docker.runtime"] != "nvidia" {
-		t.Errorf(
-			"runtime = %v; want nvidia",
-			spec.Overrides["docker.runtime"],
-		)
+		t.Errorf("runtime = %v; want nvidia",
+			spec.Overrides["docker.runtime"])
 	}
 }
 
@@ -96,12 +123,18 @@ func TestValidate_PreservesExisting(t *testing.T) {
 
 func TestCreate_BuildsRunArgs(t *testing.T) {
 	r := &fakeRunner{
-		stdout: "abc123def456789\n",
+		stdout:  "abc123def456789\n",
+		infoOut: "runc io.containerd nvidia",
 	}
 	a := New(WithRunner(r))
 
 	spec := poddomain.PodSpec{
 		Name: "my-gpu",
+		// The GPU is requested explicitly: this pod is named for
+		// one and carries a CUDA image, and the argv it asserts
+		// includes the nvidia wiring. Leaving GPUs unset used to
+		// produce that wiring anyway, which was the defect.
+		GPUs: poddomain.GPUSpec{Type: "A100", Count: 1},
 		Overrides: map[string]any{
 			"docker.image":   "nvidia/cuda:12.4",
 			"docker.volumes": []string{"/data:/data"},
@@ -393,29 +426,73 @@ func TestBuildRunArgs(t *testing.T) {
 	}
 }
 
-func TestGPURuntimeCheck_Warns(t *testing.T) {
+func gpuSpec() *poddomain.PodSpec {
+	return &poddomain.PodSpec{
+		GPUs: poddomain.GPUSpec{Type: "A100", Count: 1},
+	}
+}
+
+// TestGPURuntimeCheck_RefusesWhenAbsent replaces a test that only
+// asserted "does not panic". The check now has a verdict, and the
+// verdict is what callers depend on.
+func TestGPURuntimeCheck_RefusesWhenAbsent(t *testing.T) {
 	r := &fakeRunner{stdout: "runc io.containerd"}
 	a := New(WithRunner(r))
-	// Should not panic; just logs a warning.
-	a.checkGPURuntime(context.Background())
+
+	err := a.checkGPURuntime(context.Background(), gpuSpec())
+	if err == nil {
+		t.Fatal("check passed with no nvidia runtime")
+	}
 	if len(r.calls) != 1 {
 		t.Errorf("calls = %d; want 1", len(r.calls))
 	}
 	want := "docker info --format {{.Runtimes}}"
 	if r.calls[0] != want {
-		t.Errorf(
-			"cmd = %q; want %q", r.calls[0], want,
-		)
+		t.Errorf("cmd = %q; want %q", r.calls[0], want)
 	}
 }
 
 func TestGPURuntimeCheck_NvidiaPresent(t *testing.T) {
-	r := &fakeRunner{
-		stdout: "runc io.containerd nvidia",
-	}
+	r := &fakeRunner{stdout: "runc io.containerd nvidia"}
 	a := New(WithRunner(r))
-	a.checkGPURuntime(context.Background())
-	// No assertion beyond no-panic; nvidia is present.
+
+	if err := a.checkGPURuntime(
+		context.Background(), gpuSpec(),
+	); err != nil {
+		t.Errorf("check refused a host that has nvidia: %v", err)
+	}
+}
+
+// TestGPURuntimeCheck_SkipsNonGPUPods keeps the check off the path
+// that has no business being gated: a CPU pod needs no runtime, and
+// probing for one would ground every pod on every machine with no
+// NVIDIA card.
+func TestGPURuntimeCheck_SkipsNonGPUPods(t *testing.T) {
+	r := &fakeRunner{stdout: "runc io.containerd"}
+	a := New(WithRunner(r))
+
+	if err := a.checkGPURuntime(
+		context.Background(), &poddomain.PodSpec{},
+	); err != nil {
+		t.Errorf("check refused a CPU-only pod: %v", err)
+	}
+	if len(r.calls) != 0 {
+		t.Errorf("probed docker info for a CPU-only pod: %v", r.calls)
+	}
+}
+
+// TestGPURuntimeCheck_ProbeFailureIsNotARefusal keeps the refusal
+// narrow: a `docker info` that will not answer is not evidence the
+// runtime is missing, so it must not ground a GPU pod.
+func TestGPURuntimeCheck_ProbeFailureIsNotARefusal(t *testing.T) {
+	r := &fakeRunner{err: errors.New("daemon down")}
+	a := New(WithRunner(r))
+
+	if err := a.checkGPURuntime(
+		context.Background(), gpuSpec(),
+	); err != nil {
+		t.Errorf("an unreadable probe became a refusal: %v", err)
+	}
 }
 
 // TestConnectorDeclaresForwarding pins the capability the display
@@ -434,5 +511,55 @@ func TestConnectorDeclaresForwarding(t *testing.T) {
 	}
 	if !poddomain.CanForward(conn) {
 		t.Error("CanForward = false; docker forwards via socat")
+	}
+}
+
+// TestCreate_RefusesGPUPodWithoutNvidiaRuntime pins the second half of
+// the same defect: checkGPURuntime detected the missing runtime and
+// only logged it, so the failure surfaced as docker's own exit 125
+// ("unknown or invalid runtime name: nvidia") instead of a pod
+// envelope. A log line the user never reads is not a check.
+func TestCreate_RefusesGPUPodWithoutNvidiaRuntime(t *testing.T) {
+	// docker info reports only runc: no nvidia runtime here.
+	r := &fakeRunner{stdout: "map[runc:{...}]"}
+	a := New(WithRunner(r))
+
+	_, _, err := a.Create(context.Background(), poddomain.PodSpec{
+		GPUs:      poddomain.GPUSpec{Type: "A100", Count: 1},
+		Overrides: map[string]any{"docker.image": "nvidia/cuda:12.4"},
+	})
+	if err == nil {
+		t.Fatal("Create succeeded without the nvidia runtime")
+	}
+	if !strings.Contains(err.Error(), "nvidia") {
+		t.Errorf("error does not name the runtime: %v", err)
+	}
+	for _, c := range r.calls {
+		if strings.Contains(c, "docker run") {
+			t.Error("Create ran the container anyway")
+		}
+	}
+}
+
+// TestCreate_NoGPUNeedsNoNvidiaRuntime is the companion: a pod that
+// asks for no GPU must create fine on a host with no nvidia runtime,
+// which is every developer machine.
+func TestCreate_NoGPUNeedsNoNvidiaRuntime(t *testing.T) {
+	r := &fakeRunner{stdout: "abc123def4567\n"}
+	a := New(WithRunner(r))
+
+	pod, _, err := a.Create(context.Background(), poddomain.PodSpec{
+		Overrides: map[string]any{"docker.image": "debian:trixie"},
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if pod == nil {
+		t.Fatal("Create returned no pod")
+	}
+	for _, c := range r.calls {
+		if strings.Contains(c, "--runtime nvidia") {
+			t.Errorf("non-GPU pod asked for the nvidia runtime: %s", c)
+		}
 	}
 }
