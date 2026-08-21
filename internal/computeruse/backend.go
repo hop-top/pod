@@ -264,7 +264,7 @@ func (tigerVNCBackend) start(opts StackOptions, stack Stack) string {
 		fmt.Sprintf("echo $! > %s/xvnc.pid", StateDir),
 		novncStep(stack),
 		markerStep(opts, stack),
-		fmt.Sprintf("export DISPLAY=:%d", opts.Display),
+		"export DISPLAY=" + stack.DisplayEnv(),
 	}, "; ")
 }
 
@@ -331,7 +331,7 @@ func (x11VNCBackend) start(opts StackOptions, stack Stack) string {
 		fmt.Sprintf("echo $! > %s/x11vnc.pid", StateDir),
 		novncStep(stack),
 		markerStep(opts, stack),
-		fmt.Sprintf("export DISPLAY=:%d", opts.Display),
+		"export DISPLAY=" + stack.DisplayEnv(),
 	}, "; ")
 }
 

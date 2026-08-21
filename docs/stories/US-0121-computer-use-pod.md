@@ -36,15 +36,20 @@ can watch it from my browser without interrupting it.
 
 5. **Given** the display stack is up,
    **When** I run `pod launch claude`,
-   **Then** the agent drives the same display the viewer shows.
+   **Then** pod tells me the local agent cannot draw on the pod's
+   display, and names `pod launch viewer` as the way to watch it.
+   Only a tool already running on the pod inherits `DISPLAY`.
 
 6. **Given** `my-rig` is the active pod (`pod use my-rig`),
    **When** I run `pod launch viewer` with no pod name,
    **Then** the pod auto-resolves.
 
 7. **Given** local port 6080 is busy,
-   **When** I run `pod launch viewer --port 6090`,
-   **Then** the forward binds 6090 and the URL uses it.
+   **When** I set `computer-use.port` to 6090 and run
+   `pod start my-rig`,
+   **Then** the forward binds 6090 and the view URL uses it.
+   `pod launch viewer` has no `--port`: it opens a forward it did
+   not create, so a viewer-time port could not bind anything.
 
 8. **Given** an adapter without display support (e.g. an
    ephemeral sandbox),
@@ -75,6 +80,9 @@ can watch it from my browser without interrupting it.
 - `internal/computeruse/viewer_test.go` — tunnel capability probe
 - `internal/launch/viewer_test.go` — viewer tool registration and
   every refusal path
+- `internal/launch/display_scope_test.go` — the local agent's
+  display limitation: the note, and the `DISPLAY` the env must
+  never carry
 
 ## Acceptance Criteria Validation Status
 
@@ -84,16 +92,37 @@ can watch it from my browser without interrupting it.
 | 2 | Start brings stack + forward up | `TestStartBringsDisplayUp`, `TestEnsureProvisionsFreshStack` | Covered |
 | 3 | `show` reports URL, opens nothing | `TestShowReportsComputerUseInTable`, `TestShowReportsViewURLWhenSessionIsLive` | Covered |
 | 4 | `launch viewer` opens browser | `TestLaunchViewerOpensBrowser`, `TestViewerGUIOpensBrowser` | Covered |
-| 5 | Agent drives same display | — | Planned |
+| 5 | Local agent cannot drive the display, and says so | `TestLocalAgentNotesItCannotDriveTheDisplay`, `TestLocalAgentEnvCarriesNoDisplay`, `TestEveryLocalAgentGetsTheDisplayNote`, `TestLaunchServiceWiresTheDisplayNoteToStderr` | Covered |
 | 6 | Auto-resolve active pod | `TestLaunchViewerResolvesActivePod` | Covered |
-| 7 | `--port` override | — | Planned |
+| 7 | Port pinned by config, not a viewer flag | `TestLaunchViewerRejectsPortFlag`, `TestLaunchHelpOffersNoViewerPort`, `TestE2E_ViewerPortFlagIsRejected` | Covered |
 | 8 | Unsupported adapter error | `TestCreateComputerUseRejectedOnE2B`, `TestCreateComputerUseRejectedOnE2BDryRun` | Covered |
 
-Scenario 5 has no test: `Stack.DisplayEnv()` yields the `DISPLAY`
-value (`TestStackDisplayEnv`) but no launch path exports it to a
-spawned agent yet.
+Scenario 5 changed premise. The original wording — "the agent
+drives the same display the viewer shows" — was not true of a
+local agent and could not be made true without running the agent
+on the pod. `pod launch claude` spawns `claude` on the user's own
+machine, and the framebuffer is on the pod; exporting the pod's
+`DISPLAY` into that process would name the *user's* X server, so
+the agent would draw on the wrong screen or fail with an error
+naming neither machine. The scenario now states the real
+behaviour: the launcher refuses to export it and says why.
 
-Scenario 7 has no test: `--port` reaches
-`launch.ViewerOptions.Port` and stops there — the forwarded port
-comes from `computer-use.port` at `pod start`, so the flag is
-inert on `pod launch viewer`.
+`Stack.DisplayEnv()` is the single source of the value. The pod's
+own start script exports it (`TestStartScriptExportsTheStackDisplay`),
+so the one place that sets `DISPLAY` and the one place that reports
+it cannot drift; the launcher's note quotes the same value
+(`TestStackDisplayEnv` still pins the format).
+
+An agent that genuinely drives the display has to execute on the
+pod. Neither `LocalAgentLauncher` nor `RemoteIDELauncher` runs a
+tool on the pod with an environment today, so that is a new
+launcher shape rather than a missing line — see
+[OPEN-DECISIONS](../adr/OPEN-DECISIONS.md).
+
+Scenario 7 changed premise. `--port` was registered, parsed, and
+stored into `launch.ViewerOptions.Port`, which nothing read. The
+flag is now removed rather than wired: the viewer never provisions
+(ADR-014), so it opens a forward `pod start` already created, and
+a viewer-time port could only relabel a URL pointing at a port
+nothing forwards. `computer-use.port` pins the local port at the
+one moment the forward is actually opened.

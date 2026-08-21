@@ -90,11 +90,12 @@ pod launch claude --model Qwen2.5-Coder-32B
 
 ## Watching an agent work
 
-A pod created with `--computer-use` carries a virtual display its
-agent can drive. The display stack follows the pod's own
-lifecycle — `pod start` brings it up, `pod stop` takes it down —
-so there is no new verb to learn, and no public port: the view
-rides the managed SSH connection.
+A pod created with `--computer-use` carries a virtual display
+that processes running on the pod can draw on, and that you watch
+read-only from your browser. The display stack follows the pod's
+own lifecycle — `pod start` brings it up, `pod stop` takes it
+down — so there is no new verb to learn, and no public port: the
+view rides the managed SSH connection.
 
 ```bash
 # Create a pod that carries a display
@@ -122,6 +123,15 @@ the rest — deliberately not a verb of its own (see
 `computer-use.port` to pin the local port the view is forwarded
 to; see [configuration](docs/configuration.md) for the other
 `computer-use.*` keys.
+
+`DISPLAY` names an X server on the pod, so only pod-side
+processes can draw on it. `pod launch claude` spawns the agent on
+*your* machine, so it cannot — it prints that limitation rather
+than exporting a `DISPLAY` that would point at your own screen.
+
+An idle view is torn down after `computer-use.idle-timeout`. Pod
+runs no daemon, so the sweep happens on the next `pod start`
+rather than on a timer; set the timeout to `0` to disable it.
 
 ## Commands
 

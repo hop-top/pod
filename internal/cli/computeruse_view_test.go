@@ -378,3 +378,47 @@ func TestViewerIsNotATopLevelVerb(t *testing.T) {
 		t.Fatalf("envelope = %+v, want USAGE/2", env)
 	}
 }
+
+// --- the viewer carries no --port -------------------------------------
+
+// The forward the view rides is opened by `pod start`, and the viewer
+// never provisions (ADR-014), so a viewer-time port could not bind
+// anything — it would only relabel a URL pointing at a port nothing
+// forwards. The flag is gone rather than inert, and an unknown flag is
+// the honest way to say so (US-0121 scenario 7).
+func TestLaunchViewerRejectsPortFlag(t *testing.T) {
+	app, opener := viewApp(t)
+	podID := seedPod(t, app, "rig", true)
+	seedSession(t, app, podID, "rig", 6087)
+
+	out, err := run(t, app, "launch", "viewer", "--port", "6090")
+	if err == nil {
+		t.Fatalf("--port was accepted and silently did nothing:\n%s", out)
+	}
+	if !strings.Contains(err.Error(), "port") {
+		t.Errorf("error %v does not name the rejected flag", err)
+	}
+	if len(opener.urls) != 0 {
+		t.Fatalf("must open nothing on an unknown flag, opened %v",
+			opener.urls)
+	}
+}
+
+// The flag is gone from the help too, so nobody learns about a knob
+// that does not exist.
+func TestLaunchHelpOffersNoViewerPort(t *testing.T) {
+	app, _ := viewApp(t)
+	out, err := run(t, app, "launch", "--help")
+	if err != nil {
+		t.Fatalf("launch --help: %v", err)
+	}
+	if strings.Contains(out, "--port") {
+		t.Errorf("help still advertises a viewer --port:\n%s", out)
+	}
+	// The flags that do work are still there.
+	for _, want := range []string{"--terminal", "--no-open"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("help lost %q:\n%s", want, out)
+		}
+	}
+}

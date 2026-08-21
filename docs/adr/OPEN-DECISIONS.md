@@ -115,6 +115,26 @@ Decisions that need to be made before or during implementation.
   not provide. TigerVNC, KasmVNC, and x11vnc are GPL-2.0; Xvfb is
   MIT/X11 — shell out to all, never vendor into the Go binary.
   See [ADR-014](adr-014-screenshare-view-only.md).
+- [ ] **Pod-side agent launcher.** `DISPLAY` names an X server on
+  the pod, so only a process executing on the pod can draw on the
+  framebuffer. `pod launch <agent>` spawns the agent on the
+  user's own machine and so cannot: it reports the limitation and
+  withholds the pod's `DISPLAY`, which would otherwise name the
+  user's own X server. Making an agent genuinely drive the
+  display needs a third launcher shape — the agent running on the
+  pod under an exported `DISPLAY`, over `ssh.SSHClient.Exec` or
+  an interactive SSH command. Neither `LocalAgentLauncher` nor
+  `RemoteIDELauncher` runs a tool on the pod with an environment,
+  so this is new surface, not a missing line. Open questions: how
+  the agent binary gets onto the pod, whose credentials it uses,
+  and whether it is a new tool type or a flag on the existing
+  agents. See [ADR-014](adr-014-screenshare-view-only.md).
+- [ ] **Idle reaping without a verb.** The idle timeout is swept
+  on `pod start`, because pod runs no daemon. An idle viewer
+  therefore survives until something walks past. If that latency
+  ever matters, the options are a sweep on more verbs, an
+  explicit opt-in verb, or a daemon — each a bigger commitment
+  than the current opportunistic sweep.
 - [ ] **Long-term transport.** VNC/noVNC picked for v1
   simplicity. Is WebRTC (lower latency, better path to
   interactive control) worth the complexity later? Target if so:
