@@ -42,6 +42,11 @@ func (c *fakeStackClient) Exec(
 	if c.ExecErr != nil {
 		return nil, c.ExecErr
 	}
+	// The binary preflight: this pod carries the TigerVNC stack, so
+	// echo back what the real `command -v` probe would.
+	if strings.Contains(script, "command -v") {
+		return []byte("Xvnc\nvncpasswd\nnovnc_proxy\n"), nil
+	}
 	if strings.Contains(script, "xdpyinfo") {
 		if !c.Live {
 			// A failed probe is how "no stack" reaches Ensure.

@@ -29,9 +29,10 @@ which is already write-tier and whose tool-first signature
 
 Hard constraints:
 
-- **View-only.** Enforced at the protocol level (`Xvnc
-  -SecurityTypes` with a view-only password, `tmux -r`), not
-  client UI. Interactive control by a second human is a future
+- **View-only.** Enforced by the server, not by client UI and not
+  by the password file — see [GUI stack](#gui-stack) for the
+  per-backend flags, and `tmux -r` for the terminal view.
+  Interactive control by a second human is a future
   decision, not a mode of this one. The agent drives the display
   through the pod, never through the viewer.
 - **No public ports, ever.** The web endpoint binds to localhost
@@ -45,7 +46,7 @@ Two views onto the same pod:
 
 | View | Opened by | Transport |
 |------|-----------|-----------|
-| gui (default) | `pod launch viewer` | TigerVNC `Xvnc` → noVNC over SSH forward |
+| gui (default) | `pod launch viewer` | an RFB server → noVNC over SSH forward |
 | terminal | `pod launch viewer --terminal` | read-only tmux attach (`tmux attach-session -r`) |
 
 Sessions register as a `share` type (see
@@ -77,18 +78,58 @@ guidance.
 
 ### GUI stack
 
-TigerVNC's `Xvnc` combines the framebuffer and the VNC server in
-one process, fronted by noVNC for the browser. The older
-Xvfb + x11vnc pairing is rejected: x11vnc upstream stopped at
-0.9.13 and the community fork has also gone quiet.
+The RFB server is pluggable; noVNC is not part of that choice.
+noVNC is the websocket bridge that lets a browser speak RFB at
+all, so it fronts every backend. Removing it would mean no
+browser view, not a different one.
+
+Two backends are supported:
+
+| Backend | Processes | Debian packages |
+|---------|-----------|-----------------|
+| `tigervnc` (default preference) | `Xvnc` — framebuffer + RFB in one | `tigervnc-standalone-server`, `tigervnc-common` |
+| `x11vnc` | `Xvfb` for the framebuffer, `x11vnc` attaching to it | `xvfb`, `x11vnc` |
+
+`computer-use.backend` defaults to `auto`, which probes the pod
+with `command -v` and picks what it has, preferring TigerVNC —
+one process is one thing to supervise and one PID to reap. Which
+RFB server an image carries is a property of the image, not of
+pod, so hardcoding either one is wrong. A pod carrying neither
+fails preflight with a `NOT_FOUND` envelope naming the missing
+executables and the packages that provide them, rather than
+dying on a raw `command not found` from the remote shell.
+
+View-only is enforced by the server in both, through each one's
+native knob:
+
+| Backend | Input block | Loopback |
+|---------|-------------|----------|
+| `tigervnc` | `-AcceptKeyEvents=0 -AcceptPointerEvents=0` (there is no `-ViewOnly` parameter) | `-localhost yes` |
+| `x11vnc` | `-viewonly` — "All VNC clients can only watch" | `-localhost`, which implies `-listen localhost` |
+
+Neither password file is a view-only mechanism. In TigerVNC's
+`rfbauth` format the first entry is the full-control password;
+under x11vnc's `-passwdfile` a lone password line is likewise
+full-access, and a view-only password is only ever a later line
+(after `__BEGIN_VIEWONLY__`). In both cases the password is a
+connection gate and the flags above do the blocking. x11vnc gets
+its password through `-passwdfile` rather than `-storepasswd`,
+because `-storepasswd pass file` takes the credential as an argv
+word and would expose it in `ps` on the pod.
+
+Health-checking and teardown stay shared: `xdpyinfo` asks the
+display whether it answers, which holds whichever server created
+it, and teardown reaps PIDs recorded in the state dir. Only the
+start script is backend-specific.
 
 KasmVNC is recorded as a single-binary alternative — built-in
 web server and client, so no noVNC or websockify — with one
 caveat: its `-hw3d` GPU path needs DRI3, which proprietary
 NVIDIA drivers do not provide.
 
-TigerVNC and KasmVNC are both GPL-2.0. Pod shells out to them;
-neither is ever vendored into the Go binary.
+TigerVNC and KasmVNC are both GPL-2.0, x11vnc and Xvfb are
+GPL-2.0 and MIT respectively. Pod shells out to all of them;
+none is ever vendored into the Go binary.
 
 ### Terminal view
 
@@ -124,8 +165,18 @@ and sees the live tail only.
   tool-first (ADR-007); `viewer` is a tool like any other.
 - **Public view URLs** — violates ADR-005; the display must never
   be reachable without the pod's SSH credentials.
-- **Xvfb + x11vnc** — x11vnc is maintenance-stalled; `Xvnc` does
-  both jobs in one supported process.
+- **Pinning one RFB server.** An earlier draft rejected Xvfb +
+  x11vnc outright on the grounds that x11vnc was
+  maintenance-stalled at 0.9.13. That was wrong: x11vnc 0.9.17
+  shipped 2025-05-01 and is the version in Debian trixie
+  (`0.9.17-1`) and Fedora EPEL 8/9. Both pairings are now
+  supported, and the real trade-off is the one recorded above —
+  one process versus two, against whichever the pod image
+  actually carries. TigerVNC is only the *preference*: one
+  process is one thing to supervise and one PID to reap, and it
+  needs no wait loop for the framebuffer to come up before the
+  server can attach. Neither is hardcoded, because the packages
+  an image ships are not pod's to assume.
 - **E2B GUI support** — its Desktop SDK live view is E2B-hosted
   and internet-reachable, which violates no-public-ports; e2b's
   `Forward` is also unimplemented. E2B stays terminal-only.
@@ -148,7 +199,11 @@ and sees the live tail only.
   terminal-only — `pod create --computer-use` fails loudly on
   those, never silently.
 - Config keys `computer-use.enabled`, `computer-use.idle-timeout`,
-  `computer-use.port`.
+  `computer-use.port`, `computer-use.backend`
+  (`auto` | `tigervnc` | `x11vnc`, default `auto`).
+- A pod image lacking every RFB server fails at `pod start` with a
+  `NOT_FOUND` envelope listing the packages to install, rather
+  than with a raw remote shell error.
 - Transport (VNC vs WebRTC), recording, control handoff, and
   multi-viewer remain open — see
   [OPEN-DECISIONS](OPEN-DECISIONS.md).

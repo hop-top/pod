@@ -37,6 +37,11 @@ type StackOptions struct {
 	// WebPort is the pod-local noVNC port. Zero picks
 	// DefaultWebPort.
 	WebPort int
+	// Backend pins the RFB server. Empty means BackendAuto, which
+	// probes the pod and picks whichever it has — the right default,
+	// because which server an image carries is a property of the
+	// image rather than of pod.
+	Backend Backend
 }
 
 func (o StackOptions) resolve() StackOptions {
@@ -51,6 +56,9 @@ func (o StackOptions) resolve() StackOptions {
 	}
 	if o.WebPort == 0 {
 		o.WebPort = DefaultWebPort
+	}
+	if o.Backend == "" {
+		o.Backend = BackendAuto
 	}
 	return o
 }
@@ -75,9 +83,10 @@ func NewProvisioner(client ssh.SSHClient) *Provisioner {
 //
 // Ensure is idempotent, which US-0123 makes a hard requirement rather
 // than a nicety: a repeat `pod start` must re-forward onto the running
-// stack, never start a second Xvnc on top of the first. So Ensure
-// health-checks first and returns the live stack with Reused set when
-// it finds one — no Xvnc command is issued in that case.
+// stack, never start a second RFB server on top of the first. So
+// Ensure health-checks first and returns the live stack with Reused
+// set when it finds one — neither the backend probe nor any start
+// command is issued in that case.
 func (p *Provisioner) Ensure(
 	ctx context.Context,
 	pod *domain.Pod,
@@ -99,19 +108,103 @@ func (p *Provisioner) Ensure(
 	}
 
 	opts := p.Options.resolve()
+
+	backend, err := p.selectBackend(ctx, pod, conn, opts.Backend)
+	if err != nil {
+		return Stack{}, err
+	}
+
 	stack := Stack{
 		Display: opts.Display,
 		VNCPort: VNCBasePort + opts.Display,
 		WebPort: opts.WebPort,
 	}
 
-	script := startScript(opts, stack)
+	script := backend.start(opts, stack)
 	if _, err := p.exec(ctx, pod, conn, script); err != nil {
 		return Stack{}, fmt.Errorf(
 			"computer-use: start display stack on pod %q: %w",
 			pod.Name, err)
 	}
 	return stack, nil
+}
+
+// selectBackend resolves opts.Backend against what the pod actually
+// has, and refuses before issuing any start command when it has
+// nothing usable.
+//
+// This preflight is the point of binaries(): without it a pod image
+// lacking TigerVNC dies on a raw "Xvnc: command not found" from the
+// shell, with no indication of which package to install. With it, the
+// failure is a structured envelope naming the missing executables and
+// the packages that carry them.
+func (p *Provisioner) selectBackend(
+	ctx context.Context,
+	pod *domain.Pod,
+	conn *domain.SSHConfig,
+	want Backend,
+) (displayBackend, error) {
+	candidates := backends()
+	if want != BackendAuto {
+		only, err := backendFor(want)
+		if err != nil {
+			return nil, err
+		}
+		candidates = []displayBackend{only}
+	}
+
+	have, err := p.probe(ctx, pod, conn, candidates)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, b := range candidates {
+		if len(missingBinaries(have, requiredBinaries(b))) == 0 {
+			return b, nil
+		}
+	}
+
+	// A pinned backend can say exactly what is missing; auto has to
+	// report every candidate, since the user picks which to install.
+	if want != BackendAuto {
+		b := candidates[0]
+		return nil, errMissingBinaries(
+			pod.Name, want,
+			missingBinaries(have, requiredBinaries(b)))
+	}
+	return nil, errNoBackend(pod.Name, candidates)
+}
+
+// probe asks the pod, in one round trip, which of the executables any
+// candidate backend needs are present.
+//
+// A failed probe means an unusable pod rather than an absent binary —
+// probeScript swallows every individual lookup, so the only way it
+// exits non-zero is the transport itself failing.
+func (p *Provisioner) probe(
+	ctx context.Context,
+	pod *domain.Pod,
+	conn *domain.SSHConfig,
+	candidates []displayBackend,
+) (map[string]bool, error) {
+	var names []string
+	seen := make(map[string]bool)
+	for _, b := range candidates {
+		for _, n := range requiredBinaries(b) {
+			if !seen[n] {
+				seen[n] = true
+				names = append(names, n)
+			}
+		}
+	}
+
+	out, err := p.exec(ctx, pod, conn, probeScript(names))
+	if err != nil {
+		return nil, fmt.Errorf(
+			"computer-use: probe display backends on pod %q: %w",
+			pod.Name, err)
+	}
+	return parseProbe(string(out), names), nil
 }
 
 // Health reports whether a stack is live on the pod and, if so, which
@@ -177,67 +270,14 @@ func (p *Provisioner) exec(
 	)
 }
 
-// startScript renders the remote command that brings the stack up.
-//
-// Xvnc carries the framebuffer and the RFB server in one process, so
-// there is no Xvfb to pair it with — the ADR rejects the x11vnc route
-// outright.
-//
-// View-only is enforced by the server, and by the right knob. TigerVNC
-// has no -ViewOnly parameter; the rfbauth file's *first* entry is the
-// full-control password and a view-only password is only ever an
-// optional second entry, so no arrangement of that file can by itself
-// deny a client input. -AcceptKeyEvents=0 -AcceptPointerEvents=0 is
-// what actually makes the server drop key and pointer events, and no
-// client-side toggle can undo it. The password is then purely a
-// connection gate, which is why it is generated fresh per start and
-// never has to be shown to anyone: the viewer reaches the port only
-// through the owner's own SSH forward.
-//
-// -localhost yes on both Xvnc and the noVNC proxy is the no-public-
-// ports rule made mechanical: neither socket is reachable off the pod,
-// so the SSH forward is the only route in.
-func startScript(opts StackOptions, stack Stack) string {
-	return strings.Join([]string{
-		"set -e",
-		"mkdir -p " + StateDir,
-		// Fresh random connection password per start, fed to
-		// vncpasswd as text on stdin — the only input it reads.
-		// Nothing is hardcoded, so the credential is never
-		// predictable from the source.
-		fmt.Sprintf(
-			"head -c 18 /dev/urandom | base64 | cut -c1-8 | "+
-				"vncpasswd -f > %s/passwd",
-			StateDir),
-		"chmod 600 " + StateDir + "/passwd",
-		fmt.Sprintf(
-			"Xvnc :%d -geometry %s -depth %d -rfbport %d "+
-				"-localhost yes -SecurityTypes VncAuth "+
-				"-rfbauth %s/passwd "+
-				"-AcceptKeyEvents=0 -AcceptPointerEvents=0 "+
-				"-AlwaysShared=0 > %s/xvnc.log 2>&1 &",
-			opts.Display, opts.Geometry, opts.Depth,
-			stack.VNCPort, StateDir, StateDir),
-		fmt.Sprintf("echo $! > %s/xvnc.pid", StateDir),
-		// noVNC fronts the RFB port for the browser, also bound
-		// to loopback.
-		fmt.Sprintf(
-			"novnc_proxy --vnc localhost:%d --listen localhost:%d "+
-				"> %s/novnc.log 2>&1 &",
-			stack.VNCPort, stack.WebPort, StateDir),
-		fmt.Sprintf("echo $! > %s/novnc.pid", StateDir),
-		fmt.Sprintf(
-			"printf '%%s %%s %%s\\n' %d %d %d > %s",
-			opts.Display, stack.VNCPort, stack.WebPort,
-			MarkerFile),
-		fmt.Sprintf("export DISPLAY=:%d", opts.Display),
-	}, "; ")
-}
-
 // healthScript prints the marker only when the display it names is
-// actually answering. A marker left behind by a dead Xvnc must read as
-// "no stack" — otherwise Ensure would reuse a stack that is not there
-// and hand back a port nothing is listening on.
+// actually answering. A marker left behind by a dead server must read
+// as "no stack" — otherwise Ensure would reuse a stack that is not
+// there and hand back a port nothing is listening on.
+//
+// It is shared by every backend, and deliberately so: xdpyinfo asks
+// the display whether it answers, which is true of a framebuffer
+// whether Xvnc or Xvfb created it. Nothing here names a server.
 func healthScript() string {
 	return strings.Join([]string{
 		"set -e",
@@ -247,26 +287,42 @@ func healthScript() string {
 	}, "; ")
 }
 
+// stackPIDFiles names every pid file any backend records, newest
+// process first so a server is killed before the framebuffer it draws
+// on. It is one list rather than a per-backend one because teardown
+// must work against a stack it did not start — a pod restarted under a
+// different backend still has to converge on "nothing running".
+var stackPIDFiles = []string{
+	"novnc.pid", "x11vnc.pid", "xvnc.pid", "xvfb.pid",
+}
+
 // stopScript kills the stack and removes the marker. Every step
 // tolerates absence: teardown must converge on "nothing running"
-// whether or not anything was.
+// whether or not anything was, and a pid file for the backend that
+// did *not* start this stack is simply one more absence.
+//
+// Like healthScript this is shared by every backend: it kills PIDs
+// recorded in the state dir, which is a fact about the state dir
+// rather than about any server.
 func stopScript(opts StackOptions) string {
-	return strings.Join([]string{
-		fmt.Sprintf(
-			"[ -f %s/novnc.pid ] && kill \"$(cat %s/novnc.pid)\" "+
-				"2>/dev/null || true",
-			StateDir, StateDir),
-		fmt.Sprintf(
-			"[ -f %s/xvnc.pid ] && kill \"$(cat %s/xvnc.pid)\" "+
-				"2>/dev/null || true",
-			StateDir, StateDir),
-		fmt.Sprintf(
-			"vncserver -kill :%d > /dev/null 2>&1 || true",
-			opts.Display),
-		fmt.Sprintf(
-			"rm -f %s %s/xvnc.pid %s/novnc.pid",
-			MarkerFile, StateDir, StateDir),
-	}, "; ")
+	steps := make([]string, 0, len(stackPIDFiles)+2)
+	for _, f := range stackPIDFiles {
+		steps = append(steps, fmt.Sprintf(
+			"[ -f %s/%s ] && kill \"$(cat %s/%s)\" 2>/dev/null || true",
+			StateDir, f, StateDir, f))
+	}
+	steps = append(steps, fmt.Sprintf(
+		"vncserver -kill :%d > /dev/null 2>&1 || true",
+		opts.Display))
+
+	rm := make([]string, 0, len(stackPIDFiles)+1)
+	rm = append(rm, MarkerFile)
+	for _, f := range stackPIDFiles {
+		rm = append(rm, StateDir+"/"+f)
+	}
+	steps = append(steps, "rm -f "+strings.Join(rm, " "))
+
+	return strings.Join(steps, "; ")
 }
 
 // parseHealth reads "display vnc_port web_port" off the probe output.
