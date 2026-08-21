@@ -111,11 +111,15 @@ Ship: connect any dev tool to a pod's model or filesystem.
   - `--list` — show active forwards
 - Auto port-forwarding on `pod ssh` (configurable)
 - Snippet generation on model startup (curl, Python)
+- `pod share [name]` — view-only screenshare of agent activity
+  - GUI mode (noVNC over SSH forward), `--terminal` mode
+  - `--port`, `--no-open`, `--stop`; `pod share status`
 
 ### Stories
 
-US-0201, US-0202, US-0203, US-0204, US-0301, US-0302,
-US-0303, US-0304, US-0305, US-0501, US-0502
+US-0121, US-0122, US-0123, US-0201, US-0202, US-0203,
+US-0204, US-0301, US-0302, US-0303, US-0304, US-0305,
+US-0501, US-0502
 
 ### Exit criteria
 
@@ -123,6 +127,7 @@ US-0303, US-0304, US-0305, US-0501, US-0502
 - `pod launch cursor --pod Y` opens IDE on pod
 - `pod sync watch` keeps files in sync < 2s
 - `pod forward --auto` detects vLLM/Jupyter/TensorBoard
+- `pod share` opens a working noVNC view of a running agent pod
 
 ---
 

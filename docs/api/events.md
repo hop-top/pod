@@ -364,6 +364,51 @@ Fires when port forward torn down.
 
 ---
 
+## Screenshare
+
+### pod.share.started
+
+Fires when a GUI or terminal screenshare begins.
+
+```json
+{
+  "event": "pod.share.started",
+  "timestamp": "2026-08-20T15:00:00.000Z",
+  "pod_name": "dev-gpu-01",
+  "pod_id": "pod_8f3a2c1e",
+  "data": {
+    "mode": "gui",
+    "session_id": "ses_a1b2c3d4",
+    "local_port": 6080
+  }
+}
+```
+
+`local_port` — GUI mode only; omitted for terminal shares.
+
+### pod.share.stopped
+
+Fires on explicit stop or idle teardown.
+
+```json
+{
+  "event": "pod.share.stopped",
+  "timestamp": "2026-08-20T15:42:00.000Z",
+  "pod_name": "dev-gpu-01",
+  "pod_id": "pod_8f3a2c1e",
+  "data": {
+    "mode": "gui",
+    "session_id": "ses_a1b2c3d4",
+    "reason": "idle_timeout",
+    "duration_seconds": 2520
+  }
+}
+```
+
+`reason` — `user_request` or `idle_timeout`.
+
+---
+
 ## Storage
 
 ### pod.storage.mounted
@@ -411,5 +456,5 @@ Known bus subscribers:
 |----------|---------------------------------------------|--------------------------------------|
 | wsm      | `pod.created`, `pod.destroyed`, `pod.context.switched` | Workspace/pod registry sync |
 | tlc      | `pod.created`, `pod.started`, `pod.stopped` | Task lifecycle state transitions     |
-| asm      | `pod.model.*`, `pod.ssh.*`                  | Agent session management             |
+| asm      | `pod.model.*`, `pod.ssh.*`, `pod.share.*`   | Agent session management             |
 | eva      | `pod.model.unhealthy`, `pod.sync.*`         | Health evaluation and alerting       |

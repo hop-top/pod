@@ -204,6 +204,21 @@ implement. The adapter interface is stable:
 | Lambda Cloud | HTTP API      | On-demand GPU instances     |
 | Fly Machines | CLI/API       | Edge compute with GPUs      |
 
+## Screenshare support
+
+GUI screenshare (`pod share`) needs a virtual display stack on
+the pod; terminal mode (`--terminal`) needs only tmux over SSH.
+See [ADR-014](adr/adr-014-screenshare-view-only.md).
+
+| Adapter  | GUI mode                          | Terminal mode |
+|----------|-----------------------------------|---------------|
+| SkyPilot | Full                              | Full          |
+| SSH-only | Full                              | Full          |
+| Daytona  | Full (persistent workspace)       | Full          |
+| Docker   | Image-dependent (needs X11 libs)  | Full          |
+| E2B      | Unsupported (ephemeral) — errors  | Full          |
+| Mock     | Simulated                         | Simulated     |
+
 ## Auto-install
 
 Control whether pod offers to install missing adapter

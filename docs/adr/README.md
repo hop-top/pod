@@ -17,9 +17,11 @@
 | [011](adr-011-infer-when-unambiguous.md) | Infer when unambiguous | 2026-04-13 |
 | [012](adr-012-solo-first-team-later.md) | Solo-first, team-ready later | 2026-04-13 |
 | [013](adr-013-job-deferred.md) | Job subcommand deferred | 2026-04-13 |
+| [014](adr-014-screenshare-view-only.md) | Screenshare: view-only, GUI first | 2026-08-20 |
 
 ## Open
 
 See [OPEN-DECISIONS.md](OPEN-DECISIONS.md) — 30+ decisions
 pending across language, SkyPilot integration, vLLM, SSH,
-naming, config, launch, agent, distribution, and interop.
+naming, config, launch, agent, screenshare, distribution,
+and interop.
