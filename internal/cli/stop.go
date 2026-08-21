@@ -8,6 +8,7 @@ import (
 
 	"hop.top/kit/go/console/cli"
 	"hop.top/kit/go/console/output"
+	"hop.top/pod/internal/computeruse"
 	"hop.top/pod/internal/domain"
 )
 
@@ -45,15 +46,25 @@ func (a *App) runStop(cmd *cobra.Command, args []string) error {
 	}
 
 	if cli.IsDryRun(cmd) {
-		plan := cli.Plan{
-			Command: "pod stop",
-			Args:    map[string]any{"name": pod.Name},
-			Effects: []cli.Effect{{
-				Kind:       "update",
-				Target:     "pod:" + pod.Name,
+		effects := []cli.Effect{{
+			Kind:       "update",
+			Target:     "pod:" + pod.Name,
+			Reversible: true,
+			Detail:     "status " + pod.Status.String() + " -> stopped",
+		}}
+		if pod.Spec.ComputerUse {
+			effects = append(effects, cli.Effect{
+				Kind:       displayEffectKind,
+				Target:     displayTarget(pod.Name),
 				Reversible: true,
-				Detail:     "status " + pod.Status.String() + " -> stopped",
-			}},
+				Detail: "tear down display stack and close the " +
+					"local view forward",
+			})
+		}
+		plan := cli.Plan{
+			Command:     "pod stop",
+			Args:        map[string]any{"name": pod.Name},
+			Effects:     effects,
 			GeneratedAt: time.Now().UTC(),
 		}
 		return output.RenderPlan(cmd.OutOrStdout(), format, plan)
@@ -63,6 +74,13 @@ func (a *App) runStop(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+
+	// Teardown goes first: the stack is torn down over the pod's own
+	// SSH transport, and once the adapter has stopped the pod there
+	// is nothing left to run the stop script on. Stopping a pod
+	// whose display teardown failed is still the right outcome —
+	// the processes die with the pod either way.
+	a.manageDisplay(cmd, pod, false, computeruse.ReasonPodStopped)
 
 	if err := adapter.Stop(ctx, pod.ID); err != nil {
 		return fmt.Errorf("stop pod: %w", err)

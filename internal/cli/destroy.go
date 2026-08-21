@@ -8,6 +8,7 @@ import (
 
 	"hop.top/kit/go/console/cli"
 	"hop.top/kit/go/console/output"
+	"hop.top/pod/internal/computeruse"
 	"hop.top/pod/internal/domain"
 )
 
@@ -55,15 +56,25 @@ func (a *App) runDestroy(cmd *cobra.Command, args []string) error {
 
 	// Dry-run: emit a structured plan and touch nothing.
 	if cli.IsDryRun(cmd) {
-		plan := cli.Plan{
-			Command: "pod destroy",
-			Args:    map[string]any{"name": pod.Name},
-			Effects: []cli.Effect{{
+		effects := []cli.Effect{{
+			Kind:       "delete",
+			Target:     "pod:" + pod.Name,
+			Reversible: false,
+			Detail:     "tear down via " + pod.Spec.Provider.String(),
+		}}
+		if pod.Spec.ComputerUse {
+			effects = append(effects, cli.Effect{
 				Kind:       "delete",
-				Target:     "pod:" + pod.Name,
+				Target:     displayTarget(pod.Name),
 				Reversible: false,
-				Detail:     "tear down via " + pod.Spec.Provider.String(),
-			}},
+				Detail: "tear down display stack and drop the " +
+					"local viewer session",
+			})
+		}
+		plan := cli.Plan{
+			Command:     "pod destroy",
+			Args:        map[string]any{"name": pod.Name},
+			Effects:     effects,
 			GeneratedAt: time.Now().UTC(),
 		}
 		return output.RenderPlan(cmd.OutOrStdout(), format, plan)
@@ -71,6 +82,14 @@ func (a *App) runDestroy(cmd *cobra.Command, args []string) error {
 
 	force, _ := cmd.Flags().GetBool("force")
 	keepStorage, _ := cmd.Flags().GetBool("keep-storage")
+
+	// Teardown precedes the cloud delete for the same reason it does
+	// on stop — the stop script needs the pod's transport — and
+	// carries the extra duty of clearing the local viewer session.
+	// Nothing else ever will: once the pod row is gone, a surviving
+	// session record names a pod that cannot be resolved, and the
+	// tunnel it describes has no owner left to close it.
+	a.manageDisplay(cmd, pod, false, computeruse.ReasonPodDestroyed)
 
 	// Route through Service.Delete so pre_validated and
 	// pre_persisted fire BEFORE LifecycleRepository.Delete
