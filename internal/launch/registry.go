@@ -159,10 +159,24 @@ func (r *Registry) registerBuiltins() {
 		},
 	}
 
+	// Viewers — watch a running pod, drive nothing on it. The
+	// binary is the platform browser opener rather than a fixed
+	// name, so it is resolved at launch, not catalogued here.
+	viewers := []ToolConfig{
+		{
+			Name:   ViewerToolName,
+			Type:   Viewer,
+			Binary: "browser",
+		},
+	}
+
 	for _, tc := range agents {
 		r.tools[tc.Name] = tc
 	}
 	for _, tc := range ides {
+		r.tools[tc.Name] = tc
+	}
+	for _, tc := range viewers {
 		r.tools[tc.Name] = tc
 	}
 }
