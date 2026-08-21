@@ -84,14 +84,36 @@ Decisions that need to be made before or during implementation.
 
 ## Computer-use
 
-- [x] **GUI stack choice.** CLOSED — TigerVNC `Xvnc`
-  (framebuffer + VNC server in one process) fronted by noVNC.
-  Xvfb + x11vnc rejected: x11vnc upstream stopped at 0.9.13 and
-  the community fork has gone quiet. KasmVNC recorded as a
-  single-binary alternative (built-in web server and client, no
-  noVNC or websockify), caveat: its `-hw3d` GPU path needs DRI3,
-  which proprietary NVIDIA drivers do not provide. Both are
-  GPL-2.0 — shell out, never vendor into the Go binary.
+- [x] **GUI stack choice.** CLOSED — the RFB server is pluggable,
+  not pinned. Two backends: TigerVNC `Xvnc` (framebuffer + RFB in
+  one process) and Xvfb + x11vnc (two processes, x11vnc attaches
+  to the Xvfb display). `computer-use.backend` defaults to `auto`,
+  which probes the pod with `command -v` and picks what it has,
+  preferring TigerVNC — one process is one thing to supervise and
+  one PID to reap, with no wait loop before the server can attach.
+  Which RFB server an image carries is a property of the image,
+  not of pod, so neither is hardcoded; a pod carrying neither
+  fails preflight with a `NOT_FOUND` envelope naming the packages
+  to install.
+
+  noVNC is **not** part of this choice: it is the websocket bridge
+  that lets a browser speak RFB, so it fronts both backends.
+
+  Corrects an earlier claim in this file that x11vnc was stalled
+  at 0.9.13 — 0.9.17 shipped 2025-05-01 and is what Debian trixie
+  (`0.9.17-1`) and Fedora EPEL 8/9 carry.
+
+  View-only is server-enforced in both, via each one's own knob:
+  `-AcceptKeyEvents=0 -AcceptPointerEvents=0` for Xvnc (which has
+  no `-ViewOnly` parameter), `-viewonly` for x11vnc. Neither
+  password file is a view-only mechanism — a lone entry is
+  full-access in both formats.
+
+  KasmVNC still recorded as a single-binary alternative (built-in
+  web server and client, no noVNC or websockify), caveat: its
+  `-hw3d` GPU path needs DRI3, which proprietary NVIDIA drivers do
+  not provide. TigerVNC, KasmVNC, and x11vnc are GPL-2.0; Xvfb is
+  MIT/X11 — shell out to all, never vendor into the Go binary.
   See [ADR-014](adr-014-screenshare-view-only.md).
 - [ ] **Long-term transport.** VNC/noVNC picked for v1
   simplicity. Is WebRTC (lower latency, better path to

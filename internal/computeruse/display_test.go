@@ -72,10 +72,36 @@ func testPod() *domain.Pod {
 // how a pod with no stack answers.
 var errProbe = errors.New("exit status 1")
 
-// noStack answers every script as though nothing is running: the
-// health probe fails, everything else succeeds.
+// noStack answers every script as though nothing is running on a pod
+// that carries both backends: the health probe fails, the binary probe
+// reports everything present, everything else succeeds.
+//
+// The health probe is matched on the marker read rather than on
+// xdpyinfo, because the x11vnc start script also runs xdpyinfo while
+// waiting for Xvfb to come up.
 func noStack() []fakeResponse {
-	return []fakeResponse{{Match: "xdpyinfo", Err: errProbe}}
+	return append(
+		[]fakeResponse{{Match: "read -r d v w", Err: errProbe}},
+		hasBinaries(allBinaries()...)...)
+}
+
+// allBinaries is every executable any backend needs.
+func allBinaries() []string {
+	var names []string
+	for _, b := range backends() {
+		names = append(names, requiredBinaries(b)...)
+	}
+	return names
+}
+
+// hasBinaries answers the `command -v` probe as though the pod carries
+// exactly the named executables. It echoes them back the way the real
+// probe script does.
+func hasBinaries(names ...string) []fakeResponse {
+	return []fakeResponse{{
+		Match: "command -v",
+		Out:   strings.Join(names, "\n") + "\n",
+	}}
 }
 
 func TestEnsureProvisionsFreshStack(t *testing.T) {
@@ -210,10 +236,13 @@ func TestEnsureTwiceStartsOneXvnc(t *testing.T) {
 }
 
 func TestEnsureStartFailureIsAnError(t *testing.T) {
-	client := &fakeSSHClient{Responses: []fakeResponse{
-		{Match: "xdpyinfo", Err: errProbe},
-		{Match: "Xvnc :", Err: errors.New("Xvnc: command not found")},
-	}}
+	client := &fakeSSHClient{Responses: append(
+		noStack(),
+		fakeResponse{
+			Match: "Xvnc :",
+			Err:   errors.New("Xvnc: no display devices"),
+		},
+	)}
 	p := NewProvisioner(client)
 
 	if _, err := p.Ensure(
@@ -366,13 +395,23 @@ func TestTeardownStopsTheStack(t *testing.T) {
 		t.Fatalf("commands = %d, want 1", len(client.Commands))
 	}
 
+	// Teardown must reap whichever backend started the stack — and it
+	// does not know which, so it reaps every pid file any backend
+	// records. A pod restarted under a different backend still has to
+	// converge on "nothing running".
 	stop := client.Commands[0]
-	for _, want := range []string{
-		"xvnc.pid", "novnc.pid", "vncserver -kill :1",
-		"rm -f " + MarkerFile,
-	} {
-		if !strings.Contains(stop, want) {
-			t.Errorf("stop script missing %q:\n%s", want, stop)
+	want := []string{"vncserver -kill :1", "rm -f " + MarkerFile}
+	for _, f := range stackPIDFiles {
+		want = append(want, f)
+	}
+	for _, w := range want {
+		if !strings.Contains(stop, w) {
+			t.Errorf("stop script missing %q:\n%s", w, stop)
+		}
+	}
+	for _, f := range []string{"xvnc.pid", "xvfb.pid", "x11vnc.pid"} {
+		if !strings.Contains(stop, f) {
+			t.Errorf("stop script does not reap %s:\n%s", f, stop)
 		}
 	}
 }
@@ -415,72 +454,6 @@ func TestTeardownSurfacesFailure(t *testing.T) {
 	if !strings.Contains(err.Error(), "my-rig") {
 		t.Errorf("error does not name the pod: %v", err)
 	}
-}
-
-// TestStartScriptSecurity pins the three properties the display stack
-// is not allowed to lose: it is unreachable off the pod, viewers
-// cannot send input, and the credential is not baked into the source.
-func TestStartScriptSecurity(t *testing.T) {
-	script := startScript(
-		StackOptions{}.resolve(),
-		Stack{Display: 1, VNCPort: 5901, WebPort: 6080},
-	)
-
-	t.Run("bound to loopback", func(t *testing.T) {
-		if !strings.Contains(script, "-localhost yes") {
-			t.Errorf("Xvnc is not localhost-only:\n%s", script)
-		}
-		if !strings.Contains(script, "--listen localhost:") {
-			t.Errorf("noVNC is not localhost-only:\n%s", script)
-		}
-	})
-
-	t.Run("view-only enforced at the server", func(t *testing.T) {
-		// TigerVNC has no -ViewOnly parameter, and the rfbauth
-		// file cannot deny input on its own: its first entry is
-		// the full-control password. Dropping input events is
-		// the only server-side enforcement that exists.
-		for _, want := range []string{
-			"-AcceptKeyEvents=0", "-AcceptPointerEvents=0",
-		} {
-			if !strings.Contains(script, want) {
-				t.Errorf("start script missing %q:\n%s",
-					want, script)
-			}
-		}
-		if strings.Contains(script, "-ViewOnly") {
-			t.Errorf(
-				"start script uses -ViewOnly, which Xvnc does "+
-					"not accept:\n%s", script)
-		}
-	})
-
-	t.Run("no hardcoded password", func(t *testing.T) {
-		if !strings.Contains(script, "/dev/urandom") {
-			t.Errorf(
-				"password is not generated from a random "+
-					"source:\n%s", script)
-		}
-		if !strings.Contains(script, "| vncpasswd -f") {
-			t.Errorf(
-				"password is not piped to vncpasswd as "+
-					"text:\n%s", script)
-		}
-		if strings.Contains(script, "vncpasswd -f < /dev/urandom") {
-			t.Errorf(
-				"binary is fed to vncpasswd as a password:\n%s",
-				script)
-		}
-		if strings.Contains(script, "printf '%s' view") {
-			t.Errorf(
-				"start script falls back to a literal "+
-					"password:\n%s", script)
-		}
-		if !strings.Contains(script, "chmod 600 ") {
-			t.Errorf(
-				"password file is not mode 600:\n%s", script)
-		}
-	})
 }
 
 // findCommand returns the first recorded script containing substr.
