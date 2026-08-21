@@ -97,9 +97,15 @@ func allBinaries() []string {
 // hasBinaries answers the `command -v` probe as though the pod carries
 // exactly the named executables. It echoes them back the way the real
 // probe script does.
+// hasBinaries answers the preflight probe with the given names.
+//
+// It matches on probeMarker rather than "command -v": start scripts
+// resolve the noVNC bridge with their own `command -v`, so matching on
+// that phrase would intercept them too and starve the responses that
+// are meant to answer them.
 func hasBinaries(names ...string) []fakeResponse {
 	return []fakeResponse{{
-		Match: "command -v",
+		Match: probeMarker,
 		Out:   strings.Join(names, "\n") + "\n",
 	}}
 }

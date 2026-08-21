@@ -93,23 +93,90 @@ func backendFor(b Backend) (displayBackend, error) {
 // rather than being listed by each of them.
 const novncBinary = "novnc_proxy"
 
+// novncFallbackPaths are the off-PATH locations that count as having
+// the bridge.
+//
+// Debian's novnc package installs no /usr/bin entry and registers no
+// alternative: its only executable is
+// /usr/share/novnc/utils/novnc_proxy. `command -v novnc_proxy` therefore
+// fails on a *correctly installed* system, so a PATH-only probe would
+// reject a pod that has everything it needs and hand the user a hint
+// that cannot help them.
+//
+// Looking here instead of telling the user to symlink is what keeps the
+// preflight honest: the script resolves its own location with
+// `readlink -f "$0"` and derives its web root from that, so running it
+// by absolute path behaves exactly like running it from PATH.
+var novncFallbackPaths = []string{
+	"/usr/share/novnc/utils/novnc_proxy",
+	"/usr/local/share/novnc/utils/novnc_proxy",
+}
+
 // requiredBinaries is everything the pod must carry for b to start:
 // the backend's own executables plus the shared noVNC bridge.
 func requiredBinaries(b displayBackend) []string {
 	return append(b.binaries(), novncBinary)
 }
 
+// probeMarker opens every probe script. Start scripts now resolve the
+// noVNC bridge with their own `command -v`, so that phrase no longer
+// identifies a probe; this marker does, for anything matching on the
+// wire. It is a shell no-op.
+const probeMarker = ": pod-computer-use-probe"
+
 // probeScript asks the pod which of the named executables it has,
 // printing one name per line for those present. Absence is silent
 // rather than fatal: the caller decides what a missing binary means,
 // and for detection a missing binary is just "try the next backend".
 func probeScript(names []string) string {
-	parts := make([]string, 0, len(names))
+	parts := make([]string, 0, len(names)+1)
+	parts = append(parts, probeMarker)
 	for _, n := range names {
+		// The lookup is braced so the redirection covers every
+		// alternative in it, not just the last one. Without the
+		// braces `command -v` prints the path it found and that word
+		// lands in the probe's own output.
 		parts = append(parts, fmt.Sprintf(
-			"command -v %s > /dev/null 2>&1 && echo %s || true", n, n))
+			"{ %s ; } > /dev/null 2>&1 && echo %s || true",
+			lookupExpr(n), n))
 	}
 	return strings.Join(parts, "; ")
+}
+
+// lookupExpr is the shell test for one executable being available.
+//
+// PATH is the rule; novncBinary is the documented exception, because
+// the package that provides it puts nothing on PATH (see
+// novncFallbackPaths). Falling back to `test -x` on the known install
+// locations keeps the probe's answer "can the pod run this", not
+// "did someone put it on PATH".
+func lookupExpr(name string) string {
+	expr := fmt.Sprintf("command -v %s", name)
+	if name != novncBinary {
+		return expr
+	}
+	for _, p := range novncFallbackPaths {
+		expr += fmt.Sprintf(" || test -x %s", p)
+	}
+	return expr
+}
+
+// novncCommand is how the start script invokes the bridge: PATH first,
+// then the same off-PATH locations the probe accepts.
+//
+// The probe and the start script have to agree, or a pod could pass
+// preflight and then die on "novnc_proxy: command not found". Resolving
+// on the pod at start time rather than baking in whichever path the
+// probe matched keeps the two in step without passing state between
+// them.
+func novncCommand() string {
+	alts := make([]string, 0, len(novncFallbackPaths)+1)
+	alts = append(alts, fmt.Sprintf(
+		"command -v %s 2>/dev/null", novncBinary))
+	for _, p := range novncFallbackPaths {
+		alts = append(alts, fmt.Sprintf("{ test -x %s && echo %s; }", p, p))
+	}
+	return "$(" + strings.Join(alts, " || ") + ")"
 }
 
 // parseProbe reads probeScript output into a set. Shell noise ahead of
@@ -144,11 +211,29 @@ func missingBinaries(have map[string]bool, need []string) []string {
 // packages that provide them, so the preflight error tells the user
 // what to install rather than only what is absent — the same courtesy
 // `pod adapter install` gives.
+//
+// Every entry was verified by installing the package in a
+// debian:trixie-slim container and asking dpkg, not inferred from the
+// name — inference is what put tigervnc-common here originally, a
+// package that provides neither of the TigerVNC executables pod calls.
+// Debian builds TigerVNC under tigervnc* names and registers the
+// generic ones through update-alternatives, which splits them across
+// two packages:
+//
+//	Xvnc      -> /usr/bin/Xtigervnc     tigervnc-standalone-server
+//	vncpasswd -> /usr/bin/tigervncpasswd  tigervnc-tools
+//
+// To re-verify, in a trixie container:
+//
+//	apt-get install -y <pkg>
+//	dpkg -S "$(readlink -f "$(command -v <binary>)")"
 var debianPackages = map[string]string{
-	"Xvnc":        "tigervnc-standalone-server",
-	"vncpasswd":   "tigervnc-common",
-	"Xvfb":        "xvfb",
-	"x11vnc":      "x11vnc",
+	"Xvnc":      "tigervnc-standalone-server",
+	"vncpasswd": "tigervnc-tools",
+	"Xvfb":      "xvfb",
+	"x11vnc":    "x11vnc",
+	// novnc ships only /usr/share/novnc/utils/novnc_proxy — nothing on
+	// PATH. See novncFallbackPaths for why the probe accepts that.
 	"novnc_proxy": "novnc",
 }
 
@@ -340,10 +425,10 @@ func (x11VNCBackend) start(opts StackOptions, stack Stack) string {
 // speaks to a port, never to the server behind it.
 func novncStep(stack Stack) string {
 	return fmt.Sprintf(
-		"novnc_proxy --vnc localhost:%d --listen localhost:%d "+
+		"%s --vnc localhost:%d --listen localhost:%d "+
 			"> %s/novnc.log 2>&1 & "+
 			"echo $! > %s/novnc.pid",
-		stack.VNCPort, stack.WebPort, StateDir, StateDir)
+		novncCommand(), stack.VNCPort, stack.WebPort, StateDir, StateDir)
 }
 
 // markerStep writes the "display vncport webport" line the health
