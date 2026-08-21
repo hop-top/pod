@@ -53,7 +53,7 @@ func (a *App) runAgent(
 	podName, _ := cmd.Flags().GetString("pod")
 	ctxPath, _ := cmd.Flags().GetString("context")
 
-	svc := a.launchService()
+	svc := a.launchService(cmd)
 
 	target, err := svc.ResolveTarget(
 		ctx, modelName, podName,

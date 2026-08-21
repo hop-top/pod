@@ -4,6 +4,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"hop.top/kit/go/console/cli"
+	"hop.top/pod/internal/domain"
 )
 
 func (a *App) newShowCmd() *cobra.Command {
@@ -38,5 +39,31 @@ func (a *App) runShow(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	return renderPod(cmd.OutOrStdout(), format, *pod)
+	return renderPodView(
+		cmd.OutOrStdout(), format, *pod, a.viewURL(pod),
+	)
+}
+
+// viewURL returns the local view URL for a pod with a live viewer
+// session, or "" when there is none.
+//
+// It reads recorded state and nothing else: no tunnel is opened, no
+// stack is started, and no browser is launched, because `show` is a
+// read leaf and reporting the URL is inspection, not action
+// (ADR-008, ADR-014). A store that cannot be read is reported as "no
+// URL" rather than failing the whole command — the pod's own detail
+// is still worth printing.
+func (a *App) viewURL(pod *domain.Pod) string {
+	if pod == nil || !pod.Spec.ComputerUse {
+		return ""
+	}
+	store, err := a.sessionStore()
+	if err != nil {
+		return ""
+	}
+	sess, err := store.Get(pod.ID)
+	if err != nil {
+		return ""
+	}
+	return sess.ViewURL()
 }

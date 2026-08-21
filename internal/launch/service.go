@@ -30,6 +30,10 @@ type Service struct {
 	Runner    Runner
 	SSHConfig *ssh.ConfigManager
 	Forwarder PortForwarder
+	// ViewerLauncher handles the viewer tool. Nil means the
+	// caller wired no view support, which the viewer dispatch
+	// reports rather than dereferencing.
+	ViewerLauncher *ViewerLauncher
 }
 
 // NewService creates a fully wired launch service.
@@ -62,6 +66,13 @@ func (s *Service) Launch(
 	tool, err := s.Registry.Get(opts.Tool)
 	if err != nil {
 		return err
+	}
+
+	// A viewer watches a pod, not a model, so it resolves the pod
+	// alone. Routing it through the model-aware resolver would make
+	// a view fail on a pod that is simply serving nothing.
+	if tool.Type == Viewer {
+		return s.launchViewer(ctx, tool, opts)
 	}
 
 	target, err := s.Resolver.Resolve(
@@ -103,6 +114,67 @@ func (s *Service) Launch(
 			tool.Type,
 		)
 	}
+}
+
+// launchViewer resolves the target pod and opens a view onto it.
+func (s *Service) launchViewer(
+	ctx context.Context,
+	tool ToolConfig,
+	opts LaunchOptions,
+) error {
+	pod, err := s.viewerPod(ctx, opts.PodName)
+	if err != nil {
+		return err
+	}
+
+	if opts.DryRun {
+		return s.printViewerPlan(tool, pod, opts)
+	}
+	if s.ViewerLauncher == nil {
+		return fmt.Errorf(
+			"viewer support not configured for pod %q", pod.Name)
+	}
+	return s.ViewerLauncher.Launch(ctx, pod, opts)
+}
+
+// viewerPod returns the named pod, or the active one when no name
+// was given.
+func (s *Service) viewerPod(
+	ctx context.Context,
+	name string,
+) (*domain.Pod, error) {
+	if name != "" {
+		return s.findPod(ctx, name)
+	}
+	pod, err := s.Repo.GetActive(ctx)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"no active pod; pass --pod or run `pod use <name>`: %w",
+			err,
+		)
+	}
+	return pod, nil
+}
+
+func (s *Service) printViewerPlan(
+	tool ToolConfig,
+	pod *domain.Pod,
+	opts LaunchOptions,
+) error {
+	fmt.Printf("Tool: %s (%s)\n", tool.Name, tool.Type)
+	fmt.Printf("Pod: %s\n", pod.Name)
+	fmt.Println("Steps:")
+	if opts.Viewer.Terminal {
+		fmt.Println("  1. Attach read-only tmux client over SSH")
+		return nil
+	}
+	fmt.Println("  1. Read the recorded view session")
+	if opts.Viewer.NoOpen {
+		fmt.Println("  2. Print the local view URL")
+		return nil
+	}
+	fmt.Println("  2. Open the local view URL in a browser")
+	return nil
 }
 
 // ListTools returns all registered tools.
