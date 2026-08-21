@@ -193,9 +193,9 @@ func validateComputerUse(s *domain.PodSpec) error {
 			name, reason,
 		),
 		SuggestedFix: "drop --computer-use and watch the agent " +
-			"read-only in terminal mode (`pod share --terminal`), " +
-			"or create the pod on a provider that supports port " +
-			"forwarding",
+			"read-only in terminal mode (`pod launch viewer " +
+			"--terminal`), or create the pod on a provider that " +
+			"supports port forwarding",
 		ExitCode: 2,
 	}
 }
