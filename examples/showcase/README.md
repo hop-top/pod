@@ -300,10 +300,21 @@ docker run -d --security-opt seccomp=unconfined pod-showcase:trixie
 
 ## Architecture support
 
-**Verified on `linux/arm64` only.** Built and exercised on Docker
-29.4.0. `linux/amd64` is **untested** — every pinned version exists
-for amd64 in Debian trixie, but nothing here has been run there, so
-treat amd64 as unverified rather than supported.
+**`linux/arm64`: verified on native hardware.** Built and exercised
+on Docker 29.4.0.
+
+**`linux/amd64`: verified under emulation only.** Built with
+`--platform linux/amd64` on the same arm64 host and exercised there:
+every pinned version resolved for amd64, the image reports
+`amd64/linux` and the container `x86_64`, `command -v` found all nine
+binaries for *both* backends, Xvnc came up at 1280x800 depth 24, RFB
+answered `RFB 003.008`, noVNC returned HTTP 200 for `/vnc.html`, and
+Chromium rendered a live news page.
+
+That is the software and the package pins proven, not the platform:
+everything above ran under QEMU translation, and nothing here has been
+run on native amd64 hardware. Treat amd64 as emulation-verified rather
+than supported until someone runs it on a real x86-64 machine.
 
 ## What was verified
 
