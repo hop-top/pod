@@ -100,6 +100,7 @@ As of the captures in `cassettes/` (see `verdicts/` for full facets):
 | Scenario | Verdict | Factors |
 |---|---|---|
 | `capabilities-surface` | pass | F1 F5 F11 |
+| `computer-use-capability` | pass | F3 F4 F5 F6 F8 F11 |
 | `create-conflict` | pass | F4 F7 F11 |
 | `create-preview` | pass | F3 F6 F11 |
 | `error-envelope-correction` | pass | F4 F11 |
@@ -118,16 +119,25 @@ passes. The behaviors that carry the verdicts:
   (`gpu_count` is always a number).
 - **F4** — error envelopes carry `code` + `suggested_fix`: a missing
   pod echoes the failing name and names `pod ps`; usage rejections
-  point at the failing leaf's own `--help`.
+  point at the failing leaf's own `--help`. A capability request the
+  provider cannot carry is refused before anything is provisioned,
+  echoing the provider at fault and naming the read-only fallback
+  (`pod launch viewer --terminal`); a viewer opened on a capable pod
+  with no live display stack names `pod start <name>`.
+- **F5** — refusals state the limit that produced them (`e2b`
+  sandboxes expose no port forwarding), so a caller can branch on the
+  constraint rather than retrying blindly.
 - **F6** — `create --dry-run` returns a structured plan naming the
   target pod and the single create effect, and applies nothing — the
-  follow-up listing stays empty.
+  follow-up listing stays empty. Previewing a `--computer-use` create
+  is equally inert.
 - **F7** — the reissued `use` converges (clean exits both times, same
   active pod); the reissued `create` is refused as a conflict and
   leaves exactly one pod behind.
 - **F8** — derived state (minted id, resolved provider, lifecycle
-  status, active context) is inspectable as typed fields, and the
-  detail and listing views agree.
+  status, active context, negotiated `computer_use` capability) is
+  inspectable as typed fields, and the create, detail, and listing
+  views agree.
 - **F11** — the process honors envelope-declared exit codes and the
   kit exit-class table (USAGE=2, NOT_FOUND=3, CONFLICT=4); unknown
   commands are usage errors instead of help + exit 0.

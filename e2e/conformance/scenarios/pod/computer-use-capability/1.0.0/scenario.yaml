@@ -1,0 +1,167 @@
+schema_version: "1"
+scenario_id: computer-use-capability
+description: >-
+  A capability only some providers can carry is negotiated before it is
+  provisioned: the request previews without applying, a provider with no
+  forward to carry the view refuses up front with a usage-class envelope
+  naming the fallback, the accepting provider records the capability as
+  derived state, and the viewer distinguishes "capable" from "watchable"
+  with a not-found envelope naming the command that brings the display
+  stack up.
+binary: pod
+factor_coverage: [3, 4, 5, 6, 8, 11]
+tier: 3
+story_ref:
+  story_id: pod.conformance.computer-use-capability
+  story_path: stories/computer-use-capability.yaml
+  content_hash: "sha256:8eaac22a105b8db2da6b0fc87d9e3d9f77207f1abd321c2e3dc5da9ba1111675"
+steps:
+  - id: preview_computer_use
+    invoke: ["pod", "create", "observer", "--provider", "mock", "--computer-use", "--dry-run", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: preview_wrote_nothing
+    invoke: ["pod", "ps", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: incapable_provider_refused
+    invoke: ["pod", "create", "blocked", "--provider", "e2b", "--computer-use", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: provision_capable
+    invoke: ["pod", "create", "observer", "--provider", "mock", "--computer-use", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: capability_is_derived_state
+    invoke: ["pod", "show", "observer", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: viewer_needs_live_stack
+    invoke: ["pod", "launch", "viewer", "--pod", "observer", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+assertions:
+  # --- F6: the capable create previews rather than applies ------------
+  - id: capable-preview-exits-zero
+    kind: exit_code_equals
+    on: preview_computer_use
+    factor: 11
+    value: 0
+  - id: capable-preview-names-command
+    kind: output_field_equals
+    on: preview_computer_use
+    factor: 6
+    path: "command"
+    value: "pod create"
+  - id: capable-preview-declares-single-effect
+    kind: output_field_equals
+    on: preview_computer_use
+    factor: 6
+    path: "effects.#"
+    value: 1
+  - id: capable-preview-effect-names-target
+    kind: output_field_equals
+    on: preview_computer_use
+    factor: 6
+    path: "effects.0.target"
+    value: "pod:observer"
+  - id: capable-preview-is-structured
+    kind: stream_discipline_pass
+    on: preview_computer_use
+    factor: 3
+  # gjson "#" on a bare array yields its length; equals-0 pins "the
+  # preview provisioned nothing".
+  - id: capable-preview-applied-nothing
+    kind: output_field_equals
+    on: preview_wrote_nothing
+    factor: 6
+    path: "#"
+    value: 0
+
+  # --- F4/F5/F11: the incapable provider is refused up front ----------
+  - id: incapable-provider-usage-class
+    kind: exit_code_class
+    on: incapable_provider_refused
+    factor: 11
+    classes: [USAGE]
+  - id: incapable-provider-carries-stable-code
+    kind: stderr_contains
+    on: incapable_provider_refused
+    factor: 4
+    value: "USAGE"
+  - id: incapable-provider-echoes-provider
+    kind: stderr_contains
+    on: incapable_provider_refused
+    factor: 4
+    value: "e2b"
+  - id: incapable-provider-states-the-limit
+    kind: stderr_contains
+    on: incapable_provider_refused
+    factor: 5
+    value: "no port forwarding"
+  - id: incapable-provider-offers-correction
+    kind: stderr_contains
+    on: incapable_provider_refused
+    factor: 4
+    value: '"suggested_fix"'
+  - id: incapable-provider-names-fallback
+    kind: stderr_contains
+    on: incapable_provider_refused
+    factor: 4
+    value: "pod launch viewer --terminal"
+
+  # --- F3/F8: the accepted capability is derived, typed state ---------
+  - id: capable-create-exits-zero
+    kind: exit_code_equals
+    on: provision_capable
+    factor: 11
+    value: 0
+  - id: create-reports-capability
+    kind: output_field_equals
+    on: provision_capable
+    factor: 8
+    path: "computer_use"
+    value: "on"
+  - id: detail-exits-zero
+    kind: exit_code_equals
+    on: capability_is_derived_state
+    factor: 11
+    value: 0
+  - id: detail-agrees-on-capability
+    kind: output_field_equals
+    on: capability_is_derived_state
+    factor: 8
+    path: "computer_use"
+    value: "on"
+  - id: detail-resolves-provider
+    kind: output_field_equals
+    on: capability_is_derived_state
+    factor: 8
+    path: "provider"
+    value: "mock"
+  - id: detail-reports-lifecycle-status
+    kind: output_field_equals
+    on: capability_is_derived_state
+    factor: 8
+    path: "status"
+    value: "running"
+  - id: detail-stream-discipline
+    kind: stream_discipline_pass
+    on: capability_is_derived_state
+    factor: 3
+
+  # --- F4/F11: capable is not watchable until the stack is up ---------
+  - id: viewer-without-stack-not-found-class
+    kind: exit_code_class
+    on: viewer_needs_live_stack
+    factor: 11
+    classes: [NOT_FOUND]
+  - id: viewer-without-stack-carries-stable-code
+    kind: stderr_contains
+    on: viewer_needs_live_stack
+    factor: 4
+    value: "NOT_FOUND"
+  - id: viewer-without-stack-echoes-pod
+    kind: stderr_contains
+    on: viewer_needs_live_stack
+    factor: 4
+    value: "observer"
+  - id: viewer-without-stack-names-recovery
+    kind: stderr_contains
+    on: viewer_needs_live_stack
+    factor: 4
+    value: "pod start observer"

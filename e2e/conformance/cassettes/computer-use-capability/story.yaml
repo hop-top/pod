@@ -1,0 +1,51 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/hop-top/kit/main/contracts/story-schema.json
+schema_version: "1"
+story_id: pod.conformance.computer-use-capability
+title: Negotiate the computer-use capability before relying on it
+binary: pod
+intent: |
+  A capability that only some providers can carry has to be negotiable
+  before it is provisioned, not discovered afterwards. An orchestrator
+  previews the plan, is refused up front on a provider with no forward
+  to carry the view and told what to use instead, provisions on one
+  that accepts it, reads the capability back as derived state, and is
+  told by the viewer that a capable pod is still not a watchable one
+  until its display stack is up.
+steps:
+  - id: preview_computer_use
+    intent: |
+      Produce the structured provisioning plan for a computer-use pod
+      without contacting the provider or persisting anything.
+    invoke: ["pod", "create", "observer", "--provider", "mock", "--computer-use", "--dry-run", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: preview_wrote_nothing
+    intent: |
+      Read the pod listing back and find it still empty, proving the
+      preview applied nothing.
+    invoke: ["pod", "ps", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: incapable_provider_refused
+    intent: |
+      Request the capability on a provider that cannot forward a view
+      and receive a usage-class refusal naming the provider at fault
+      and the read-only terminal fallback.
+    invoke: ["pod", "create", "blocked", "--provider", "e2b", "--computer-use", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: provision_capable
+    intent: |
+      Provision on a provider that accepts the capability and read the
+      capability back on the create result.
+    invoke: ["pod", "create", "observer", "--provider", "mock", "--computer-use", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: capability_is_derived_state
+    intent: |
+      Read the detail record and find the capability as a typed field,
+      with no view URL while no display stack is live.
+    invoke: ["pod", "show", "observer", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: viewer_needs_live_stack
+    intent: |
+      Open the view on the capable pod and receive a not-found envelope
+      naming the command that brings the display stack up.
+    invoke: ["pod", "launch", "viewer", "--pod", "observer", "--format", "json"]
+    capture: [exit_code, stdout, stderr]

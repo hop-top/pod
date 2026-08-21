@@ -1,0 +1,54 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/hop-top/kit/main/contracts/story-schema.json
+schema_version: "1"
+story_id: pod.computeruse.capability-negotiation
+title: Give an agent a screen it can actually drive
+binary: pod
+intent: |
+  An orchestrator needs a pod its agent can look at, not just shell
+  into. The capability is not free — it rides an SSH forward, so some
+  providers cannot carry it at all, and the display stack only exists
+  while the pod is up. Rather than provisioning and discovering that
+  later, the orchestrator previews the plan, learns which provider
+  refuses the capability and what to do instead, provisions on one that
+  accepts it, reads the capability back as derived state, and finds out
+  from the viewer itself that a capable pod is still not a watchable
+  one until its display stack is running.
+steps:
+  - id: preview_computer_use
+    intent: |
+      Preview provisioning a computer-use pod: read the effect kind and
+      the target without contacting a provider or persisting anything.
+    invoke: ["pod", "create", "observer", "--provider", "mock", "--computer-use", "--dry-run", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: preview_wrote_nothing
+    intent: |
+      Confirm the preview was inert: the pod listing is still empty, so
+      nothing was provisioned behind the plan.
+    invoke: ["pod", "ps", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: incapable_provider_refused
+    intent: |
+      Ask for the capability on a provider that cannot forward a view
+      and be refused up front, with the envelope naming the provider at
+      fault and the read-only terminal fallback to use instead.
+    invoke: ["pod", "create", "blocked", "--provider", "e2b", "--computer-use", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: provision_capable
+    intent: |
+      Provision the pod on a provider that accepts the capability and
+      read the capability back on the create result itself.
+    invoke: ["pod", "create", "observer", "--provider", "mock", "--computer-use", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: capability_is_derived_state
+    intent: |
+      Read the pod detail and find the capability reported as a typed
+      field, with no view URL offered while no display stack is live.
+    invoke: ["pod", "show", "observer", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
+  - id: viewer_needs_live_stack
+    intent: |
+      Try to open the view on the capable pod and learn that capability
+      alone is not a running display stack, with the envelope naming
+      the command that brings one up.
+    invoke: ["pod", "launch", "viewer", "--pod", "observer", "--format", "json"]
+    capture: [exit_code, stdout, stderr]
