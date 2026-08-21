@@ -21,6 +21,16 @@ const (
 	// MarkerFile holds "display vnc_port web_port" for the running
 	// stack. Absent or stale means no stack.
 	MarkerFile = StateDir + "/display"
+
+	// SecretFile holds the connection password in plaintext, mode
+	// 600 beside the rfbauth blob it was derived from.
+	//
+	// Xvnc offers only VncAuth, so a client must present a password;
+	// keeping the plaintext nowhere meant the pod's own owner met a
+	// prompt with nothing to type. It stays on the pod, readable
+	// only by the pod user, and reaches the browser through the URL
+	// the owner already had to be able to open.
+	SecretFile = StateDir + "/secret"
 )
 
 // StackOptions tunes stack provisioning. The zero value is valid and
@@ -133,6 +143,17 @@ func (p *Provisioner) Ensure(
 		return Stack{}, fmt.Errorf(
 			"computer-use: start display stack on pod %q: %w",
 			pod.Name, err)
+	}
+
+	// Read the stack back rather than returning the one built here.
+	// The connection password is generated ON the pod, so it exists
+	// in no local value: returning the local Stack left Secret empty
+	// on exactly the path a first `pod start` takes, and the view URL
+	// silently fell back to prompting for a password the user cannot
+	// read. A probe that will not answer is not fatal — the stack did
+	// start — so the locally-known ports stand in.
+	if live, ok, herr := p.Health(ctx, pod, conn); herr == nil && ok {
+		return live, nil
 	}
 	return stack, nil
 }
@@ -309,7 +330,11 @@ func healthScript() string {
 		"set -e",
 		"read -r d v w < " + MarkerFile,
 		`xdpyinfo -display ":$d" > /dev/null 2>&1`,
-		`printf '%s %s %s\n' "$d" "$v" "$w"`,
+		// The secret is optional: a stack started before it
+		// existed has no file, and must still read as healthy.
+		"s=''; if [ -r " + SecretFile + " ]; then read -r s < " +
+			SecretFile + " || s=''; fi",
+		`printf '%s %s %s %s\n' "$d" "$v" "$w" "$s"`,
 	}, "; ")
 }
 
@@ -342,7 +367,7 @@ func stopScript(opts StackOptions) string {
 		opts.Display))
 
 	rm := make([]string, 0, len(stackPIDFiles)+1)
-	rm = append(rm, MarkerFile)
+	rm = append(rm, MarkerFile, SecretFile)
 	for _, f := range stackPIDFiles {
 		rm = append(rm, StateDir+"/"+f)
 	}
@@ -351,30 +376,49 @@ func stopScript(opts StackOptions) string {
 	return strings.Join(steps, "; ")
 }
 
-// parseHealth reads "display vnc_port web_port" off the probe output.
+// parseHealth reads "display vnc_port web_port [secret]" off the
+// probe output.
+//
+// The secret is optional, so the parse anchors on the three numeric
+// fields rather than on position: a stack started before the secret
+// existed prints three fields, and shell noise ahead of the marker
+// (motd, warnings) must not shift either shape. The numbers are found
+// as the last run of three parseable integers; anything after them is
+// the secret.
 func parseHealth(out string) (Stack, bool, error) {
 	fields := strings.Fields(strings.TrimSpace(out))
 	if len(fields) < 3 {
 		return Stack{}, false, nil
 	}
-	// Take the last three fields: shell noise ahead of the marker
-	// line (motd, warnings) must not shift the parse.
-	fields = fields[len(fields)-3:]
 
-	nums := make([]int, 3)
-	for i, f := range fields {
-		n, err := strconv.Atoi(f)
-		if err != nil {
-			return Stack{}, false, nil
+	// Walk back to the last position where three integers start.
+	for i := len(fields) - 3; i >= 0; i-- {
+		nums := make([]int, 3)
+		ok := true
+		for j := 0; j < 3; j++ {
+			n, err := strconv.Atoi(fields[i+j])
+			if err != nil {
+				ok = false
+				break
+			}
+			nums[j] = n
 		}
-		nums[i] = n
+		if !ok {
+			continue
+		}
+		if nums[0] < 0 || nums[1] <= 0 || nums[2] <= 0 {
+			continue
+		}
+		secret := ""
+		if rest := fields[i+3:]; len(rest) == 1 {
+			secret = rest[0]
+		}
+		return Stack{
+			Display: nums[0],
+			VNCPort: nums[1],
+			WebPort: nums[2],
+			Secret:  secret,
+		}, true, nil
 	}
-	if nums[0] < 0 || nums[1] <= 0 || nums[2] <= 0 {
-		return Stack{}, false, nil
-	}
-	return Stack{
-		Display: nums[0],
-		VNCPort: nums[1],
-		WebPort: nums[2],
-	}, true, nil
+	return Stack{}, false, nil
 }

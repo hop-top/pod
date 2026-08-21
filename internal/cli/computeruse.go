@@ -184,6 +184,7 @@ func (d *sshDisplayDriver) Up(
 		LocalPort:  localPort,
 		RemotePort: stack.WebPort,
 		Display:    stack.Display,
+		Secret:     stack.Secret,
 		ForwardPID: computeruse.ForwardPID(closer),
 		StartedAt:  now,
 		LastSeen:   now,

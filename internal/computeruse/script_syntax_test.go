@@ -70,3 +70,34 @@ func TestHealthScriptIsValidShell(t *testing.T) {
 		t.Fatalf("health script is not valid shell: %v\n%s", err, out)
 	}
 }
+
+// TestScriptsAreSingleLine catches a defect the shell-parse test lets
+// through: a raw newline embedded in a script.
+//
+// Every script here is sent as one `sh -c` argument, and the steps are
+// joined with "; " on that assumption. An embedded newline still
+// parses — it just silently becomes a line break inside a printf
+// format or between two steps, which is how a literal "\n" written as
+// an actual newline slipped into the health probe.
+func TestScriptsAreSingleLine(t *testing.T) {
+	opts := StackOptions{}.resolve()
+	stack := Stack{
+		Display: opts.Display,
+		VNCPort: VNCBasePort + opts.Display,
+		WebPort: opts.WebPort,
+	}
+
+	scripts := map[string]string{
+		"health": healthScript(),
+		"stop":   stopScript(opts),
+	}
+	for _, b := range backends() {
+		scripts["start:"+string(b.name())] = b.start(opts, stack)
+	}
+
+	for name, script := range scripts {
+		if strings.Contains(script, "\n") {
+			t.Errorf("%s contains a raw newline:\n%s", name, script)
+		}
+	}
+}

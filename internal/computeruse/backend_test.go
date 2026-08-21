@@ -867,13 +867,22 @@ func TestTigerVNCPasswordHandling(t *testing.T) {
 		StackOptions{}.resolve(),
 		Stack{Display: 1, VNCPort: 5901, WebPort: 6080},
 	)
-	if !strings.Contains(script, "| vncpasswd -f") {
-		t.Errorf("password is not piped to vncpasswd as text:\n%s",
+	// The requirement is that the random TEXT reaches vncpasswd on
+	// stdin, not which redirection carries it: the plaintext is now
+	// written to SecretFile first, so the owner can be handed a
+	// working view URL, and vncpasswd reads that same text back.
+	if !strings.Contains(script, "vncpasswd -f < "+SecretFile) {
+		t.Errorf("password text is not fed to vncpasswd:\n%s",
 			script)
 	}
 	if strings.Contains(script, "vncpasswd -f < /dev/urandom") {
 		t.Errorf("binary is fed to vncpasswd as a password:\n%s",
 			script)
+	}
+	// The secret vncpasswd reads must be the one the viewer is
+	// handed; a second draw would obscure a different password.
+	if strings.Count(script, "/dev/urandom") != 1 {
+		t.Errorf("password drawn more than once:\n%s", script)
 	}
 }
 

@@ -352,14 +352,18 @@ func (tigerVNCBackend) start(opts StackOptions, stack Stack) string {
 	return joinSteps([]string{
 		"set -e",
 		"mkdir -p " + StateDir,
-		// Fresh random connection password per start, fed to
-		// vncpasswd as text on stdin — the only input it reads.
-		// Nothing is hardcoded, so the credential is never
-		// predictable from the source.
+		// Fresh random connection password per start. The
+		// plaintext is written first, mode 600, and the rfbauth
+		// blob is derived from it: Xvnc offers only VncAuth, so
+		// discarding the plaintext left the pod's own owner
+		// facing a prompt with nothing to type.
+		"umask 077",
 		fmt.Sprintf(
-			"head -c 18 /dev/urandom | base64 | cut -c1-8 | "+
-				"vncpasswd -f > %s/passwd",
-			StateDir),
+			"head -c 18 /dev/urandom | base64 | cut -c1-8 > %s",
+			SecretFile),
+		"chmod 600 " + SecretFile,
+		fmt.Sprintf(
+			"vncpasswd -f < %s > %s/passwd", SecretFile, StateDir),
 		"chmod 600 " + StateDir + "/passwd",
 		fmt.Sprintf(
 			"Xvnc :%d -geometry %s -depth %d -rfbport %d "+
@@ -415,10 +419,12 @@ func (x11VNCBackend) start(opts StackOptions, stack Stack) string {
 		// TigerVNC path; x11vnc wants the password as text rather
 		// than in vncpasswd's obscured format, so nothing encodes
 		// it on the way in.
+		"umask 077",
 		fmt.Sprintf(
-			"head -c 18 /dev/urandom | base64 | cut -c1-8 "+
-				"> %s/passwd",
-			StateDir),
+			"head -c 18 /dev/urandom | base64 | cut -c1-8 > %s",
+			SecretFile),
+		"chmod 600 " + SecretFile,
+		fmt.Sprintf("cp %s %s/passwd", SecretFile, StateDir),
 		"chmod 600 " + StateDir + "/passwd",
 		fmt.Sprintf(
 			"Xvfb :%d -screen 0 %sx%d > %s/xvfb.log 2>&1 &",
