@@ -325,8 +325,31 @@ func (tigerVNCBackend) binaries() []string {
 // -localhost yes on Xvnc and --listen localhost: on the noVNC proxy is
 // the no-public-ports rule made mechanical: neither socket is
 // reachable off the pod, so the SSH forward is the only route in.
+// joinSteps joins script steps into one `sh -c` line.
+//
+// A step that already ends in "&" backgrounds what came before it and
+// is a complete command terminator in its own right, so it must not be
+// followed by ";". Joining blindly with "; " produced "&;", which is a
+// syntax error in dash — `sh` exited 2 and the display stack never
+// started, on every pod and every transport. Substring assertions over
+// the script could not see it; TestStartScriptsAreValidShell parses it.
+func joinSteps(steps []string) string {
+	var b strings.Builder
+	for i, step := range steps {
+		if i > 0 {
+			if strings.HasSuffix(strings.TrimSpace(steps[i-1]), "&") {
+				b.WriteString(" ")
+			} else {
+				b.WriteString("; ")
+			}
+		}
+		b.WriteString(step)
+	}
+	return b.String()
+}
+
 func (tigerVNCBackend) start(opts StackOptions, stack Stack) string {
-	return strings.Join([]string{
+	return joinSteps([]string{
 		"set -e",
 		"mkdir -p " + StateDir,
 		// Fresh random connection password per start, fed to
@@ -350,7 +373,7 @@ func (tigerVNCBackend) start(opts StackOptions, stack Stack) string {
 		novncStep(stack),
 		markerStep(opts, stack),
 		"export DISPLAY=" + stack.DisplayEnv(),
-	}, "; ")
+	})
 }
 
 // x11VNCBackend runs Xvfb for the framebuffer and x11vnc for RFB, the
@@ -385,7 +408,7 @@ func (x11VNCBackend) binaries() []string {
 //     the password as an argv word ("-storepasswd pass file"), which
 //     would expose it to anyone reading ps on the pod.
 func (x11VNCBackend) start(opts StackOptions, stack Stack) string {
-	return strings.Join([]string{
+	return joinSteps([]string{
 		"set -e",
 		"mkdir -p " + StateDir,
 		// Same random source and the same mode-600 file as the
@@ -417,7 +440,7 @@ func (x11VNCBackend) start(opts StackOptions, stack Stack) string {
 		novncStep(stack),
 		markerStep(opts, stack),
 		"export DISPLAY=" + stack.DisplayEnv(),
-	}, "; ")
+	})
 }
 
 // novncStep fronts the RFB port for the browser, also bound to
