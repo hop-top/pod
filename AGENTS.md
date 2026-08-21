@@ -106,6 +106,12 @@ Local agents run on the user's machine and cannot draw on the
 pod's display; `pod launch <agent>` says so on stderr rather than
 exporting a `DISPLAY` that would name the user's own X server.
 
+Drawing on the pod's display needs a process *on* the pod:
+`computeruse.DisplayRunner.Start` runs one over
+`domain.Connector.Exec` with the live stack's `DISPLAY` exported,
+detached so it outlives the call. Internal API, no verb, no tool
+kind — `cli.App.StartOnDisplay` is the seam (ADR-014).
+
 ## Downstream Docs Gate
 
 On new feature/change, verify these are updated:

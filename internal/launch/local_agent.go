@@ -43,6 +43,14 @@ type LocalAgentLauncher struct {
 // So the honest thing is to say it. Only a tool already executing on
 // the pod inherits the pod's display; a local agent gets the model
 // port and nothing else.
+//
+// Running a process on the pod under that DISPLAY is no longer a shape
+// pod lacks: computeruse.DisplayRunner starts one over
+// domain.Connector.Exec, detached, with the live stack's DISPLAY
+// exported. It is an internal API rather than a launch tool, so this
+// note still stands for `pod launch <agent>` — that verb spawns
+// locally and always will. What changed is that the limitation is now
+// the verb's, not pod's.
 const DisplayScopeNote = "this pod carries a display, but %q runs on " +
 	"your machine and cannot draw on it — only tools running on the " +
 	"pod inherit DISPLAY=%s; watch the pod's own display with " +
