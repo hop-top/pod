@@ -108,11 +108,31 @@ Two backends are supported:
 
 | Backend | Processes | Debian packages |
 |---------|-----------|-----------------|
-| `tigervnc` (default preference) | `Xvnc` — framebuffer + RFB in one | `tigervnc-standalone-server`, `tigervnc-common` |
+| `tigervnc` (default preference) | `Xvnc` — framebuffer + RFB in one | `tigervnc-standalone-server`, `tigervnc-tools` |
 | `x11vnc` | `Xvfb` for the framebuffer, `x11vnc` attaching to it | `xvfb`, `x11vnc` |
 
+Every backend also needs `novnc` for the bridge.
+
+The package names are the ones verified against Debian trixie
+(tigervnc 1.15.0), not the ones the executable names suggest.
+Debian builds TigerVNC under `tigervnc*` names and registers the
+generic ones through `update-alternatives`, which splits them
+across two packages: `Xvnc` is `/usr/bin/Xtigervnc` from
+`tigervnc-standalone-server`, while `vncpasswd` is
+`/usr/bin/tigervncpasswd` from `tigervnc-tools`.
+`tigervnc-common` provides neither and is not worth naming.
+
+`novnc` is the other name that cannot be guessed: it installs
+nothing on `PATH`, its only executable being
+`/usr/share/novnc/utils/novnc_proxy`. The preflight therefore
+accepts that path as well as `PATH`, because a `PATH`-only probe
+would reject a pod on which `novnc` is correctly installed. The
+script resolves its own location before deriving its web root, so
+running it by absolute path behaves the same as running it from
+`PATH`.
+
 `computer-use.backend` defaults to `auto`, which probes the pod
-with `command -v` and picks what it has, preferring TigerVNC —
+for those executables and picks what it has, preferring TigerVNC —
 one process is one thing to supervise and one PID to reap. Which
 RFB server an image carries is a property of the image, not of
 pod, so hardcoding either one is wrong. A pod carrying neither

@@ -3,6 +3,7 @@ package computeruse
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -359,7 +360,7 @@ func TestEnsureTwiceStartsOneServerPerBackend(t *testing.T) {
 			}
 			// The reuse path must not even probe: a live stack
 			// settles the question of which backend is running.
-			if n := client.countCommands("command -v"); n != 1 {
+			if n := client.countCommands(probeMarker); n != 1 {
 				t.Errorf("binary probes = %d, want 1", n)
 			}
 		})
@@ -456,6 +457,191 @@ func TestMissingBinaries(t *testing.T) {
 	}
 }
 
+// TestDebianPackagesMatchTrixie pins the binary -> package map against
+// what Debian actually ships.
+//
+// The map is data, so it is tested as data. This test cannot run apt,
+// so the empirical check was done once, by hand, in a
+// debian:trixie-slim container against tigervnc 1.15.0+dfsg-2.1~deb13u1,
+// xvfb 2:21.1.16-1.3+deb13u3, x11vnc 0.9.17-1 and novnc 1:1.6.0-2. Each
+// row records the file dpkg attributes to the package, which is the
+// evidence for that row.
+//
+// To re-verify any row:
+//
+//	docker run --rm debian:trixie-slim sh -c '
+//	  apt-get update -qq && apt-get install -y -qq <package> &&
+//	  dpkg -S "$(readlink -f "$(command -v <binary>)")"'
+//
+// For novnc_proxy there is nothing on PATH to resolve, so instead:
+//
+//	dpkg -L novnc | grep novnc_proxy
+//
+// Two rows here were wrong before this table existed, both from
+// reasoning about package names rather than asking dpkg: vncpasswd was
+// attributed to tigervnc-common (which ships only
+// /usr/bin/tigervncconfig and provides neither TigerVNC executable pod
+// calls), and novnc_proxy was assumed to land on PATH.
+func TestDebianPackagesMatchTrixie(t *testing.T) {
+	verified := []struct {
+		binary string
+		pkg    string
+		// evidence is the path dpkg attributes to pkg.
+		evidence string
+	}{
+		{
+			binary:   "Xvnc",
+			pkg:      "tigervnc-standalone-server",
+			evidence: "/usr/bin/Xtigervnc",
+		},
+		{
+			binary:   "vncpasswd",
+			pkg:      "tigervnc-tools",
+			evidence: "/usr/bin/tigervncpasswd",
+		},
+		{
+			binary:   "Xvfb",
+			pkg:      "xvfb",
+			evidence: "/usr/bin/Xvfb",
+		},
+		{
+			binary:   "x11vnc",
+			pkg:      "x11vnc",
+			evidence: "/usr/bin/x11vnc",
+		},
+		{
+			binary:   "novnc_proxy",
+			pkg:      "novnc",
+			evidence: "/usr/share/novnc/utils/novnc_proxy",
+		},
+	}
+
+	for _, v := range verified {
+		t.Run(v.binary, func(t *testing.T) {
+			got, ok := debianPackages[v.binary]
+			if !ok {
+				t.Fatalf("no package for %q; %s is provided by %s",
+					v.binary, v.evidence, v.pkg)
+			}
+			if got != v.pkg {
+				t.Errorf("debianPackages[%q] = %q, want %q (%s)",
+					v.binary, got, v.pkg, v.evidence)
+			}
+		})
+	}
+
+	// Every executable a backend needs must be covered, or a real pod
+	// gets "install novnc_proxy" instead of "install novnc".
+	for _, b := range backends() {
+		for _, n := range requiredBinaries(b) {
+			if _, ok := debianPackages[n]; !ok {
+				t.Errorf("%s needs %q but no package maps to it",
+					b.name(), n)
+			}
+		}
+	}
+
+	// tigervnc-common is a support package. Naming it would send the
+	// user to install something that fixes nothing.
+	for bin, pkg := range debianPackages {
+		if pkg == "tigervnc-common" {
+			t.Errorf("debianPackages[%q] = %q, which ships neither "+
+				"Xvnc nor vncpasswd", bin, pkg)
+		}
+	}
+}
+
+// TestProbeAcceptsNovncOffPath: Debian's novnc package installs no
+// /usr/bin entry and registers no alternative, so `command -v
+// novnc_proxy` fails on a correctly installed pod. A PATH-only probe
+// would reject that pod and hand back a hint it already satisfies.
+func TestProbeAcceptsNovncOffPath(t *testing.T) {
+	script := probeScript([]string{"Xvnc", novncBinary})
+
+	// The off-PATH allowance is scoped to the bridge: everything else
+	// is still PATH-only, so a pod without a real Xvnc cannot sneak
+	// past by having a file somewhere.
+	if strings.Contains(lookupExpr("Xvnc"), "test -x") {
+		t.Errorf("Xvnc gained an off-PATH fallback: %s",
+			lookupExpr("Xvnc"))
+	}
+	for _, p := range novncFallbackPaths {
+		if !strings.Contains(script, "test -x "+p) {
+			t.Errorf("probe does not look in %s:\n%s", p, script)
+		}
+	}
+
+	// Each lookup must be braced, so the redirection silences every
+	// alternative in it. Unbraced, `command -v` prints the path it
+	// found and that word joins the probe's own answers — verified in
+	// a trixie container, where the line emitted
+	// "/usr/local/bin/novnc_proxy" alongside "novnc_proxy".
+	for _, n := range []string{"Xvnc", novncBinary} {
+		want := fmt.Sprintf("{ %s ; } > /dev/null 2>&1 && echo %s",
+			lookupExpr(n), n)
+		if !strings.Contains(script, want) {
+			t.Errorf("lookup for %q is unguarded, so it can print a "+
+				"path into the probe output:\n%s", n, script)
+		}
+	}
+
+	// A pod carrying only the off-PATH script must pass preflight and
+	// actually be started, not merely fail differently.
+	client := &fakeSSHClient{Responses: append(
+		[]fakeResponse{{Match: "read -r d v w", Err: errProbe}},
+		hasBinaries("Xvnc", "vncpasswd", novncBinary)...,
+	)}
+	p := NewProvisioner(client)
+	if _, err := p.Ensure(
+		context.Background(), testPod(), nil,
+	); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+
+	// The start script has to resolve the bridge the same way the
+	// probe accepted it, or preflight passes and the start dies on
+	// "novnc_proxy: command not found".
+	var start string
+	for _, c := range client.Commands {
+		if strings.Contains(c, "novnc.pid") {
+			start = c
+		}
+	}
+	if start == "" {
+		t.Fatal("no start script launched the bridge")
+	}
+	for _, p := range novncFallbackPaths {
+		if !strings.Contains(start, p) {
+			t.Errorf("start script cannot reach %s:\n%s", p, start)
+		}
+	}
+	if !strings.Contains(start, "command -v "+novncBinary) {
+		t.Errorf("start script skips PATH for the bridge:\n%s", start)
+	}
+}
+
+// TestNovncMissingStillRefuses: looking beyond PATH must widen where
+// the bridge may live, not stop the preflight from ever failing.
+func TestNovncMissingStillRefuses(t *testing.T) {
+	client := &fakeSSHClient{Responses: append(
+		[]fakeResponse{{Match: "read -r d v w", Err: errProbe}},
+		// RFB server present, bridge absent everywhere.
+		hasBinaries("Xvnc", "vncpasswd")...,
+	)}
+	p := NewProvisioner(client)
+
+	_, err := p.Ensure(context.Background(), testPod(), nil)
+	if err == nil {
+		t.Fatal("Ensure succeeded with no noVNC bridge")
+	}
+	env := envelope(t, err)
+	if !strings.Contains(
+		strings.Join(env.Alternatives, " ")+env.SuggestedFix, "novnc",
+	) {
+		t.Errorf("refusal does not name the novnc package: %+v", env)
+	}
+}
+
 func TestPackagesFor(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -463,9 +649,15 @@ func TestPackagesFor(t *testing.T) {
 		want    []string
 	}{
 		{
+			// Both TigerVNC executables are generic names Debian
+			// registers through update-alternatives, and they resolve
+			// into two *different* packages. See
+			// TestDebianPackagesMatchTrixie for the provenance.
 			name:    "tigervnc executables",
 			missing: []string{"Xvnc", "vncpasswd"},
-			want:    []string{"tigervnc-common", "tigervnc-standalone-server"},
+			want: []string{
+				"tigervnc-standalone-server", "tigervnc-tools",
+			},
 		},
 		{
 			name:    "x11vnc executables",

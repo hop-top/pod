@@ -43,8 +43,10 @@ func (c *fakeStackClient) Exec(
 		return nil, c.ExecErr
 	}
 	// The binary preflight: this pod carries the TigerVNC stack, so
-	// echo back what the real `command -v` probe would.
-	if strings.Contains(script, "command -v") {
+	// echo back what the real probe would. Matched on the probe's own
+	// marker, not "command -v" — start scripts resolve the noVNC
+	// bridge with that too, and would be answered by mistake.
+	if strings.Contains(script, ": pod-computer-use-probe") {
 		return []byte("Xvnc\nvncpasswd\nnovnc_proxy\n"), nil
 	}
 	if strings.Contains(script, "xdpyinfo") {
