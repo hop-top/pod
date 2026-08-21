@@ -226,6 +226,18 @@ and sees the live tail only.
   depends on the image, ephemeral sandboxes (e2b) are
   terminal-only — `pod create --computer-use` fails loudly on
   those, never silently.
+- The GUI gate is the transport's forwarding capability, not its
+  SSH-ness. A connector declares it by implementing
+  `domain.PortForwarder`; not implementing it means incapable, so
+  an adapter that forgets to opt in refuses the view rather than
+  promising one. Asking about SSH instead was wrong in both
+  directions: it denied docker, which forwards through socat with
+  no SSH, and it would have admitted any SSH transport whose
+  `Forward` does nothing.
+- The terminal view keeps its own, narrower gate: a non-nil
+  `SSHConfig`, because a read-only tmux attach is an SSH
+  connection and nothing else. Docker satisfies the GUI gate and
+  not this one.
 - Config keys `computer-use.enabled`, `computer-use.idle-timeout`,
   `computer-use.port`, `computer-use.backend`
   (`auto` | `tigervnc` | `x11vnc`, default `auto`).

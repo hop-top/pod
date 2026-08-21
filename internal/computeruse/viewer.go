@@ -10,18 +10,25 @@ import (
 )
 
 // ErrNoTunnel reports that a pod's transport cannot carry a local port
-// forward. Not every adapter is SSH-capable — the mock adapter's
-// SSHConfig() is nil and its Forward is a no-op — and a GUI view is
-// nothing but a tunnel, so it has to fail loudly rather than hand back
-// a URL pointing at a port nothing forwards.
+// forward. Not every adapter forwards — the mock adapter's Forward
+// hands back a closer over no tunnel and e2b's returns an error — and
+// a GUI view is nothing but a tunnel, so it has to fail loudly rather
+// than hand back a URL pointing at a port nothing forwards.
 var ErrNoTunnel = errors.New(
 	"computer-use: pod transport cannot forward ports")
 
 // CanTunnel reports whether a connector can carry a port forward to
-// the local machine. Mirrors cli.resolvedConnector.CanTunnel: a nil
-// SSHConfig is the marker for a transport with no forward.
+// the local machine.
+//
+// It asks the transport whether it forwards, not whether it speaks
+// SSH. The two are not the same question: the docker adapter forwards
+// through socat with a nil SSHConfig, and gating on SSH silently
+// denied it a display it can serve.
+//
+// This is the only rule in the package; cli.resolvedConnector.CanTunnel
+// delegates here so the two cannot drift.
 func CanTunnel(conn domain.Connector) bool {
-	return conn != nil && conn.SSHConfig() != nil
+	return domain.CanForward(conn)
 }
 
 // Tunnel is a live local forward onto a pod's noVNC endpoint,
@@ -50,7 +57,8 @@ func OpenTunnel(
 ) (io.Closer, error) {
 	if !CanTunnel(conn) {
 		return nil, fmt.Errorf(
-			"%w: pod %q has no SSH transport", ErrNoTunnel, podName)
+			"%w: pod %q has no forwarding transport",
+			ErrNoTunnel, podName)
 	}
 	if localPort <= 0 {
 		return nil, fmt.Errorf(

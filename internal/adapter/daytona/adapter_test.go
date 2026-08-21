@@ -355,3 +355,17 @@ func assertContains(
 		"args %v does not contain %q", args, want,
 	)
 }
+
+// TestConnectorDeclaresForwarding pins the capability the display
+// stack gates on: `daytona workspace forward` binds the local port.
+func TestConnectorDeclaresForwarding(t *testing.T) {
+	conn, err := New(WithRunner(&fakeRunner{})).
+		Connect(context.Background(), "ws-123")
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+
+	if !poddomain.CanForward(conn) {
+		t.Error("CanForward = false; daytona forwards")
+	}
+}

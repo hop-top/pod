@@ -35,3 +35,49 @@ type Connector interface {
 	// require a non-nil SSHConfig.
 	SSHConfig() *SSHConfig
 }
+
+// PortForwarder is the optional half of Connector that declares
+// whether Forward actually carries traffic.
+//
+// Every Connector has a Forward method because the interface
+// demands one, but having the method proves nothing: the mock
+// adapter returns a closer over no tunnel and e2b returns an
+// error. Neither can be distinguished from a working transport by
+// signature alone, and SSH is the wrong proxy for the answer —
+// the docker adapter forwards through socat with no SSH at all.
+//
+// A connector that can hand a local port to the user implements
+// this and returns true. Everything else stays silent and is
+// treated as incapable, so a new adapter is honest by default:
+// the failure mode of forgetting to opt in is a refused view,
+// never a URL pointing at a port nothing serves.
+type PortForwarder interface {
+	// CanForward reports whether Forward opens a real local
+	// port onto the pod.
+	//
+	// Implementations MUST tolerate a nil receiver: a typed nil
+	// satisfies this interface and reaches the method. Answering
+	// from a constant is the way to do that, and is what every
+	// adapter here does.
+	CanForward() bool
+}
+
+// CanForward reports whether conn can carry a port forward to the
+// local machine. It is the single rule every tunnelling caller
+// gates on.
+//
+// Nil connectors, and connectors that do not implement
+// PortForwarder, are incapable.
+//
+// The nil check is redundant with the type assertion below — a nil
+// interface satisfies nothing — and stays because it names the
+// condition where it is true. A typed nil does reach CanForward,
+// which is why every implementation answers from a constant rather
+// than from receiver state.
+func CanForward(conn Connector) bool {
+	if conn == nil {
+		return false
+	}
+	fwd, ok := conn.(PortForwarder)
+	return ok && fwd.CanForward()
+}

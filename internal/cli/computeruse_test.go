@@ -281,7 +281,7 @@ func TestComputerUseSkipReason(t *testing.T) {
 			wantSkip: false,
 		},
 		{
-			name: "capability on, no ssh transport",
+			name: "capability on, no forwarding transport",
 			rc: resolvedConnector{
 				Pod:  cuPod(),
 				Conn: &stubConnector{},
@@ -289,13 +289,34 @@ func TestComputerUseSkipReason(t *testing.T) {
 			wantSkip: true,
 		},
 		{
-			name: "capability on, ssh transport",
+			name: "capability on, forwarding transport",
+			rc: resolvedConnector{
+				Pod: cuPod(),
+				Conn: &stubConnector{
+					ssh:      &domain.SSHConfig{Host: "h", User: "u"},
+					forwards: true,
+				},
+			},
+		},
+		{
+			// The docker shape: no SSH, but socat forwards. The
+			// stack must be managed, not skipped.
+			name: "capability on, forwards without ssh",
+			rc: resolvedConnector{
+				Pod:  cuPod(),
+				Conn: &stubConnector{forwards: true},
+			},
+		},
+		{
+			// SSH alone no longer buys a display stack.
+			name: "capability on, ssh but no forward",
 			rc: resolvedConnector{
 				Pod: cuPod(),
 				Conn: &stubConnector{
 					ssh: &domain.SSHConfig{Host: "h", User: "u"},
 				},
 			},
+			wantSkip: true,
 		},
 	}
 	for _, tt := range tests {

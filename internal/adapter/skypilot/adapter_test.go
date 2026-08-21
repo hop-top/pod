@@ -325,3 +325,17 @@ func TestParseClusterName(t *testing.T) {
 		}
 	}
 }
+
+// TestConnectorDeclaresForwarding pins the capability the display
+// stack gates on: `ssh -L` onto the cluster is a real local forward.
+func TestConnectorDeclaresForwarding(t *testing.T) {
+	conn, err := New(nil, WithRunner(&fakeRunner{})).
+		Connect(context.Background(), "cluster-1")
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+
+	if !poddomain.CanForward(conn) {
+		t.Error("CanForward = false; skypilot forwards over ssh")
+	}
+}

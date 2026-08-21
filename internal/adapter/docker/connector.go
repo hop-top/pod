@@ -9,8 +9,12 @@ import (
 	poddomain "hop.top/pod/internal/domain"
 )
 
-// Compile-time check.
-var _ poddomain.Connector = (*dockerConnector)(nil)
+// Compile-time checks. The connector forwards without SSH, so it
+// declares the capability explicitly.
+var (
+	_ poddomain.Connector     = (*dockerConnector)(nil)
+	_ poddomain.PortForwarder = (*dockerConnector)(nil)
+)
 
 // dockerConnector implements Connector via docker exec/cp.
 // Not SSH-capable; SSHConfig returns nil.
@@ -106,6 +110,10 @@ func (c *dockerConnector) Forward(
 	}
 	return &processCloser{cmd: cmd}, nil
 }
+
+// CanForward reports true: Forward binds a real local port with
+// socat, independently of SSH.
+func (c *dockerConnector) CanForward() bool { return true }
 
 func (c *dockerConnector) SSHConfig() *poddomain.SSHConfig {
 	return nil

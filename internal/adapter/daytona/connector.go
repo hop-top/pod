@@ -103,8 +103,14 @@ func (c *daytonaConnector) Forward(
 	return &processCloser{cmd: cmd}, nil
 }
 
+// CanForward reports true: Forward runs `daytona workspace
+// forward`, which binds the local port.
+func (c *daytonaConnector) CanForward() bool { return true }
+
 func (c *daytonaConnector) SSHConfig() *poddomain.SSHConfig {
 	return &poddomain.SSHConfig{
 		Host: c.workspace,
 	}
 }
+
+var _ poddomain.PortForwarder = (*daytonaConnector)(nil)

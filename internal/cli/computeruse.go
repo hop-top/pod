@@ -231,18 +231,17 @@ func (d *sshDisplayDriver) Down(
 // computerUseSkipReason explains why a pod with the capability gets no
 // display stack, or "" when the stack should be managed.
 //
-// The check is the transport's, not the provider's: a nil SSHConfig is
-// what "no forward" actually looks like at the point of use, and
-// gating on an adapter name list would silently miss any future
-// adapter with the same shape.
+// The check is the transport's, not the provider's: the connector
+// declares whether it forwards, and gating on an adapter name list
+// would silently miss any future adapter with the same shape.
 func computerUseSkipReason(r resolvedConnector) string {
 	if r.Pod == nil || !r.Pod.Spec.ComputerUse {
 		return ""
 	}
 	if !r.CanTunnel() {
 		return fmt.Sprintf(
-			"pod %q runs on the %q provider, which has no SSH "+
-				"transport to forward the view through",
+			"pod %q runs on the %q provider, which cannot forward "+
+				"the view to a local port",
 			r.Pod.Name, r.Pod.Spec.Provider)
 	}
 	return ""
