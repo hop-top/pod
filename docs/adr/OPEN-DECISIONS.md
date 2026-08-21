@@ -150,12 +150,30 @@ Decisions that need to be made before or during implementation.
   Still open, and split out below: getting the agent binary onto
   the pod, and whose credentials it runs under.
   See [ADR-014](adr-014-screenshare-view-only.md).
-- [ ] **Agent provisioning on the pod.** Pod-side exec runs a
+- [~] **Agent provisioning on the pod.** PARTIALLY CLOSED — the
+  image-shipped half is decided, the operator-supplied half is not.
+  Pod-side exec runs a
   command; it does not install one. How does an agent binary get
   onto the pod — baked into the image, pushed at start, fetched by
   the pod — and whose credentials does it run under once there?
   The exec path is indifferent to the answer, which is why it
   shipped without one.
+  **Answered for a process that ships with the image:** baked in at
+  build time, running as the image's own unprivileged user, started
+  through `Connector.Exec`. The showcase's `news-assistant` is the
+  worked example — `COPY` in `examples/showcase/Dockerfile`, run by
+  `cli.App.StartOnDisplay`, with none of the operator's credentials
+  reaching the pod. Uploading at start was rejected: it makes the
+  agent a runtime dependency of the operator's filesystem, so a pod
+  nobody uploaded to has a display and nothing to draw on it, and the
+  version on the pod depends on who ran the command last. Writing it
+  through `Exec` was rejected as quoting-fragile and invisible to the
+  image's version pinning.
+  **Still open for an operator-supplied agent binary** — one not
+  shippable in the image, plausibly needing the operator's own
+  credentials. Nothing has been decided about uploading that, pinning
+  it, or whose identity it assumes once running. Closing this entry
+  needs that half.
 - [ ] **Idle reaping without a verb.** The idle timeout is swept
   on `pod start`, because pod runs no daemon. An idle viewer
   therefore survives until something walks past. If that latency

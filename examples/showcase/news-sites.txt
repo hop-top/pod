@@ -1,9 +1,45 @@
 # Sites the showcase assistant browses. One URL per line; blank lines
 # and lines starting with # are ignored. Nothing in the image reads
-# this file automatically — it is the list the driving agent is
-# pointed at, kept in the image so the showcase is reproducible
-# without passing a list in every time.
+# this file automatically — it is the list the assistant is pointed at,
+# kept in the image so the showcase is reproducible without passing a
+# list in every time. internal/newsroom validates topics.yaml against
+# it, so a topic can only name a URL that appears here.
+#
+# EVERY ENTRY WAS CHECKED AGAINST ITS robots.txt on 2026-08-21, with
+# the showcase's own User-Agent, from the pod itself. That check is the
+# entry criterion for this file, and it is not a formality: it removed
+# half of the original list. What each site says today:
+#
+#   news.ycombinator.com  User-agent: * allows /, asks Crawl-delay: 30.
+#                         The assistant honours the 30s, which is why a
+#                         demo run is slower than the 12s dwell alone.
+#   lite.cnn.com          no robots.txt (HTTP 404). RFC 9309 says an
+#                         unavailable robots.txt means unrestricted, so
+#                         this is allowed by the standard rather than
+#                         by an explicit Allow.
+#   legiblenews.com       disallows only /articles/; the front page is
+#                         permitted. 13 KB of HTML, the lightest source
+#                         here.
+#   apnews.com            a bare `Disallow:` (which permits everything)
+#                         plus specific path denials that do not cover
+#                         /. Heavy for a text demo at ~2 MB, but it is
+#                         genuinely allowed and it renders.
+#
+# REMOVED, and why — both were in the first draft of this showcase and
+# both are off the list because they say not to:
+#
+#   lobste.rs      "User-agent: * / Crawl-delay: 1 / Disallow: /", and
+#                  its own robots.txt comment asks people to stop
+#                  "respecting" robots.txt and start actually following
+#                  it. Following it means not browsing it here.
+#   text.npr.org   "User-agent: * / Disallow: /". Unambiguous.
+#
+# The assistant would have skipped both at runtime anyway — it checks
+# robots.txt before every navigation — but shipping a source list whose
+# entries are half unreachable would make the demo look broken and
+# would misrepresent what these sites permit. If you add a source, run
+# the same check first.
 https://news.ycombinator.com/
-https://lobste.rs/
-https://text.npr.org/
 https://lite.cnn.com/
+https://legiblenews.com/
+https://apnews.com/

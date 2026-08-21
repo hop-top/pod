@@ -42,6 +42,16 @@ FROM debian:trixie-slim
 #                                             it is installed but not
 #                                             usable under the default
 #                                             docker seccomp profile
+#   curl                        curl          news-assistant fetches
+#                                             robots.txt before it
+#                                             browses anything
+#   xdotool                     xdotool       news-assistant waits for
+#                                             the browser window and
+#                                             reads its title; without
+#                                             it a navigation sent too
+#                                             early starts a SECOND
+#                                             browser instead of
+#                                             steering the first
 #
 # Both backends ship, not just the preferred one: BackendAuto probes
 # in preference order and takes the first complete set, so carrying
@@ -71,6 +81,8 @@ ARG NOVNC_VERSION=1:1.6.0-2
 ARG SOCAT_VERSION=1.8.0.3-1
 ARG CHROMIUM_VERSION=151.0.7922.169-1~deb13u1
 ARG X11_UTILS_VERSION=7.7+7
+ARG CURL_VERSION=8.14.1-2+deb13u4
+ARG XDOTOOL_VERSION=1:3.20160805.1-5.1
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -84,6 +96,8 @@ RUN apt-get update \
       socat=${SOCAT_VERSION} \
       chromium=${CHROMIUM_VERSION} \
       chromium-sandbox=${CHROMIUM_VERSION} \
+      curl=${CURL_VERSION} \
+      xdotool=${XDOTOOL_VERSION} \
       ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
@@ -113,8 +127,33 @@ ENV HOME=/home/pod
 # exec'ing in by hand from having to export it.
 ENV DISPLAY=:1
 
-COPY --chown=pod:pod run-chromium.sh /usr/local/bin/run-chromium
-COPY --chown=pod:pod news-sites.txt /home/pod/news-sites.txt
+# The assistant is BAKED IN, not uploaded. That is the answer this
+# showcase gives to docs/adr/OPEN-DECISIONS.md, "Agent provisioning on
+# the pod", for the scripted case:
+#
+#   how it gets there   in the image, at build time
+#   whose credentials   the image's own unprivileged `pod` user; the
+#                       operator's credentials never reach the pod
+#   what runs it        `pod start` execs it through
+#                       cli.App.StartOnDisplay -> Connector.Exec
+#
+# Baking beats uploading here because Connector.Upload would make the
+# assistant a runtime dependency of the operator's filesystem — a pod
+# that had never been uploaded to would have a display and nothing to
+# draw on it, and the version on the pod would depend on who ran the
+# command last. In the image it is pinned alongside the Chromium it
+# drives. This resolves the question for a script that ships with the
+# image; it does NOT resolve it for an agent binary the operator builds
+# themselves. See README.md.
+#
+# --chmod=0755 rather than relying on the checkout's mode bits: a
+# clone, an archive, or a Windows working tree can all deliver these
+# without the exec bit, and the failure lands at `pod start` time as an
+# exec format error rather than at build time.
+COPY --chown=pod:pod --chmod=0755 run-chromium.sh /usr/local/bin/run-chromium
+COPY --chown=pod:pod --chmod=0755 news-assistant.sh /usr/local/bin/news-assistant
+COPY --chown=pod:pod --chmod=0644 news-sites.txt /home/pod/news-sites.txt
+COPY --chown=pod:pod --chmod=0644 topics.yaml /home/pod/topics.yaml
 
 # Block forever so `docker run -d` leaves a container to exec into.
 # `sleep infinity` is the whole job: this image is a place to run
