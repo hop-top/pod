@@ -109,12 +109,16 @@ type sshDisplayDriver struct {
 	// pub is the event bus. Nil is supported — cmd/pod wires a nil
 	// publisher today — and computeruse.Publish absorbs it.
 	pub computeruse.Publisher
-	// tunnels holds the closers for forwards this driver opened. A
-	// CLI invocation builds one driver and exits, so this matters
-	// only when one command both opens and closes a forward; the
-	// forward a `pod start` leaves behind is reclaimed by the
-	// operating system when the process goes, and the session record
-	// — not this map — is what a later command reads.
+	// tunnels holds the closers for forwards this driver opened,
+	// which covers only the case where one command both opens and
+	// closes a forward.
+	//
+	// A forward `pod start` leaves behind is NOT reclaimed when that
+	// process exits — this comment used to claim it was, and the
+	// observed behaviour is the opposite: the socat carrying it is
+	// reparented to PID 1 and goes on holding the local port after
+	// the pod is stopped and destroyed. So the session record carries
+	// the forward's pid, and Down kills it when this map cannot.
 	tunnels map[string]io.Closer
 }
 
@@ -180,6 +184,7 @@ func (d *sshDisplayDriver) Up(
 		LocalPort:  localPort,
 		RemotePort: stack.WebPort,
 		Display:    stack.Display,
+		ForwardPID: computeruse.ForwardPID(closer),
 		StartedAt:  now,
 		LastSeen:   now,
 	}
@@ -213,6 +218,17 @@ func (d *sshDisplayDriver) Down(
 	if closer, ok := d.tunnels[pod.ID]; ok {
 		_ = closer.Close()
 		delete(d.tunnels, pod.ID)
+	} else if sessErr == nil && sess.ForwardPID > 0 {
+		// The common case: `pod start` opened the forward and
+		// exited, so its closer is gone and the socat it left
+		// behind was reparented rather than reaped. Killing it
+		// here is what keeps the local port from being held by a
+		// tunnel to a pod that is being torn down.
+		// A forward that will not die is not a reason to fail the
+		// teardown: the same rule that keeps a stuck display from
+		// failing `pod stop` applies here, and the record is
+		// cleared below either way.
+		_ = computeruse.KillForward(sess.ForwardPID)
 	}
 
 	teardownErr := d.prov.Teardown(ctx, pod, conn)

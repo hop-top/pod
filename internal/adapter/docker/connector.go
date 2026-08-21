@@ -78,6 +78,16 @@ type processCloser struct {
 	cmd *exec.Cmd
 }
 
+// ForwardPID reports the socat process carrying the forward, so a
+// later command can stop a tunnel this process did not open. Without
+// it the forward outlives `pod start` and holds the local port.
+func (pc *processCloser) ForwardPID() int {
+	if pc.cmd == nil || pc.cmd.Process == nil {
+		return 0
+	}
+	return pc.cmd.Process.Pid
+}
+
 func (pc *processCloser) Close() error {
 	if pc.cmd.Process != nil {
 		_ = pc.cmd.Process.Kill()

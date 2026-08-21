@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -416,5 +417,58 @@ func TestSSHDriverPublishesNoStoppedWithoutSession(t *testing.T) {
 	}
 	if len(pub.Topics) != 0 {
 		t.Errorf("published %v for a pod with no session", pub.Topics)
+	}
+}
+
+// TestSSHDriverDownKillsAForwardItDidNotOpen pins the leak fix: the
+// usual shape is one process opening the forward and a LATER one
+// tearing it down, so the in-memory closer map is empty and the
+// recorded pid is the only handle on the socat still holding the port.
+func TestSSHDriverDownKillsAForwardItDidNotOpen(t *testing.T) {
+	// A real process that outlives its parent, standing in for the
+	// reparented socat.
+	proc := exec.Command("sleep", "30")
+	if err := proc.Start(); err != nil {
+		t.Fatalf("spawn: %v", err)
+	}
+	pid := proc.Process.Pid
+	t.Cleanup(func() { _ = proc.Process.Kill(); _, _ = proc.Process.Wait() })
+
+	client := &fakeStackClient{Live: true}
+	d := sshDriver(t, client)
+	pod := cuDomainPod()
+
+	// A session recorded by an earlier command: no closer in the
+	// map, only the pid on disk.
+	if err := d.store.Save(computeruse.Session{
+		ID:         "sess-1",
+		PodID:      pod.ID,
+		PodName:    pod.Name,
+		Mode:       computeruse.ModeGUI,
+		LocalPort:  62089,
+		RemotePort: 6080,
+		Display:    1,
+		ForwardPID: pid,
+		StartedAt:  time.Now().UTC(),
+		LastSeen:   time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
+
+	if err := d.Down(
+		context.Background(), pod, tunnelConnFor(client),
+		computeruse.ReasonPodStopped,
+	); err != nil {
+		t.Fatalf("Down: %v", err)
+	}
+
+	// The forward must be gone. Wait() reaps it; a still-running
+	// process would keep holding the local port.
+	done := make(chan error, 1)
+	go func() { _, err := proc.Process.Wait(); done <- err }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Down left the forward running; the local port leaks")
 	}
 }

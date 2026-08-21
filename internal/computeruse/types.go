@@ -110,13 +110,18 @@ func (s Stack) DisplayEnv() string {
 // Session is one viewer watching a pod, persisted locally so a later
 // command can report it, reuse its tunnel, or reap it when idle.
 type Session struct {
-	ID         string    `json:"id"`
-	PodID      string    `json:"pod_id"`
-	PodName    string    `json:"pod_name"`
-	Mode       Mode      `json:"mode"`
-	LocalPort  int       `json:"local_port"`
-	RemotePort int       `json:"remote_port"`
-	Display    int       `json:"display"`
+	ID         string `json:"id"`
+	PodID      string `json:"pod_id"`
+	PodName    string `json:"pod_name"`
+	Mode       Mode   `json:"mode"`
+	LocalPort  int    `json:"local_port"`
+	RemotePort int    `json:"remote_port"`
+	Display    int    `json:"display"`
+	// ForwardPID is the local process carrying the forward, or 0
+	// when the transport's forward is not an addressable process.
+	// It is recorded because the forward outlives the `pod start`
+	// that opened it: a later `pod stop` has nothing else to kill.
+	ForwardPID int       `json:"forward_pid,omitempty"`
 	StartedAt  time.Time `json:"started_at"`
 	LastSeen   time.Time `json:"last_seen"`
 }
