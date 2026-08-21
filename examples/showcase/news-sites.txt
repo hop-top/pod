@@ -1,0 +1,9 @@
+# Sites the showcase assistant browses. One URL per line; blank lines
+# and lines starting with # are ignored. Nothing in the image reads
+# this file automatically — it is the list the driving agent is
+# pointed at, kept in the image so the showcase is reproducible
+# without passing a list in every time.
+https://news.ycombinator.com/
+https://lobste.rs/
+https://text.npr.org/
+https://lite.cnn.com/
