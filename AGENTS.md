@@ -34,6 +34,7 @@ internal/
   top/           # live resource monitoring
   launch/        # tool launcher (IDE + agent)
   naming/        # dict + format token system
+  newsroom/      # showcase topic config -> pod-side ProcessSpec
   domain/        # pod types, adapters, bootstrap
   adapter/       # mock, skypilot, sshonly, daytona, e2b
   spec/          # YAML spec loader
