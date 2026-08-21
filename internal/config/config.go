@@ -21,28 +21,42 @@ import (
 
 // Key constants for dot-separated config paths.
 const (
-	KeyNameDict  = "pod.name.dict"
-	KeyNameFmt   = "pod.name.fmt"
+	KeyNameDict   = "pod.name.dict"
+	KeyNameFmt    = "pod.name.fmt"
 	KeyLaunchTool = "launch.tool"
-	KeyVLLMBuild = "vllm.build"
-	KeyEnvSync   = "env.sync"
+	KeyVLLMBuild  = "vllm.build"
+	KeyEnvSync    = "env.sync"
+
+	// KeyComputerUseEnabled controls whether new pods get the
+	// computer-use capability by default.
+	KeyComputerUseEnabled = "computer-use.enabled"
+	// KeyComputerUseIdleTimeout is how many seconds an idle
+	// viewer session survives before teardown.
+	KeyComputerUseIdleTimeout = "computer-use.idle-timeout"
+	// KeyComputerUsePort is the local port for the forwarded
+	// viewer; 0 means auto-pick.
+	KeyComputerUsePort = "computer-use.port"
 )
 
 // defaults maps each config key to its default value.
 var defaults = map[string]string{
-	KeyNameDict:  "docker",
-	KeyNameFmt:   "%name%",
-	KeyLaunchTool: "-",
-	KeyVLLMBuild: "release",
-	KeyEnvSync:   "false",
+	KeyNameDict:               "docker",
+	KeyNameFmt:                "%name%",
+	KeyLaunchTool:             "-",
+	KeyVLLMBuild:              "release",
+	KeyEnvSync:                "false",
+	KeyComputerUseEnabled:     "false",
+	KeyComputerUseIdleTimeout: "1800",
+	KeyComputerUsePort:        "0",
 }
 
 // Config is the YAML-serialisable pod configuration.
 type Config struct {
-	Pod     podSection     `yaml:"pod,omitempty"`
-	Launch  launchSection  `yaml:"launch,omitempty"`
-	VLLM    vllmSection    `yaml:"vllm,omitempty"`
-	Env     envSection     `yaml:"env,omitempty"`
+	Pod         podSection         `yaml:"pod,omitempty"`
+	Launch      launchSection      `yaml:"launch,omitempty"`
+	VLLM        vllmSection        `yaml:"vllm,omitempty"`
+	Env         envSection         `yaml:"env,omitempty"`
+	ComputerUse computerUseSection `yaml:"computer-use,omitempty"`
 }
 
 type podSection struct {
@@ -64,6 +78,15 @@ type vllmSection struct {
 
 type envSection struct {
 	Sync string `yaml:"sync,omitempty"`
+}
+
+// computerUseSection holds the view-only display settings.
+// Numeric values are stored as strings, like every other key;
+// read them through GetInt.
+type computerUseSection struct {
+	Enabled     string `yaml:"enabled,omitempty"`
+	IdleTimeout string `yaml:"idle-timeout,omitempty"`
+	Port        string `yaml:"port,omitempty"`
 }
 
 // configDir returns the XDG config directory for pod.
@@ -117,6 +140,11 @@ func applyDefaults() *Config {
 		Launch: launchSection{Tool: defaults[KeyLaunchTool]},
 		VLLM:   vllmSection{Build: defaults[KeyVLLMBuild]},
 		Env:    envSection{Sync: defaults[KeyEnvSync]},
+		ComputerUse: computerUseSection{
+			Enabled:     defaults[KeyComputerUseEnabled],
+			IdleTimeout: defaults[KeyComputerUseIdleTimeout],
+			Port:        defaults[KeyComputerUsePort],
+		},
 	}
 }
 
@@ -205,6 +233,12 @@ func getField(cfg *Config, key string) (string, bool) {
 		return cfg.VLLM.Build, true
 	case KeyEnvSync:
 		return cfg.Env.Sync, true
+	case KeyComputerUseEnabled:
+		return cfg.ComputerUse.Enabled, true
+	case KeyComputerUseIdleTimeout:
+		return cfg.ComputerUse.IdleTimeout, true
+	case KeyComputerUsePort:
+		return cfg.ComputerUse.Port, true
 	default:
 		return "", false
 	}
@@ -223,14 +257,29 @@ func setField(cfg *Config, key, value string) error {
 	case KeyVLLMBuild:
 		cfg.VLLM.Build = value
 	case KeyEnvSync:
-		// Validate boolean.
-		v := strings.ToLower(value)
-		if v != "true" && v != "false" {
-			return fmt.Errorf(
-				"invalid boolean value for %q: %q",
-				key, value)
+		v, err := parseBoolValue(key, value)
+		if err != nil {
+			return err
 		}
 		cfg.Env.Sync = v
+	case KeyComputerUseEnabled:
+		v, err := parseBoolValue(key, value)
+		if err != nil {
+			return err
+		}
+		cfg.ComputerUse.Enabled = v
+	case KeyComputerUseIdleTimeout:
+		v, err := parseNonNegativeIntValue(key, value)
+		if err != nil {
+			return err
+		}
+		cfg.ComputerUse.IdleTimeout = v
+	case KeyComputerUsePort:
+		v, err := parseNonNegativeIntValue(key, value)
+		if err != nil {
+			return err
+		}
+		cfg.ComputerUse.Port = v
 	default:
 		return fmt.Errorf(
 			"unknown config key: %q", key)
@@ -238,9 +287,40 @@ func setField(cfg *Config, key, value string) error {
 	return nil
 }
 
+// parseBoolValue normalises a bool-ish setting to "true"/"false"
+// and rejects anything else.
+func parseBoolValue(key, value string) (string, error) {
+	v := strings.ToLower(value)
+	if v != "true" && v != "false" {
+		return "", fmt.Errorf(
+			"invalid boolean value for %q: %q (want true or false)",
+			key, value)
+	}
+	return v, nil
+}
+
+// parseNonNegativeIntValue normalises an integer setting and
+// rejects non-numeric or negative input.
+func parseNonNegativeIntValue(key, value string) (string, error) {
+	n, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil {
+		return "", fmt.Errorf(
+			"invalid integer value for %q: %q", key, value)
+	}
+	if n < 0 {
+		return "", fmt.Errorf(
+			"invalid value for %q: %q must not be negative",
+			key, value)
+	}
+	return strconv.Itoa(n), nil
+}
+
 // allFields returns every config key-value pair.
 func allFields(cfg *Config) [][2]string {
 	return [][2]string{
+		{KeyComputerUseEnabled, cfg.ComputerUse.Enabled},
+		{KeyComputerUseIdleTimeout, cfg.ComputerUse.IdleTimeout},
+		{KeyComputerUsePort, cfg.ComputerUse.Port},
 		{KeyEnvSync, cfg.Env.Sync},
 		{KeyLaunchTool, cfg.Launch.Tool},
 		{KeyNameDict, cfg.Pod.Name.Dict},
@@ -256,4 +336,18 @@ func GetBool(key string) (bool, error) {
 		return false, err
 	}
 	return strconv.ParseBool(v)
+}
+
+// GetInt is a convenience for reading integer config values.
+func GetInt(key string) (int, error) {
+	v, err := Get(key)
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return 0, fmt.Errorf(
+			"invalid integer value for %q: %q", key, v)
+	}
+	return n, nil
 }
