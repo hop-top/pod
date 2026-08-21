@@ -70,6 +70,12 @@
       "dry_run_supported": true,
       "flags": [
         {
+          "name": "computer-use",
+          "type": "bool",
+          "description": "Provision a virtual display an agent can drive",
+          "default": "false"
+        },
+        {
           "name": "cpu",
           "type": "int",
           "description": "Number of vCPUs",
@@ -157,9 +163,21 @@
           "description": "target model name (resolves pod automatically)"
         },
         {
+          "name": "no-open",
+          "type": "bool",
+          "description": "viewer: print the view URL instead of opening a browser",
+          "default": "false"
+        },
+        {
           "name": "pod",
           "type": "string",
           "description": "explicit pod name"
+        },
+        {
+          "name": "terminal",
+          "type": "bool",
+          "description": "viewer: attach read-only to the agent's tmux session",
+          "default": "false"
         }
       ]
     },
