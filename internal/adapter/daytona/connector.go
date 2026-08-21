@@ -95,12 +95,23 @@ func (pc *processCloser) Close() error {
 
 // Forward delegates to the daytona CLI.
 //
-// UNVERIFIED: whether `daytona workspace forward` binds loopback or
-// every interface is not determinable from this repo, and the docker
-// adapter's own forward was found accepting LAN connections until it
-// was pinned (see listenAddress in the docker adapter). If this path
-// is ever used to carry a computer-use view, confirm the bind address
-// before trusting it.
+// BROKEN against Daytona CLI v0.205.1: `daytona workspace forward`
+// does not exist. The CLI was rebuilt around sandboxes and the whole
+// `workspace` noun is gone, so every command this adapter shells out
+// to fails with "unknown command". Verified against an installed
+// v0.205.1, not inferred.
+//
+// There is no local port-forward in the new CLI at all. The nearest
+// is `daytona preview-url`, which returns a signed REMOTE url for a
+// sandbox port — the opposite of a loopback forward, and something
+// ADR-014's no-public-ports rule would have to rule on before it
+// could carry a view.
+//
+// CanForward therefore advertises a capability this adapter cannot
+// deliver on that CLI. The bind address is moot until the adapter is
+// ported; when it is, confirm it binds loopback, because the docker
+// adapter's forward accepted LAN connections until it was pinned
+// (see listenAddress in the docker adapter).
 func (c *daytonaConnector) Forward(
 	ctx context.Context,
 	localPort, remotePort int,

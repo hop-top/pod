@@ -357,7 +357,19 @@ func assertContains(
 }
 
 // TestConnectorDeclaresForwarding pins the capability the display
-// stack gates on: `daytona workspace forward` binds the local port.
+// stack gates on.
+//
+// It asserts what the adapter CLAIMS, not what it can currently do:
+// `daytona workspace forward` does not exist in Daytona CLI v0.205.1,
+// where the `workspace` noun was replaced by sandboxes, so this
+// capability is unmet against that CLI. The assertion stays as-is
+// because flipping it is a decision about whether to port the adapter
+// or stop advertising forwarding, not a test fix — see the note on
+// daytonaConnector.Forward.
+//
+// Nothing here executes a daytona binary: the runner is a fake that
+// records argv, which is why this suite stayed green through the
+// upstream rename.
 func TestConnectorDeclaresForwarding(t *testing.T) {
 	conn, err := New(WithRunner(&fakeRunner{})).
 		Connect(context.Background(), "ws-123")
