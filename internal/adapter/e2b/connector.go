@@ -82,7 +82,13 @@ func (c *e2bConnector) Forward(
 	)
 }
 
+// CanForward reports false: Forward is unimplemented, so there is
+// no local port to hand anyone.
+func (c *e2bConnector) CanForward() bool { return false }
+
 // SSHConfig returns nil; E2B is not SSH-capable.
 func (c *e2bConnector) SSHConfig() *poddomain.SSHConfig {
 	return nil
 }
+
+var _ poddomain.PortForwarder = (*e2bConnector)(nil)

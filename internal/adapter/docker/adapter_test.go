@@ -417,3 +417,22 @@ func TestGPURuntimeCheck_NvidiaPresent(t *testing.T) {
 	a.checkGPURuntime(context.Background())
 	// No assertion beyond no-panic; nvidia is present.
 }
+
+// TestConnectorDeclaresForwarding pins the capability the display
+// stack gates on. The docker connector forwards through socat with
+// no SSH at all, and an earlier rule that asked for SSHConfig
+// instead skipped its display stack silently.
+func TestConnectorDeclaresForwarding(t *testing.T) {
+	conn, err := New(WithRunner(&fakeRunner{})).
+		Connect(context.Background(), "deadbeef")
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+
+	if conn.SSHConfig() != nil {
+		t.Error("docker connector should report a nil SSHConfig")
+	}
+	if !poddomain.CanForward(conn) {
+		t.Error("CanForward = false; docker forwards via socat")
+	}
+}

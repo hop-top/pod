@@ -182,8 +182,14 @@ func (a *App) viewerLauncher(cmd *cobra.Command) *launch.ViewerLauncher {
 
 // podSSHConfig opens a transport to the pod and returns its SSH
 // details, or nil when the pod's adapter carries none. A nil result
-// is the marker every view path gates on: both views are the SSH
-// connection and nothing else (ADR-005).
+// is what the terminal view gates on: the read-only tmux attach is
+// an SSH connection and nothing else (ADR-005).
+//
+// It asks for SSH rather than for forwarding on purpose. The two
+// questions came apart once the docker adapter started forwarding
+// through socat: docker can serve the GUI view and still has no
+// shell to attach tmux over, so answering the GUI's question here
+// would have the terminal view claim a transport it cannot use.
 func (a *App) podSSHConfig(pod *domain.Pod) *domain.SSHConfig {
 	adapter, err := a.Comp.Registry.Get(pod.Spec.Provider)
 	if err != nil {
@@ -191,9 +197,6 @@ func (a *App) podSSHConfig(pod *domain.Pod) *domain.SSHConfig {
 	}
 	conn, err := adapter.Connect(context.Background(), pod.ID)
 	if err != nil || conn == nil {
-		return nil
-	}
-	if !computeruse.CanTunnel(conn) {
 		return nil
 	}
 	return conn.SSHConfig()

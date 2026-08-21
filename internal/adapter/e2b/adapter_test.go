@@ -537,3 +537,24 @@ func TestConnector_Forward_NotSupported(
 		t.Error("expected nil closer")
 	}
 }
+
+// TestConnectorRefusesForwarding pins e2b as incapable. Forward is
+// unimplemented, so declaring the capability would promise a view
+// the SDK cannot deliver.
+func TestConnectorRefusesForwarding(t *testing.T) {
+	a, err := New(newFakeClient())
+	if err != nil {
+		t.Fatalf("new: %v", err)
+	}
+	conn, err := a.Connect(context.Background(), "sbx-1")
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+
+	if poddomain.CanForward(conn) {
+		t.Error("CanForward = true; e2b Forward is unimplemented")
+	}
+	if _, err := conn.Forward(context.Background(), 16080, 6080); err == nil {
+		t.Error("Forward succeeded; expected the unsupported error")
+	}
+}

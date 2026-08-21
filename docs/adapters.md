@@ -211,18 +211,36 @@ the terminal view (`pod launch viewer --terminal`) needs only
 tmux over SSH. See
 [ADR-014](adr/adr-014-screenshare-view-only.md).
 
-| Adapter  | GUI display                       | Terminal view |
-|----------|-----------------------------------|---------------|
-| SkyPilot | Full                              | Full          |
-| SSH-only | Full                              | Full          |
-| Daytona  | Full (persistent workspace)       | Full          |
-| Docker   | Image-dependent (needs X11 libs)  | Full          |
-| E2B      | Unsupported (ephemeral) — errors  | Full          |
-| Mock     | Simulated                         | Simulated     |
+The two views ask different things of an adapter, and the answers
+come apart. The GUI view needs a local port forward and nothing
+else, so its gate is the connector's `CanForward`. The terminal
+view needs a shell to attach tmux over, so its gate is a non-nil
+`SSHConfig`. Docker is the adapter where the two disagree.
+
+| Adapter  | GUI display                       | Terminal view    |
+|----------|-----------------------------------|------------------|
+| SkyPilot | Full                              | Full             |
+| SSH-only | Full                              | Full             |
+| Daytona  | Full (persistent workspace)       | Full             |
+| Docker   | Image-dependent (needs X11 libs)  | Unsupported (no SSH) |
+| E2B      | Unsupported (ephemeral) — errors  | Full             |
+| Mock     | Simulated                         | Simulated        |
+
+Docker forwards through socat and carries no SSH transport, so it
+serves the GUI view and refuses the terminal one. Its GUI entry
+stays image-dependent because the display stack still needs X11
+libraries in the image; what the adapter guarantees is the
+forward, not the packages.
 
 E2B is terminal-only for two reasons: its Desktop SDK live view
 is E2B-hosted and internet-reachable, which no-public-ports
 forbids, and the e2b connector's `Forward` is unimplemented.
+
+An adapter opts into the GUI view by implementing
+`domain.PortForwarder` and returning true. Silence means
+incapable, so a new adapter that forgets to declare the
+capability gets a refused view rather than a URL pointing at a
+port nothing serves.
 
 ## Auto-install
 

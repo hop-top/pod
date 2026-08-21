@@ -11,6 +11,7 @@ import (
 
 	"hop.top/kit/go/console/output"
 	"hop.top/pod/internal/adapter/mock"
+	"hop.top/pod/internal/computeruse"
 	"hop.top/pod/internal/domain"
 )
 
@@ -144,33 +145,98 @@ func TestResolveConnector_NilSSHConfigDoesNotPanic(t *testing.T) {
 	}
 }
 
-func TestResolvedConnector_CanTunnel(t *testing.T) {
-	tests := []struct {
-		name string
-		rc   resolvedConnector
-		want bool
-	}{
-		{"nil connector", resolvedConnector{}, false},
+// forwardingCase is one connector shape and the verdict both
+// CanTunnel spellings owe it.
+type forwardingCase struct {
+	name string
+	conn domain.Connector
+	want bool
+}
+
+// forwardingCases enumerates the shapes the rule has to separate.
+//
+// The two docker/e2b entries are the ones that matter: they are
+// the cases where "does it forward" and "does it speak SSH" give
+// opposite answers, so a table without them would pass under
+// either rule and prove nothing.
+func forwardingCases() []forwardingCase {
+	return []forwardingCase{
+		{"nil connector", nil, false},
 		{
-			"nil ssh config",
-			resolvedConnector{Conn: &stubConnector{}},
-			false,
+			// docker shape: forwards via socat, no SSH at all.
+			name: "forwards without ssh",
+			conn: &stubConnector{forwards: true},
+			want: true,
 		},
 		{
-			"ssh capable",
-			resolvedConnector{Conn: &stubConnector{
+			// e2b shape: SSH-less and Forward unimplemented.
+			name: "neither forwards nor ssh",
+			conn: &stubConnector{},
+			want: false,
+		},
+		{
+			// The old rule said true here. Forward is declared
+			// dead, so the transport is not usable for a view
+			// no matter what SSHConfig reports.
+			name: "ssh but does not forward",
+			conn: &stubConnector{
 				ssh: &domain.SSHConfig{
 					Host: "10.0.0.1", Port: 22, User: "pod",
 				},
-			}},
-			true,
+			},
+			want: false,
+		},
+		{
+			// sshonly / skypilot / daytona shape.
+			name: "ssh and forwards",
+			conn: &stubConnector{
+				ssh: &domain.SSHConfig{
+					Host: "10.0.0.1", Port: 22, User: "pod",
+				},
+				forwards: true,
+			},
+			want: true,
+		},
+		{
+			// An adapter that never opted in stays incapable
+			// even though its SSHConfig is non-nil.
+			name: "never declared the capability",
+			conn: &silentConnector{},
+			want: false,
 		},
 	}
-	for _, tt := range tests {
+}
+
+func TestResolvedConnector_CanTunnel(t *testing.T) {
+	for _, tt := range forwardingCases() {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.rc.CanTunnel(); got != tt.want {
+			rc := resolvedConnector{Conn: tt.conn}
+			if got := rc.CanTunnel(); got != tt.want {
 				t.Errorf("CanTunnel() = %v, want %v",
 					got, tt.want)
+			}
+		})
+	}
+}
+
+// TestCanTunnelDefinitionsAgree pins the two parallel spellings of
+// one idea to the same answer. cli.resolvedConnector.CanTunnel
+// delegates to computeruse.CanTunnel, and this fails the moment
+// either grows a rule of its own.
+func TestCanTunnelDefinitionsAgree(t *testing.T) {
+	for _, tt := range forwardingCases() {
+		t.Run(tt.name, func(t *testing.T) {
+			cliSide := resolvedConnector{Conn: tt.conn}.CanTunnel()
+			pkgSide := computeruse.CanTunnel(tt.conn)
+			if cliSide != pkgSide {
+				t.Errorf(
+					"resolvedConnector.CanTunnel() = %v, "+
+						"computeruse.CanTunnel() = %v",
+					cliSide, pkgSide)
+			}
+			if cliSide != tt.want {
+				t.Errorf("CanTunnel = %v, want %v",
+					cliSide, tt.want)
 			}
 		})
 	}
@@ -249,13 +315,18 @@ func TestResolveConnector_Failures(t *testing.T) {
 	}
 }
 
-// stubConnector is an SSHConfig-configurable Connector used to
-// exercise both sides of CanTunnel.
+// stubConnector is a Connector whose two capabilities are set
+// independently, so a test can build the docker shape (forwards,
+// no SSH) and the e2b shape (neither) as easily as an SSH pod.
 type stubConnector struct {
-	ssh *domain.SSHConfig
+	ssh      *domain.SSHConfig
+	forwards bool
 }
 
-var _ domain.Connector = (*stubConnector)(nil)
+var (
+	_ domain.Connector     = (*stubConnector)(nil)
+	_ domain.PortForwarder = (*stubConnector)(nil)
+)
 
 func (c *stubConnector) Exec(context.Context, string) (string, string, error) {
 	return "", "", nil
@@ -267,4 +338,132 @@ func (c *stubConnector) Forward(context.Context, int, int) (io.Closer, error) {
 	return io.NopCloser(nil), nil
 }
 
+func (c *stubConnector) CanForward() bool { return c.forwards }
+
 func (c *stubConnector) SSHConfig() *domain.SSHConfig { return c.ssh }
+
+// silentConnector implements Connector but NOT PortForwarder,
+// standing in for an adapter that never declared the capability.
+// Its SSHConfig is non-nil so that reading it as capable would
+// mean the old SSH rule had survived somewhere.
+type silentConnector struct{}
+
+var _ domain.Connector = (*silentConnector)(nil)
+
+func (c *silentConnector) Exec(context.Context, string) (string, string, error) {
+	return "", "", nil
+}
+func (c *silentConnector) Upload(context.Context, string, string) error   { return nil }
+func (c *silentConnector) Download(context.Context, string, string) error { return nil }
+
+func (c *silentConnector) Forward(context.Context, int, int) (io.Closer, error) {
+	return io.NopCloser(nil), nil
+}
+
+func (c *silentConnector) SSHConfig() *domain.SSHConfig {
+	return &domain.SSHConfig{Host: "10.0.0.9", User: "pod"}
+}
+
+// connStubAdapter hands back one fixed connector, so a test can put
+// any transport shape behind the registry lookup podSSHConfig does.
+type connStubAdapter struct {
+	provider domain.PodProvider
+	conn     domain.Connector
+}
+
+var _ domain.Adapter = (*connStubAdapter)(nil)
+
+func (a *connStubAdapter) Create(
+	context.Context, domain.PodSpec,
+) (*domain.Pod, domain.Connector, error) {
+	return nil, a.conn, nil
+}
+
+func (a *connStubAdapter) Destroy(
+	context.Context, string, domain.DestroyOpts,
+) error {
+	return nil
+}
+
+func (a *connStubAdapter) Start(
+	context.Context, string,
+) (domain.Connector, error) {
+	return a.conn, nil
+}
+
+func (a *connStubAdapter) Stop(context.Context, string) error { return nil }
+
+func (a *connStubAdapter) Connect(
+	context.Context, string,
+) (domain.Connector, error) {
+	return a.conn, nil
+}
+
+func (a *connStubAdapter) Provider() domain.PodProvider { return a.provider }
+
+// TestPodSSHConfigAsksForSSHNotForwarding keeps the terminal view
+// honest.
+//
+// The read-only tmux attach rides SSH and nothing else, so this feeder
+// must keep asking the narrow question. Since the docker adapter began
+// forwarding without SSH the two questions have different answers, and
+// gating here on forwarding would hand the terminal view a pod it
+// cannot attach to.
+func TestPodSSHConfigAsksForSSHNotForwarding(t *testing.T) {
+	sshCfg := &domain.SSHConfig{Host: "10.0.0.1", Port: 22, User: "pod"}
+
+	tests := []struct {
+		name    string
+		conn    domain.Connector
+		wantSSH bool
+	}{
+		{
+			// docker shape: forwards, no shell to attach over.
+			name:    "forwards but has no ssh",
+			conn:    &stubConnector{forwards: true},
+			wantSSH: false,
+		},
+		{
+			// sshonly shape: the terminal view's home ground.
+			name:    "ssh and forwards",
+			conn:    &stubConnector{ssh: sshCfg, forwards: true},
+			wantSSH: true,
+		},
+		{
+			// SSH is enough for tmux even where the GUI is not
+			// on offer, so this must not be filtered out by the
+			// forwarding rule.
+			name:    "ssh but does not forward",
+			conn:    &stubConnector{ssh: sshCfg},
+			wantSSH: true,
+		},
+		{
+			name:    "neither",
+			conn:    &stubConnector{},
+			wantSSH: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			comp := testComponents(t)
+			comp.Registry.Register(&connStubAdapter{
+				provider: domain.ProviderDocker,
+				conn:     tt.conn,
+			})
+			app := &App{Comp: comp}
+
+			got := app.podSSHConfig(&domain.Pod{
+				ID:   "pod_1",
+				Name: "rig",
+				Spec: domain.PodSpec{
+					Provider: domain.ProviderDocker,
+				},
+			})
+			if (got != nil) != tt.wantSSH {
+				t.Errorf("podSSHConfig() = %v, want non-nil = %v",
+					got, tt.wantSSH)
+			}
+		})
+	}
+}

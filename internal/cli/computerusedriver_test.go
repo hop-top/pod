@@ -88,9 +88,13 @@ func sshDriver(
 	}
 }
 
+// tunnelConn is the sshonly shape: SSH details plus a working
+// forward. Both are needed — the driver gates the tunnel on
+// forwarding and reaches for SSHConfig to run the stack.
 func tunnelConn() domain.Connector {
 	return &stubConnector{
-		ssh: &domain.SSHConfig{Host: "10.0.0.1", Port: 22, User: "pod"},
+		ssh:      &domain.SSHConfig{Host: "10.0.0.1", Port: 22, User: "pod"},
+		forwards: true,
 	}
 }
 

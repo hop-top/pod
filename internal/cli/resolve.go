@@ -7,6 +7,7 @@ import (
 
 	"hop.top/kit/go/console/output"
 	kitdomain "hop.top/kit/go/runtime/domain"
+	"hop.top/pod/internal/computeruse"
 	"hop.top/pod/internal/domain"
 )
 
@@ -66,18 +67,24 @@ func findByName(
 // name it in output.
 //
 // Conn.SSHConfig() MAY be nil: not every adapter is SSH-capable
-// (the mock adapter never is). Callers that need a tunnel MUST
-// gate on CanTunnel rather than dereferencing SSHConfig.
+// (the mock adapter never is, and the docker adapter forwards
+// without one). Callers that need a tunnel MUST gate on
+// CanTunnel rather than dereferencing SSHConfig; callers that
+// need SSH itself — `pod ssh`, the read-only tmux attach — check
+// SSHConfig, which is the narrower question.
 type resolvedConnector struct {
 	Pod  *domain.Pod
 	Conn domain.Connector
 }
 
 // CanTunnel reports whether the connector can carry a port
-// forward to the local machine. False for adapters with no SSH
-// transport, where SSHConfig() is nil and Forward is a no-op.
+// forward to the local machine.
+//
+// It delegates to computeruse.CanTunnel rather than restating the
+// rule, so the CLI gate and the tunnel-opening gate cannot
+// disagree about the same connector.
 func (r resolvedConnector) CanTunnel() bool {
-	return r.Conn != nil && r.Conn.SSHConfig() != nil
+	return computeruse.CanTunnel(r.Conn)
 }
 
 // resolveConnector resolves a pod by name (or the active pod

@@ -142,7 +142,13 @@ func (c *sshConnector) Forward(
 	return &fwdCloser{cancel: cancel}, nil
 }
 
+// CanForward reports true: Forward opens an `ssh -L` local
+// forward.
+func (c *sshConnector) CanForward() bool { return true }
+
 func (c *sshConnector) SSHConfig() *poddomain.SSHConfig {
 	cfg := c.cfg
 	return &cfg
 }
+
+var _ poddomain.PortForwarder = (*sshConnector)(nil)

@@ -141,3 +141,28 @@ func TestMockAdapter_Provider(t *testing.T) {
 		t.Errorf("Provider() = %v, want mock", a.Provider())
 	}
 }
+
+// TestConnectorRefusesForwarding pins the mock as incapable of
+// carrying a view.
+//
+// This is the assertion that keeps the suite honest. Every test in
+// this repo and every conformance cassette runs on this adapter, and
+// its Forward returns a closer over no tunnel. Were it to report
+// itself capable, the display paths would attempt real work against a
+// fake transport and a green run would mean nothing.
+func TestConnectorRefusesForwarding(t *testing.T) {
+	_, conn, err := newTestAdapter().Create(
+		context.Background(),
+		poddomain.PodSpec{
+			Provider: poddomain.ProviderMock,
+			Name:     "my-rig",
+		},
+	)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	if poddomain.CanForward(conn) {
+		t.Fatal("CanForward = true; the mock forwards nothing")
+	}
+}

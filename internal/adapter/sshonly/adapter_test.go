@@ -268,3 +268,21 @@ func TestNew_NilPinger(t *testing.T) {
 		t.Fatal("expected error for nil pinger")
 	}
 }
+
+// TestConnectorDeclaresForwarding pins the capability the display
+// stack gates on: `ssh -L` is a real local forward.
+func TestConnectorDeclaresForwarding(t *testing.T) {
+	a := mustNew(t, &fakePinger{})
+	pod, _, err := a.Create(context.Background(), validSpec())
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	conn, err := a.Connect(context.Background(), pod.ID)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+
+	if !poddomain.CanForward(conn) {
+		t.Error("CanForward = false; ssh -L forwards")
+	}
+}
