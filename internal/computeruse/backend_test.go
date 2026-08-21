@@ -134,7 +134,7 @@ func TestDetectionPicksAnAvailableBackend(t *testing.T) {
 			p := NewProvisioner(client)
 
 			if _, err := p.Ensure(
-				context.Background(), testPod(), nil,
+				context.Background(), testPod(), connFake{f: client},
 			); err != nil {
 				t.Fatalf("Ensure: %v", err)
 			}
@@ -162,7 +162,7 @@ func TestPreflightFailsWithAStructuredEnvelope(t *testing.T) {
 	)}
 	p := NewProvisioner(client)
 
-	_, err := p.Ensure(context.Background(), testPod(), nil)
+	_, err := p.Ensure(context.Background(), testPod(), connFake{f: client})
 	env := envelope(t, err)
 
 	if env.Code != output.CodeNotFound {
@@ -242,11 +242,10 @@ func TestPreflightNamesTheMissingBinary(t *testing.T) {
 				hasBinaries(tt.present...)...,
 			)}
 			p := &Provisioner{
-				Client:  client,
 				Options: StackOptions{Backend: tt.backend},
 			}
 
-			_, err := p.Ensure(context.Background(), testPod(), nil)
+			_, err := p.Ensure(context.Background(), testPod(), connFake{f: client})
 			env := envelope(t, err)
 
 			if env.Code != output.CodeNotFound {
@@ -278,12 +277,11 @@ func TestPinnedBackendIsNotSubstituted(t *testing.T) {
 		hasBinaries("Xvfb", "x11vnc", "novnc_proxy")...,
 	)}
 	p := &Provisioner{
-		Client:  client,
 		Options: StackOptions{Backend: BackendTigerVNC},
 	}
 
 	if _, err := p.Ensure(
-		context.Background(), testPod(), nil,
+		context.Background(), testPod(), connFake{f: client},
 	); err == nil {
 		t.Fatal("Ensure substituted a backend the user did not pin")
 	}
@@ -322,12 +320,11 @@ func TestEnsureTwiceStartsOneServerPerBackend(t *testing.T) {
 				hasBinaries(tt.present...)...,
 			)}
 			p := &Provisioner{
-				Client:  client,
 				Options: StackOptions{Backend: tt.backend},
 			}
 			ctx := context.Background()
 
-			first, err := p.Ensure(ctx, testPod(), nil)
+			first, err := p.Ensure(ctx, testPod(), connFake{f: client})
 			if err != nil {
 				t.Fatalf("first Ensure: %v", err)
 			}
@@ -338,7 +335,7 @@ func TestEnsureTwiceStartsOneServerPerBackend(t *testing.T) {
 				Out:   "1 5901 6080\n",
 			}}
 
-			second, err := p.Ensure(ctx, testPod(), nil)
+			second, err := p.Ensure(ctx, testPod(), connFake{f: client})
 			if err != nil {
 				t.Fatalf("second Ensure: %v", err)
 			}
@@ -593,7 +590,7 @@ func TestProbeAcceptsNovncOffPath(t *testing.T) {
 	)}
 	p := NewProvisioner(client)
 	if _, err := p.Ensure(
-		context.Background(), testPod(), nil,
+		context.Background(), testPod(), connFake{f: client},
 	); err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -630,7 +627,7 @@ func TestNovncMissingStillRefuses(t *testing.T) {
 	)}
 	p := NewProvisioner(client)
 
-	_, err := p.Ensure(context.Background(), testPod(), nil)
+	_, err := p.Ensure(context.Background(), testPod(), connFake{f: client})
 	if err == nil {
 		t.Fatal("Ensure succeeded with no noVNC bridge")
 	}

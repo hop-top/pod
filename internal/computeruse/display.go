@@ -63,20 +63,28 @@ func (o StackOptions) resolve() StackOptions {
 	return o
 }
 
-// Provisioner brings the display stack up and down on a pod over SSH.
+// Provisioner brings the display stack up and down on a pod.
 //
-// Every remote command runs through SSHClient.Exec, so the package
-// never shells out itself and tests substitute a fake client.
+// Every remote command runs through domain.Connector.Exec, not
+// ssh.SSHClient, for the reason DisplayRunner already records: a
+// docker pod reaches its shell through `docker exec` and has a nil
+// SSHConfig. Reaching for SSH directly dereferenced that nil and
+// killed `pod start`, `pod stop`, and `pod destroy` outright, which
+// is the same mistake ADR-014 records for the tunnelling gate — the
+// question is whether a transport reaches the pod, never whether it
+// speaks SSH.
 type Provisioner struct {
-	// Client executes commands on the pod. Required.
-	Client ssh.SSHClient
 	// Options tunes display number, geometry, and noVNC port.
 	Options StackOptions
 }
 
 // NewProvisioner returns a Provisioner with default stack options.
-func NewProvisioner(client ssh.SSHClient) *Provisioner {
-	return &Provisioner{Client: client}
+//
+// The parameter is ignored and kept only so existing call sites
+// compile unchanged; the transport now arrives per call as the pod's
+// Connector.
+func NewProvisioner(ssh.SSHClient) *Provisioner {
+	return &Provisioner{}
 }
 
 // Ensure brings a display stack up on the pod and returns it.
@@ -90,11 +98,11 @@ func NewProvisioner(client ssh.SSHClient) *Provisioner {
 func (p *Provisioner) Ensure(
 	ctx context.Context,
 	pod *domain.Pod,
-	conn *domain.SSHConfig,
+	conn domain.Connector,
 ) (Stack, error) {
-	if p == nil || p.Client == nil {
+	if p == nil {
 		return Stack{}, fmt.Errorf(
-			"computer-use: no ssh client configured")
+			"computer-use: no provisioner configured")
 	}
 	if pod == nil {
 		return Stack{}, fmt.Errorf("computer-use: nil pod")
@@ -141,7 +149,7 @@ func (p *Provisioner) Ensure(
 func (p *Provisioner) selectBackend(
 	ctx context.Context,
 	pod *domain.Pod,
-	conn *domain.SSHConfig,
+	conn domain.Connector,
 	want Backend,
 ) (displayBackend, error) {
 	candidates := backends()
@@ -184,7 +192,7 @@ func (p *Provisioner) selectBackend(
 func (p *Provisioner) probe(
 	ctx context.Context,
 	pod *domain.Pod,
-	conn *domain.SSHConfig,
+	conn domain.Connector,
 	candidates []displayBackend,
 ) (map[string]bool, error) {
 	var names []string
@@ -213,14 +221,23 @@ func (p *Provisioner) probe(
 func (p *Provisioner) Health(
 	ctx context.Context,
 	pod *domain.Pod,
-	conn *domain.SSHConfig,
+	conn domain.Connector,
 ) (Stack, bool, error) {
-	if p == nil || p.Client == nil {
+	if p == nil {
 		return Stack{}, false, fmt.Errorf(
-			"computer-use: no ssh client configured")
+			"computer-use: no provisioner configured")
 	}
 	if pod == nil {
 		return Stack{}, false, fmt.Errorf("computer-use: nil pod")
+	}
+	// A missing transport is not an absent stack. The probe below
+	// reads any failure as "nothing is listening", which is right
+	// for a pod that answered and wrong for one that cannot be
+	// reached at all — that difference has to survive as an error.
+	if conn == nil {
+		return Stack{}, false, fmt.Errorf(
+			"computer-use: pod %q has no transport to run the "+
+				"display stack on", pod.Name)
 	}
 
 	out, err := p.exec(ctx, pod, conn, healthScript())
@@ -239,10 +256,10 @@ func (p *Provisioner) Health(
 func (p *Provisioner) Teardown(
 	ctx context.Context,
 	pod *domain.Pod,
-	conn *domain.SSHConfig,
+	conn domain.Connector,
 ) error {
-	if p == nil || p.Client == nil {
-		return fmt.Errorf("computer-use: no ssh client configured")
+	if p == nil {
+		return fmt.Errorf("computer-use: no provisioner configured")
 	}
 	if pod == nil {
 		return fmt.Errorf("computer-use: nil pod")
@@ -259,15 +276,24 @@ func (p *Provisioner) Teardown(
 	return nil
 }
 
+// exec runs one script on the pod through its Connector.
+//
+// A nil transport is refused rather than dereferenced: it is the one
+// shape that cannot reach the pod at all, and the panic it used to
+// cause reached the user as a stack trace instead of an envelope.
 func (p *Provisioner) exec(
 	ctx context.Context,
 	pod *domain.Pod,
-	conn *domain.SSHConfig,
+	conn domain.Connector,
 	script string,
 ) ([]byte, error) {
-	return p.Client.Exec(
-		ctx, pod, conn, []string{script}, ssh.ExecOptions{},
-	)
+	if conn == nil {
+		return nil, fmt.Errorf(
+			"computer-use: pod %q has no transport to run the "+
+				"display stack on", pod.Name)
+	}
+	stdout, _, err := conn.Exec(ctx, script)
+	return []byte(stdout), err
 }
 
 // healthScript prints the marker only when the display it names is

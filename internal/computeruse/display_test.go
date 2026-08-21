@@ -3,6 +3,7 @@ package computeruse
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
@@ -52,6 +53,49 @@ func (f *fakeSSHClient) Exec(
 	}
 	return []byte(f.Fallback.Out), f.Fallback.Err
 }
+
+// ExecConn is the domain.Connector shape: the provisioner reaches the
+// pod through its Connector now, so the same fake answers both.
+func (f *fakeSSHClient) ExecConn(
+	_ context.Context, script string,
+) (string, string, error) {
+	f.Commands = append(f.Commands, script)
+	for _, r := range f.Responses {
+		if strings.Contains(script, r.Match) {
+			return r.Out, "", r.Err
+		}
+	}
+	return f.Fallback.Out, "", f.Fallback.Err
+}
+
+// connFake adapts fakeSSHClient onto domain.Connector.
+type connFake struct{ f *fakeSSHClient }
+
+func (c connFake) Exec(
+	ctx context.Context, script string,
+) (string, string, error) {
+	return c.f.ExecConn(ctx, script)
+}
+
+func (connFake) Upload(context.Context, string, string) error {
+	return nil
+}
+
+func (connFake) Download(context.Context, string, string) error {
+	return nil
+}
+
+func (connFake) Close() error { return nil }
+
+func (connFake) SSHConfig() *domain.SSHConfig { return nil }
+
+func (connFake) Forward(
+	context.Context, int, int,
+) (io.Closer, error) {
+	return io.NopCloser(strings.NewReader("")), nil
+}
+
+func (connFake) CanForward() bool { return true }
 
 // countCommands reports how many recorded scripts contain substr.
 func (f *fakeSSHClient) countCommands(substr string) int {
@@ -114,7 +158,7 @@ func TestEnsureProvisionsFreshStack(t *testing.T) {
 	client := &fakeSSHClient{Responses: noStack()}
 	p := NewProvisioner(client)
 
-	stack, err := p.Ensure(context.Background(), testPod(), nil)
+	stack, err := p.Ensure(context.Background(), testPod(), connFake{f: client})
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -141,7 +185,6 @@ func TestEnsureProvisionsFreshStack(t *testing.T) {
 func TestEnsureHonoursOptions(t *testing.T) {
 	client := &fakeSSHClient{Responses: noStack()}
 	p := &Provisioner{
-		Client: client,
 		Options: StackOptions{
 			Display:  7,
 			Geometry: "1920x1080",
@@ -150,7 +193,7 @@ func TestEnsureHonoursOptions(t *testing.T) {
 		},
 	}
 
-	stack, err := p.Ensure(context.Background(), testPod(), nil)
+	stack, err := p.Ensure(context.Background(), testPod(), connFake{f: client})
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -187,7 +230,7 @@ func TestEnsureReusesLiveStack(t *testing.T) {
 	}}
 	p := NewProvisioner(client)
 
-	stack, err := p.Ensure(context.Background(), testPod(), nil)
+	stack, err := p.Ensure(context.Background(), testPod(), connFake{f: client})
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -210,7 +253,7 @@ func TestEnsureTwiceStartsOneXvnc(t *testing.T) {
 	client := &fakeSSHClient{Responses: noStack()}
 	p := NewProvisioner(client)
 
-	first, err := p.Ensure(context.Background(), testPod(), nil)
+	first, err := p.Ensure(context.Background(), testPod(), connFake{f: client})
 	if err != nil {
 		t.Fatalf("first Ensure: %v", err)
 	}
@@ -221,7 +264,7 @@ func TestEnsureTwiceStartsOneXvnc(t *testing.T) {
 		Out:   "1 5901 6080\n",
 	}}
 
-	second, err := p.Ensure(context.Background(), testPod(), nil)
+	second, err := p.Ensure(context.Background(), testPod(), connFake{f: client})
 	if err != nil {
 		t.Fatalf("second Ensure: %v", err)
 	}
@@ -252,7 +295,7 @@ func TestEnsureStartFailureIsAnError(t *testing.T) {
 	p := NewProvisioner(client)
 
 	if _, err := p.Ensure(
-		context.Background(), testPod(), nil,
+		context.Background(), testPod(), connFake{f: client},
 	); err == nil {
 		t.Fatal("Ensure succeeded despite a failed start")
 	} else if !strings.Contains(err.Error(), "my-rig") {
@@ -267,7 +310,7 @@ func TestEnsureRejectsMissingInputs(t *testing.T) {
 		pod  *domain.Pod
 	}{
 		{"nil provisioner", nil, testPod()},
-		{"nil client", &Provisioner{}, testPod()},
+		{"nil transport", &Provisioner{}, testPod()},
 		{
 			"nil pod",
 			NewProvisioner(&fakeSSHClient{}),
@@ -350,7 +393,7 @@ func TestHealth(t *testing.T) {
 			p := NewProvisioner(client)
 
 			stack, ok, err := p.Health(
-				context.Background(), testPod(), nil)
+				context.Background(), testPod(), connFake{f: client})
 			if err != nil {
 				t.Fatalf("Health: %v", err)
 			}
@@ -373,7 +416,7 @@ func TestHealthProbesTheDisplayNamedByTheMarker(t *testing.T) {
 	p := NewProvisioner(client)
 
 	if _, _, err := p.Health(
-		context.Background(), testPod(), nil,
+		context.Background(), testPod(), connFake{f: client},
 	); err != nil {
 		t.Fatalf("Health: %v", err)
 	}
@@ -393,7 +436,7 @@ func TestTeardownStopsTheStack(t *testing.T) {
 	p := NewProvisioner(client)
 
 	if err := p.Teardown(
-		context.Background(), testPod(), nil,
+		context.Background(), testPod(), connFake{f: client},
 	); err != nil {
 		t.Fatalf("Teardown: %v", err)
 	}
@@ -430,10 +473,10 @@ func TestTeardownConvergesWhenNothingRuns(t *testing.T) {
 	p := NewProvisioner(client)
 	ctx := context.Background()
 
-	if err := p.Teardown(ctx, testPod(), nil); err != nil {
+	if err := p.Teardown(ctx, testPod(), connFake{f: client}); err != nil {
 		t.Fatalf("first Teardown: %v", err)
 	}
-	if err := p.Teardown(ctx, testPod(), nil); err != nil {
+	if err := p.Teardown(ctx, testPod(), connFake{f: client}); err != nil {
 		t.Fatalf("second Teardown: %v", err)
 	}
 
@@ -453,7 +496,7 @@ func TestTeardownSurfacesFailure(t *testing.T) {
 	}
 	p := NewProvisioner(client)
 
-	err := p.Teardown(context.Background(), testPod(), nil)
+	err := p.Teardown(context.Background(), testPod(), connFake{f: client})
 	if err == nil {
 		t.Fatal("Teardown succeeded despite a transport failure")
 	}

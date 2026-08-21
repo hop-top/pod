@@ -321,6 +321,10 @@ func TestResolveConnector_Failures(t *testing.T) {
 type stubConnector struct {
 	ssh      *domain.SSHConfig
 	forwards bool
+	// stack, when set, answers Exec. The provisioner reaches the pod
+	// through the Connector, so a test that asserts on the scripts
+	// the display stack sends routes them here.
+	stack *fakeStackClient
 }
 
 var (
@@ -328,7 +332,12 @@ var (
 	_ domain.PortForwarder = (*stubConnector)(nil)
 )
 
-func (c *stubConnector) Exec(context.Context, string) (string, string, error) {
+func (c *stubConnector) Exec(
+	ctx context.Context, script string,
+) (string, string, error) {
+	if c.stack != nil {
+		return c.stack.execScript(ctx, script)
+	}
 	return "", "", nil
 }
 func (c *stubConnector) Upload(context.Context, string, string) error   { return nil }

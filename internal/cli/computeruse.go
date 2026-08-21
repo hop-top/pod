@@ -121,10 +121,20 @@ type sshDisplayDriver struct {
 func (d *sshDisplayDriver) Up(
 	ctx context.Context, pod *domain.Pod, conn domain.Connector,
 ) (computeruse.Session, bool, error) {
+	// The tunnel is checked before the stack is touched. A view is
+	// nothing but a tunnel, so a transport that cannot carry one has
+	// no display worth starting — and starting it anyway would leave
+	// an Xvnc running on the pod that nobody can ever reach.
+	if !computeruse.CanTunnel(conn) {
+		return computeruse.Session{}, false, fmt.Errorf(
+			"%w: pod %q has no forwarding transport",
+			computeruse.ErrNoTunnel, pod.Name)
+	}
+
 	// Ensure is health-check-first, so a repeat start re-forwards
 	// onto the running stack instead of racing a second Xvnc onto
 	// the same display (US-0123 scenario 2).
-	stack, err := d.prov.Ensure(ctx, pod, conn.SSHConfig())
+	stack, err := d.prov.Ensure(ctx, pod, conn)
 	if err != nil {
 		return computeruse.Session{}, false, err
 	}
@@ -205,7 +215,7 @@ func (d *sshDisplayDriver) Down(
 		delete(d.tunnels, pod.ID)
 	}
 
-	teardownErr := d.prov.Teardown(ctx, pod, conn.SSHConfig())
+	teardownErr := d.prov.Teardown(ctx, pod, conn)
 
 	// Local state is cleared even when the remote teardown failed.
 	// A record pointing at a stack that may or may not be there is

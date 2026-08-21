@@ -31,32 +31,41 @@ func (c *fakeStackClient) Connect(
 }
 
 func (c *fakeStackClient) Exec(
-	_ context.Context,
+	ctx context.Context,
 	_ *domain.Pod,
 	_ *domain.SSHConfig,
 	cmd []string,
 	_ ssh.ExecOptions,
 ) ([]byte, error) {
-	script := strings.Join(cmd, " ")
+	out, _, err := c.execScript(ctx, strings.Join(cmd, " "))
+	return []byte(out), err
+}
+
+// execScript is the Connector-shaped body: the provisioner runs the
+// display stack through domain.Connector.Exec now, so this is the path
+// the recorded scripts actually arrive on.
+func (c *fakeStackClient) execScript(
+	_ context.Context, script string,
+) (string, string, error) {
 	c.Commands = append(c.Commands, script)
 	if c.ExecErr != nil {
-		return nil, c.ExecErr
+		return "", "", c.ExecErr
 	}
 	// The binary preflight: this pod carries the TigerVNC stack, so
 	// echo back what the real probe would. Matched on the probe's own
 	// marker, not "command -v" — start scripts resolve the noVNC
 	// bridge with that too, and would be answered by mistake.
 	if strings.Contains(script, ": pod-computer-use-probe") {
-		return []byte("Xvnc\nvncpasswd\nnovnc_proxy\n"), nil
+		return "Xvnc\nvncpasswd\nnovnc_proxy\n", "", nil
 	}
 	if strings.Contains(script, "xdpyinfo") {
 		if !c.Live {
 			// A failed probe is how "no stack" reaches Ensure.
-			return nil, errors.New("no stack")
+			return "", "", errors.New("no stack")
 		}
-		return []byte("1 5901 6080\n"), nil
+		return "1 5901 6080\n", "", nil
 	}
-	return nil, nil
+	return "", "", nil
 }
 
 func (c *fakeStackClient) count(substr string) int {
@@ -93,10 +102,14 @@ func sshDriver(
 // tunnelConn is the sshonly shape: SSH details plus a working
 // forward. Both are needed — the driver gates the tunnel on
 // forwarding and reaches for SSHConfig to run the stack.
-func tunnelConn() domain.Connector {
+func tunnelConn() domain.Connector { return tunnelConnFor(nil) }
+
+// tunnelConnFor is tunnelConn with a scripted stack behind Exec.
+func tunnelConnFor(c *fakeStackClient) domain.Connector {
 	return &stubConnector{
 		ssh:      &domain.SSHConfig{Host: "10.0.0.1", Port: 22, User: "pod"},
 		forwards: true,
+		stack:    c,
 	}
 }
 
@@ -116,7 +129,7 @@ func cuDomainPod() *domain.Pod {
 func TestSSHDriverUpTwiceStartsOneXvnc(t *testing.T) {
 	client := &fakeStackClient{}
 	d := sshDriver(t, client)
-	pod, conn := cuDomainPod(), tunnelConn()
+	pod, conn := cuDomainPod(), tunnelConnFor(client)
 	ctx := context.Background()
 
 	first, reused, err := d.Up(ctx, pod, conn)
@@ -156,7 +169,7 @@ func TestSSHDriverUpTwiceStartsOneXvnc(t *testing.T) {
 func TestSSHDriverDownClearsSession(t *testing.T) {
 	client := &fakeStackClient{}
 	d := sshDriver(t, client)
-	pod, conn := cuDomainPod(), tunnelConn()
+	pod, conn := cuDomainPod(), tunnelConnFor(client)
 	ctx := context.Background()
 
 	if _, _, err := d.Up(ctx, pod, conn); err != nil {
@@ -186,7 +199,7 @@ func TestSSHDriverDownClearsSession(t *testing.T) {
 func TestSSHDriverDownClearsSessionEvenWhenTeardownFails(t *testing.T) {
 	client := &fakeStackClient{}
 	d := sshDriver(t, client)
-	pod, conn := cuDomainPod(), tunnelConn()
+	pod, conn := cuDomainPod(), tunnelConnFor(client)
 	ctx := context.Background()
 
 	if _, _, err := d.Up(ctx, pod, conn); err != nil {
@@ -225,7 +238,7 @@ func TestSSHDriverDownWithoutSessionConverges(t *testing.T) {
 func TestSSHDriverReuseTouchesSession(t *testing.T) {
 	client := &fakeStackClient{}
 	d := sshDriver(t, client)
-	pod, conn := cuDomainPod(), tunnelConn()
+	pod, conn := cuDomainPod(), tunnelConnFor(client)
 	ctx := context.Background()
 
 	if _, _, err := d.Up(ctx, pod, conn); err != nil {
@@ -288,7 +301,8 @@ func TestSSHDriverUpReportsProvisionFailure(t *testing.T) {
 	d := sshDriver(t, client)
 	pod := cuDomainPod()
 
-	sess, reused, err := d.Up(context.Background(), pod, tunnelConn())
+	sess, reused, err := d.Up(
+		context.Background(), pod, tunnelConnFor(client))
 	if err == nil {
 		t.Fatal("Up hid a failing provision")
 	}
@@ -328,7 +342,7 @@ func TestSSHDriverPublishesLifecycleEvents(t *testing.T) {
 	d := sshDriver(t, client)
 	pub := &recordingPublisher{}
 	d.pub = pub
-	pod, conn := cuDomainPod(), tunnelConn()
+	pod, conn := cuDomainPod(), tunnelConnFor(client)
 	ctx := context.Background()
 
 	sess, _, err := d.Up(ctx, pod, conn)
