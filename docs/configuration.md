@@ -37,9 +37,9 @@ All keys, their types, and defaults:
 | `launch.tool`   | string | `-`       | Default tool for `pod launch`  |
 | `vllm.build`    | string | `release` | vLLM build variant             |
 | `env.sync`      | bool   | `false`   | Sync env vars to remote pod    |
-| `share.mode`    | string | `gui`     | Default mode for `pod share`   |
-| `share.idle-timeout` | int | `1800`  | Seconds before idle share teardown |
-| `share.port`    | int    | `0`       | Local noVNC port (`0` = auto)  |
+| `computer-use.enabled` | bool | `false` | Computer-use on for new pods |
+| `computer-use.idle-timeout` | int | `1800` | Seconds before idle teardown |
+| `computer-use.port` | int | `0`       | Local noVNC port (`0` = auto)  |
 
 ### YAML structure
 
@@ -54,8 +54,8 @@ vllm:
   build: release
 env:
   sync: "false"
-share:
-  mode: gui
+computer-use:
+  enabled: "false"
   idle-timeout: 1800
   port: 0
 ```

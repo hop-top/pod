@@ -1,4 +1,4 @@
-# ADR-014: Screenshare — View-Only, GUI First
+# ADR-014: Computer-Use as a Pod Capability
 
 **Status**: Accepted
 **Date**: 2026-08-20
@@ -8,28 +8,48 @@
 
 ## Decision
 
-`pod share [name|id]` is the single command group for watching
-an agent work on a pod. Two modes, one intent:
+Computer-use is a capability carried in `PodSpec`, not a
+command group. A pod either has a display its agent can drive,
+or it does not. The existing verbs act on that capability:
 
-| Mode | Flag | Transport |
-|------|------|-----------|
-| gui (default) | — | Xvfb virtual display → x11vnc → noVNC over SSH forward |
-| terminal | `--terminal` | read-only tmux attach (`tmux attach-session -r`) |
+```bash
+pod create rig --gpu H100 --computer-use  # declare capability
+pod start rig      # pod + display stack up (idempotent)
+pod show rig       # reports "computer-use: on" + local view URL
+pod launch viewer  # opens the browser onto it
+pod launch claude  # agent drives that same display
+pod stop rig       # stack down with the pod
+pod destroy rig    # torn down with the pod
+```
+
+No new top-level verb. `show` stays read-only: it reports the
+local view URL, it never opens it. Opening lives under `launch`,
+which is already write-tier and whose tool-first signature
+(ADR-007) makes `viewer` just another launchable tool.
 
 Hard constraints:
 
-- **View-only.** Enforced at the protocol level (`x11vnc
-  -viewonly`, `tmux -r`), not client UI. Interactive control is
-  a future decision, not a mode of this one.
-- **No public ports, ever.** The noVNC endpoint binds to
-  localhost on the pod and reaches the user exclusively through
-  the managed SSH local forward (reaffirms ADR-005).
-- **Solo-first.** "Share" means the pod owner watching their own
+- **View-only.** Enforced at the protocol level (`Xvnc
+  -SecurityTypes` with a view-only password, `tmux -r`), not
+  client UI. Interactive control by a second human is a future
+  decision, not a mode of this one. The agent drives the display
+  through the pod, never through the viewer.
+- **No public ports, ever.** The web endpoint binds to localhost
+  on the pod and reaches the user exclusively through the managed
+  SSH local forward (reaffirms ADR-005).
+- **Solo-first.** The viewer is the pod owner watching their own
   agent. Third-party viewers, tokens, and multi-viewer auth are
   post-1.0 (reaffirms ADR-012).
 
-Sessions register as a new `share` type (see
-[sessions](../api/sessions.md)); a share session observes a
+Two views onto the same pod:
+
+| View | Opened by | Transport |
+|------|-----------|-----------|
+| gui (default) | `pod launch viewer` | TigerVNC `Xvnc` → noVNC over SSH forward |
+| terminal | `pod launch viewer --terminal` | read-only tmux attach (`tmux attach-session -r`) |
+
+Sessions register as a `share` type (see
+[sessions](../api/sessions.md)); a viewer session observes a
 target session, it never drives one — `session.resume` does not
 apply to it.
 
@@ -37,38 +57,98 @@ apply to it.
 
 Agents increasingly do visible work: driving a browser, running
 GUI tools, iterating in a terminal. Pod could deploy the model
-and attach the tool, but the user had no way to watch the agent
-act. Screenshare closes that loop.
+and attach the tool, but the agent had no display to act on and
+the user had no way to watch it act. Computer-use closes both
+halves at once, and they are the same half: the display exists
+so the agent can use it, and a viewer is what makes that
+use observable.
 
-Screenshare is adjacent to, but distinct from, ADR-005's six
-built-in SSH features: it is opt-in and on-demand, not something
-every connection gets. ADR-008's `show`/`top` static-vs-live
-split does not apply — there is no static screenshare — so the
-command takes its own verb rather than reusing that pattern.
+Framing this as a capability rather than a feature keeps the
+lifecycle in one place. The display stack has exactly the
+lifetime of the pod, so it belongs to the pod's verbs. A
+parallel command group would have to re-answer start, stop,
+status, and teardown for a resource it does not own.
 
-Resolution follows ADR-011: `pod share` with no name resolves
-the active pod; ambiguity errors with guidance.
+`show` versus `launch` follows ADR-008's static-versus-side-
+effecting split: reporting the URL is inspection, opening it is
+an action. ADR-011 governs resolution — the verbs take a pod
+name or resolve the active pod, with ambiguity erroring with
+guidance.
+
+### GUI stack
+
+TigerVNC's `Xvnc` combines the framebuffer and the VNC server in
+one process, fronted by noVNC for the browser. The older
+Xvfb + x11vnc pairing is rejected: x11vnc upstream stopped at
+0.9.13 and the community fork has also gone quiet.
+
+KasmVNC is recorded as a single-binary alternative — built-in
+web server and client, so no noVNC or websockify — with one
+caveat: its `-hw3d` GPU path needs DRI3, which proprietary
+NVIDIA drivers do not provide.
+
+TigerVNC and KasmVNC are both GPL-2.0. Pod shells out to them;
+neither is ever vendored into the Go binary.
+
+### Terminal view
+
+`tmux -r` is an alias for `-f read-only,ignore-size`. For that
+client, only keys bound to `detach-client` or `switch-client`
+have any effect, and `ignore-size` means the viewer cannot
+resize the driver's session.
+
+It is not a boundary against the socket owner: `server-access`
+states that the server owner and root "cannot be changed and are
+always permitted access". Under solo-first the viewer *is* the
+owner, so this is a stated trust assumption, not a defect.
+`server-access` ACLs should **not** be added for the
+single-user case — they defend against a threat model pod does
+not have.
+
+One genuine limitation to carry: read-only clients cannot enter
+copy-mode, so the viewer has no scrollback (tmux issue #3488)
+and sees the live tail only.
 
 ## Rejected
 
-- Folding into `pod launch` — launch attaches tools that *do*
-  work (ADR-007, tool-first signature); share *watches* work
-  already happening (pod-first signature). Different verb,
-  different subject.
-- Public share URLs — violates ADR-005; a screenshare must never
+- **A `pod share` command group.** The original design put start,
+  stop, status, and teardown behind a new top-level `share` verb.
+  Rejected: this is computer-use, not a bolted-on sharing
+  feature, and a parallel verb duplicates lifecycle the pod verbs
+  already own. Pod's top-level verb budget (kit
+  `MaxTopLevelVerbs: 11`) is also already full at 11/11, so a
+  twelfth verb would have failed kit validation outright.
+- **Opening the viewer from `show`.** Would make an inspection
+  verb side-effecting, breaking ADR-008.
+- **Folding the viewer into a pod-first signature.** `launch` is
+  tool-first (ADR-007); `viewer` is a tool like any other.
+- **Public view URLs** — violates ADR-005; the display must never
   be reachable without the pod's SSH credentials.
-- Separate `pod unshare` — teardown is `pod share --stop`,
-  keeping the group flat.
+- **Xvfb + x11vnc** — x11vnc is maintenance-stalled; `Xvnc` does
+  both jobs in one supported process.
+- **E2B GUI support** — its Desktop SDK live view is E2B-hosted
+  and internet-reachable, which violates no-public-ports; e2b's
+  `Forward` is also unimplemented. E2B stays terminal-only.
 
 ## Consequences
 
-- New `share` session type with `mode` and `target_session`
-  metadata; usp tracks the display stack in `display.json`.
-- New `pod.share.started` / `pod.share.stopped` events.
+- `PodSpec` grows a computer-use flag; `pod create --computer-use`
+  sets it and `pod show` reports it.
+- Display stack starts with `pod start` and stops with
+  `pod stop`; `pod destroy` removes it with the pod. No separate
+  teardown path exists.
+- `viewer` joins the `pod launch` tool registry, with a
+  `--terminal` variant for pods with no GUI stack.
+- `share` session type with `mode` and `target_session` metadata;
+  usp tracks the display stack in `display.json`.
+- New `pod.computer-use.started` / `pod.computer-use.stopped`
+  events.
 - Adapters degrade unevenly: VMs support GUI fully, docker
   depends on the image, ephemeral sandboxes (e2b) are
-  terminal-only — `pod share` fails loudly, never silently.
-- Config keys `share.mode`, `share.idle-timeout`, `share.port`.
+  terminal-only — `pod create --computer-use` fails loudly on
+  those, never silently.
+- Config keys `computer-use.enabled`, `computer-use.idle-timeout`,
+  `computer-use.port`.
 - Transport (VNC vs WebRTC), recording, control handoff, and
   multi-viewer remain open — see
   [OPEN-DECISIONS](OPEN-DECISIONS.md).

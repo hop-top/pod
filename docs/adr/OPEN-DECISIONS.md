@@ -82,31 +82,54 @@ Decisions that need to be made before or during implementation.
 - [ ] **Agent vs `pod launch claude`.** Is `pod agent` distinct
   enough from `pod launch claude`? Could be aliased?
 
-## Screenshare
+## Computer-use
 
+- [x] **GUI stack choice.** CLOSED — TigerVNC `Xvnc`
+  (framebuffer + VNC server in one process) fronted by noVNC.
+  Xvfb + x11vnc rejected: x11vnc upstream stopped at 0.9.13 and
+  the community fork has gone quiet. KasmVNC recorded as a
+  single-binary alternative (built-in web server and client, no
+  noVNC or websockify), caveat: its `-hw3d` GPU path needs DRI3,
+  which proprietary NVIDIA drivers do not provide. Both are
+  GPL-2.0 — shell out, never vendor into the Go binary.
+  See [ADR-014](adr-014-screenshare-view-only.md).
 - [ ] **Long-term transport.** VNC/noVNC picked for v1
   simplicity. Is WebRTC (lower latency, better path to
-  interactive control) worth the complexity later?
-- [ ] **GUI stack choice.** Xvfb + x11vnc + noVNC assumed as the
-  minimal well-understood stack. Lighter/combined alternative
-  (Wayland-based, single binary) worth evaluating before
-  implementation?
-- [ ] **Recording / replay.** Record share sessions for later
+  interactive control) worth the complexity later? Target if so:
+  m1k1o/neko (Apache-2.0, ICE-lite single-port mode,
+  server-enforced view-only roles), with Selkies as the
+  bare-metal fallback.
+- [ ] **Browser-based terminal view.** Not being built now. If
+  the terminal view ever needs a browser surface, candidates are
+  `asciinema stream --local` (3.x, loopback HTTP server,
+  uni-directional protocol so read-only is structural; GPL-3.0,
+  shell-out only) and ttyd or sorenisanerd-gotty wrapping
+  `tmux attach -r` (MIT, read-only by default). Ruled out: sshx
+  (self-hosting explicitly unsupported), upterm (its
+  `--read-only` governs SFTP, not terminal input, and it needs a
+  relay), wetty (no read-only mode).
+- [ ] **Recording / replay.** Record viewer sessions for later
   review (agent audit trail)? Storage, retention, format?
 - [ ] **Control handoff.** View-only locked for v1. If control
   ships later: how does ownership pass (agent pauses, user
   drives, hands back)? Session model must not preclude it.
 - [ ] **Multi-viewer.** Solo-first (ADR-012): viewer = pod owner.
   If pairing/demo viewing ships later, per-viewer auth/tokens or
-  "SSH access = view access"?
+  "SSH access = view access"? Note that tmux `server-access`
+  ACLs stay off for the single-user case — the owner and root
+  are always permitted, so an ACL buys nothing today.
 - [ ] **Concurrent terminal attaches.** tmux natively allows
   multiple read-only attaches — fine as-is, or needs
   session-level coordination?
 - [ ] **Idle-timeout default.** Is 1800s right? Balance stray
-  Xvfb overhead vs surprise teardown mid-watch.
-- [ ] **Ephemeral adapter behavior.** Hard-block GUI share on
-  e2b-style sandboxes, or attempt best-effort and fail at
-  runtime?
+  `Xvnc` overhead vs surprise teardown mid-watch.
+- [ ] **Ephemeral adapter behavior.** Hard-block
+  `--computer-use` on e2b-style sandboxes at create time, or
+  attempt best-effort and fail at runtime?
+- [ ] **Scrollback for the terminal view.** Read-only tmux
+  clients cannot enter copy-mode (tmux issue #3488), so the
+  viewer sees the live tail only. Accept, or pipe a separate
+  scrollback feed?
 
 ## Distribution
 

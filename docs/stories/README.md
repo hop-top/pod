@@ -21,9 +21,9 @@ Each story defines acceptance criteria and links to test coverage.
 - [US-0107 — Execute Remote Command](US-0107-exec-command.md)
 - [US-0117 — Persistent Sessions](US-0117-persistent-sessions.md)
 - [US-0118 — Environment Variable Sync](US-0118-env-sync.md)
-- [US-0121 — GUI Screenshare](US-0121-gui-screenshare.md)
-- [US-0122 — Terminal Screenshare](US-0122-terminal-screenshare.md)
-- [US-0123 — Screenshare Session Lifecycle](US-0123-screenshare-lifecycle.md)
+- [US-0121 — Computer-Use Pod](US-0121-computer-use-pod.md)
+- [US-0122 — Terminal View](US-0122-terminal-view.md)
+- [US-0123 — Computer-Use Lifecycle](US-0123-computer-use-lifecycle.md)
 
 #### Model Management (US-01xx)
 
@@ -117,9 +117,9 @@ Each story defines acceptance criteria and links to test coverage.
   [US-0303](US-0303-file-sync-watch.md),
   [US-0304](US-0304-port-forwarding.md),
   [US-0305](US-0305-auto-port-detection.md),
-  [US-0121](US-0121-gui-screenshare.md),
-  [US-0122](US-0122-terminal-screenshare.md),
-  [US-0123](US-0123-screenshare-lifecycle.md)
+  [US-0121](US-0121-computer-use-pod.md),
+  [US-0122](US-0122-terminal-view.md),
+  [US-0123](US-0123-computer-use-lifecycle.md)
 
 #### [Infra Specialist](../personas/individuals/infra-specialist.md)
 
@@ -156,9 +156,9 @@ Each story defines acceptance criteria and links to test coverage.
   [US-0406](US-0406-hardware-validation.md),
   [US-0501](US-0501-agent-chat.md),
   [US-0502](US-0502-agent-codebase-context.md),
-  [US-0121](US-0121-gui-screenshare.md),
-  [US-0122](US-0122-terminal-screenshare.md),
-  [US-0123](US-0123-screenshare-lifecycle.md)
+  [US-0121](US-0121-computer-use-pod.md),
+  [US-0122](US-0122-terminal-view.md),
+  [US-0123](US-0123-computer-use-lifecycle.md)
 
 ### By Priority
 
@@ -174,8 +174,8 @@ Each story defines acceptance criteria and links to test coverage.
 | [US-0117](US-0117-persistent-sessions.md) | [US-0115](US-0115-resource-inspection.md) | [US-0407](US-0407-vllm-build-selection.md) |
 | [US-0201](US-0201-launch-local-agent.md) | [US-0116](US-0116-live-utilization.md) | [US-0501](US-0501-agent-chat.md) |
 | [US-0406](US-0406-hardware-validation.md) | [US-0118](US-0118-env-sync.md) | [US-0502](US-0502-agent-codebase-context.md) |
-| | [US-0121](US-0121-gui-screenshare.md) | [US-0122](US-0122-terminal-screenshare.md) |
-| | [US-0202](US-0202-launch-remote-ide.md) | [US-0123](US-0123-screenshare-lifecycle.md) |
+| | [US-0121](US-0121-computer-use-pod.md) | [US-0122](US-0122-terminal-view.md) |
+| | [US-0202](US-0202-launch-remote-ide.md) | [US-0123](US-0123-computer-use-lifecycle.md) |
 | | [US-0204](US-0204-snippet-generation.md) | |
 | | [US-0301](US-0301-file-sync-push.md) | |
 | | [US-0302](US-0302-file-sync-pull.md) | |

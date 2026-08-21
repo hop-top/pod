@@ -204,13 +204,14 @@ implement. The adapter interface is stable:
 | Lambda Cloud | HTTP API      | On-demand GPU instances     |
 | Fly Machines | CLI/API       | Edge compute with GPUs      |
 
-## Screenshare support
+## Computer-use support
 
-GUI screenshare (`pod share`) needs a virtual display stack on
-the pod; terminal mode (`--terminal`) needs only tmux over SSH.
-See [ADR-014](adr/adr-014-screenshare-view-only.md).
+`pod create --computer-use` needs a display stack on the pod;
+the terminal view (`pod launch viewer --terminal`) needs only
+tmux over SSH. See
+[ADR-014](adr/adr-014-screenshare-view-only.md).
 
-| Adapter  | GUI mode                          | Terminal mode |
+| Adapter  | GUI display                       | Terminal view |
 |----------|-----------------------------------|---------------|
 | SkyPilot | Full                              | Full          |
 | SSH-only | Full                              | Full          |
@@ -218,6 +219,10 @@ See [ADR-014](adr/adr-014-screenshare-view-only.md).
 | Docker   | Image-dependent (needs X11 libs)  | Full          |
 | E2B      | Unsupported (ephemeral) — errors  | Full          |
 | Mock     | Simulated                         | Simulated     |
+
+E2B is terminal-only for two reasons: its Desktop SDK live view
+is E2B-hosted and internet-reachable, which no-public-ports
+forbids, and the e2b connector's `Forward` is unimplemented.
 
 ## Auto-install
 
