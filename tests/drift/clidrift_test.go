@@ -127,6 +127,44 @@ func TestSkyLaunchFlagsStillExist(t *testing.T) {
 	}
 }
 
+// TestGcloudArgvStillParses runs every argv shape the gcloud adapter
+// emits and fails on parse-level rejection. gcloud parses before it
+// authenticates (measured: a bogus flag errors "unrecognized
+// arguments" while the full create argv reaches the auth error), so
+// this needs no credentials: an auth failure means the argv parsed.
+//
+// gcloud's rejections have their own shapes -- "Invalid choice:" for
+// a dead verb, "unrecognized arguments" for a dead flag -- so this
+// probe has its own matcher rather than reusing unknownCommand.
+func TestGcloudArgvStillParses(t *testing.T) {
+	if _, err := exec.LookPath("gcloud"); err != nil {
+		t.Skip("gcloud not in PATH")
+	}
+	// Every argv shape the adapter emits, representative values.
+	argvs := [][]string{
+		{"compute", "instances", "create", "drift-probe",
+			"--zone", "us-central1-a", "--machine-type", "e2-small",
+			"--image", "projects/x/global/images/img-1", "--quiet",
+			"--boot-disk-size", "50GB", "--project", "proj-x"},
+		{"compute", "instances", "delete", "drift-probe", "--quiet"},
+		{"compute", "instances", "start", "drift-probe", "--quiet"},
+		{"compute", "instances", "stop", "drift-probe", "--quiet"},
+	}
+	for _, argv := range argvs {
+		ctx, cancel := context.WithTimeout(
+			context.Background(), 60*time.Second,
+		)
+		out, _ := exec.CommandContext(ctx, "gcloud", argv...).CombinedOutput()
+		cancel()
+		l := strings.ToLower(string(out))
+		if strings.Contains(l, "invalid choice") ||
+			strings.Contains(l, "unrecognized arguments") {
+			t.Errorf("gcloud no longer parses %v:\n%s",
+				argv, firstLine(string(out)))
+		}
+	}
+}
+
 func firstLine(s string) string {
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		return s[:i]
