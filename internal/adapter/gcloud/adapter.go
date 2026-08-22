@@ -172,5 +172,11 @@ func (a *Adapter) Stop(ctx context.Context, id string) error {
 }
 
 func (a *Adapter) Connect(ctx context.Context, id string) (poddomain.Connector, error) {
-	return nil, nil
+	// A (nil, nil) return panics callers: cli/launch.go and
+	// cli/resolve.go call methods on the returned connector
+	// whenever err is nil. Until a gcloud-ssh connector exists,
+	// fail cleanly instead.
+	return nil, fmt.Errorf(
+		"gcloud: connector not implemented; use `gcloud compute ssh %s` directly", id,
+	)
 }
