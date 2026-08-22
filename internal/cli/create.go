@@ -177,6 +177,13 @@ var computerUseUnsupported = map[domain.PodProvider]string{
 	domain.ProviderE2B: "E2B sandboxes expose no port forwarding",
 	domain.ProviderDaytona: "the daytona CLI has no local " +
 		"port forwarding",
+	// Not "cannot" but "not yet shown to": Runpod's direct SSH
+	// endpoint should carry `ssh -L`, but no live pod has ever
+	// demonstrated it through this adapter (built without
+	// credentials). Honest default per PortForwarder: refuse the
+	// viewer rather than mint a URL onto an unproven tunnel.
+	domain.ProviderRunpod: "port forwarding on Runpod pods " +
+		"has not been measured yet",
 }
 
 // validateComputerUse rejects the computer-use capability on

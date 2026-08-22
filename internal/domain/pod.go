@@ -58,6 +58,7 @@ const (
 	ProviderHetzner
 	ProviderGCP
 	ProviderAWS
+	ProviderRunpod
 )
 
 var podProviderNames = [...]string{
@@ -71,6 +72,7 @@ var podProviderNames = [...]string{
 	"hetzner",
 	"gcp",
 	"aws",
+	"runpod",
 }
 
 func (p PodProvider) String() string {
