@@ -19,6 +19,7 @@ import (
 	"hop.top/pod/internal/adapter/gcloud"
 	"hop.top/pod/internal/adapter/hetzner"
 	"hop.top/pod/internal/adapter/mock"
+	"hop.top/pod/internal/adapter/runloop"
 	"hop.top/pod/internal/adapter/skypilot"
 	"hop.top/pod/internal/adapter/sshonly"
 	"hop.top/pod/internal/cli"
@@ -141,6 +142,18 @@ func discoverAdapters() []domain.Adapter {
 		if client, err := e2b.NewHTTPClient(key); err == nil {
 			if e2bAdapter, err := e2b.New(client); err == nil {
 				adapters = append(adapters, e2bAdapter)
+			}
+		}
+	}
+
+	// Runloop: available if RUNLOOP_API_KEY is set — same shape
+	// and same reasoning as e2b above: the env var is the whole
+	// discovery condition, constructor errors are checked rather
+	// than swallowed, and the discover tests pin the outcome.
+	if key := os.Getenv("RUNLOOP_API_KEY"); key != "" {
+		if client, err := runloop.NewHTTPClient(key); err == nil {
+			if rlAdapter, err := runloop.New(client); err == nil {
+				adapters = append(adapters, rlAdapter)
 			}
 		}
 	}

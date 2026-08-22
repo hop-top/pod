@@ -43,6 +43,14 @@ var adapterInstallInfo = map[string]struct {
 			"built into pod.\nSet E2B_API_KEY. " +
 			"Get a key at https://e2b.dev",
 	},
+	"runloop": {
+		// Pure-Go HTTP client built into pod: nothing to
+		// install, only the API key to configure.
+		EnvVar: "RUNLOOP_API_KEY",
+		Setup: "Nothing to install; the Runloop client is " +
+			"built into pod.\nSet RUNLOOP_API_KEY. " +
+			"Get a key at https://platform.runloop.ai",
+	},
 	"docker": {
 		Binary:  "docker",
 		Install: []string{},

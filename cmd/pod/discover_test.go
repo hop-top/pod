@@ -11,6 +11,7 @@ import (
 	"hop.top/pod/internal/adapter/gcloud"
 	"hop.top/pod/internal/adapter/hetzner"
 	"hop.top/pod/internal/adapter/mock"
+	"hop.top/pod/internal/adapter/runloop"
 	"hop.top/pod/internal/adapter/skypilot"
 	"hop.top/pod/internal/adapter/sshonly"
 	"hop.top/pod/internal/domain"
@@ -77,6 +78,23 @@ func TestConstructAdaptersAsDiscoverDoes(t *testing.T) {
 		}
 		if got := a.Provider(); got != domain.ProviderE2B {
 			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderE2B)
+		}
+	})
+
+	// runloop chains the same two error-returning constructors as
+	// e2b, guarded the same way (non-empty RUNLOOP_API_KEY), so
+	// mirror the same dummy-key construction.
+	t.Run("runloop", func(t *testing.T) {
+		client, err := runloop.NewHTTPClient("dummy-key")
+		if err != nil {
+			t.Fatalf("runloop.NewHTTPClient: %v", err)
+		}
+		a, err := runloop.New(client)
+		if err != nil {
+			t.Fatalf("runloop.New: %v", err)
+		}
+		if got := a.Provider(); got != domain.ProviderRunloop {
+			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderRunloop)
 		}
 	})
 
@@ -194,6 +212,38 @@ func TestDiscoverAdaptersE2BFollowsAPIKey(t *testing.T) {
 		t.Setenv("E2B_API_KEY", "")
 		if registered() {
 			t.Error("discoverAdapters() registered e2b without E2B_API_KEY")
+		}
+	})
+}
+
+// TestDiscoverAdaptersRunloopFollowsAPIKey pins the same outcome
+// for runloop: RUNLOOP_API_KEY set means the adapter is in the
+// registry, unset means it is not. Same seam as e2b — the env var
+// is the whole discovery condition, and a silently dropped
+// constructor error (or a dropped append) would make `pod create
+// --provider runloop` fail with "no adapter for provider" while
+// the key is demonstrably present.
+func TestDiscoverAdaptersRunloopFollowsAPIKey(t *testing.T) {
+	registered := func() bool {
+		for _, a := range discoverAdapters() {
+			if a.Provider() == domain.ProviderRunloop {
+				return true
+			}
+		}
+		return false
+	}
+
+	t.Run("key set registers runloop", func(t *testing.T) {
+		t.Setenv("RUNLOOP_API_KEY", "dummy-key")
+		if !registered() {
+			t.Error("discoverAdapters() omitted runloop with RUNLOOP_API_KEY set")
+		}
+	})
+
+	t.Run("key unset omits runloop", func(t *testing.T) {
+		t.Setenv("RUNLOOP_API_KEY", "")
+		if registered() {
+			t.Error("discoverAdapters() registered runloop without RUNLOOP_API_KEY")
 		}
 	})
 }
