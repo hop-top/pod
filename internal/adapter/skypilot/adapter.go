@@ -86,7 +86,9 @@ func (a *Adapter) Create(
 		args = append(args, "--cluster", spec.Name)
 	}
 	if cloud := providerCloud(spec); cloud != "" {
-		args = append(args, "--cloud", cloud)
+		// sky 0.13.0 deprecated --cloud/--region/--zone in favor
+		// of --infra (which also accepts cloud/region forms).
+		args = append(args, "--infra", cloud)
 	}
 	if spec.GPUs.Type != "" {
 		gpu := spec.GPUs.Type
@@ -106,7 +108,9 @@ func (a *Adapter) Create(
 		args = append(args, "--memory", fmt.Sprintf("%d", spec.RAM))
 	}
 	if spec.Disk > 0 {
-		args = append(args, "--disk", fmt.Sprintf("%d", spec.Disk))
+		// sky 0.13.0 has no --disk; the flag is --disk-size
+		// ("No such option: --disk", measured live).
+		args = append(args, "--disk-size", fmt.Sprintf("%d", spec.Disk))
 	}
 
 	for k, v := range spec.EnvVars {
@@ -152,7 +156,7 @@ func (a *Adapter) Destroy(
 
 	if opts.KeepStorage {
 		log.Printf(
-			"skypilot: KeepStorage ignored; "+
+			"skypilot: KeepStorage ignored; " +
 				"SkyPilot does not support selective storage",
 		)
 	}
@@ -217,7 +221,7 @@ func (a *Adapter) Connect(
 	return &skyConnector{cluster: id, run: a.run}, nil
 }
 
-// providerCloud maps PodSpec overrides to a sky --cloud value.
+// providerCloud maps PodSpec overrides to a sky --infra value.
 func providerCloud(spec poddomain.PodSpec) string {
 	if v, ok := spec.Overrides["cloud"]; ok {
 		if s, ok := v.(string); ok {

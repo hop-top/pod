@@ -39,6 +39,7 @@ func TestCreate_BuildsLaunchArgs(t *testing.T) {
 		Name:  "my-pod",
 		Image: "ubuntu:22.04",
 		GPUs:  poddomain.GPUSpec{Type: "A100", Count: 2},
+		Disk:  100,
 		Overrides: map[string]any{
 			"cloud": "aws",
 		},
@@ -71,13 +72,22 @@ func TestCreate_BuildsLaunchArgs(t *testing.T) {
 	for _, want := range []string{
 		"sky launch --yes",
 		"--cluster my-pod",
-		"--cloud aws",
+		"--infra aws",
 		"--gpus A100:2",
 		"--image-id ubuntu:22.04",
+		"--disk-size 100",
 		"--env FOO=bar",
 	} {
 		if !strings.Contains(cmd, want) {
 			t.Errorf("cmd missing %q:\n  %s", want, cmd)
+		}
+	}
+	// sky 0.13.0: --disk does not exist (No such option; it is
+	// --disk-size now) and --cloud is deprecated in favor of
+	// --infra. Emitting either is drift, measured live.
+	for _, banned := range []string{"--cloud", "--disk "} {
+		if strings.Contains(cmd, banned) {
+			t.Errorf("cmd contains dead/deprecated flag %q:\n  %s", banned, cmd)
 		}
 	}
 }
