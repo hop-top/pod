@@ -36,12 +36,14 @@ import (
 // probe reports whether a subcommand exists in a CLI.
 //
 // The shape is deliberately per-CLI rather than a shared helper: the
-// two installed CLIs disagree about how to answer. `daytona workspace
-// --help` exits 1 for a deleted noun and 0 for a live one, but
-// `docker bogusverb --help` exits 0 -- docker prints top-level usage
-// and succeeds, so --help cannot distinguish anything there. Docker
-// needs the bare verb, which exits 1. A generic helper picking one
-// convention would silently pass for the other CLI.
+// two installed CLIs disagree about how to answer. Measured against
+// daytona v0.205.1: `daytona <live-verb> --help` exits 0 and prints
+// the verb's usage, while `daytona <bogus> --help` exits 1 with
+// `unknown command "<bogus>" for "daytona"`. But `docker bogusverb
+// --help` exits 0 -- docker prints top-level usage and succeeds, so
+// --help cannot distinguish anything there. Docker needs the bare
+// verb, which exits 1. A generic helper picking one convention would
+// silently pass for the other CLI.
 type probe struct {
 	// bin is the CLI binary name.
 	bin string
@@ -85,9 +87,12 @@ func unknownCommand(out string) bool {
 func TestAdapterSubcommandsStillExist(t *testing.T) {
 	probes := []probe{
 		// Verbs from internal/adapter/daytona/{adapter,connector}.go.
-		// All seven live under the `workspace` noun, which is the
-		// one that vanished; probing the noun covers them.
-		helpProbe("daytona", "workspace"),
+		// The adapter targets the sandbox-centric CLI: create,
+		// delete, start, stop (adapter.go) and exec (connector.go).
+		// The former `workspace cp` and `workspace forward` call
+		// sites have no successors in that CLI, so the connector
+		// refuses them and nothing probes for them here.
+		helpProbe("daytona", "create", "delete", "start", "stop", "exec"),
 
 		// Verbs from internal/adapter/docker/{adapter,connector}.go.
 		bareProbe("docker", "run", "rm", "start", "stop", "exec", "cp", "info"),
