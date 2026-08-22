@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os/exec"
 
 	poddomain "hop.top/pod/internal/domain"
 )
@@ -12,20 +11,34 @@ import (
 // Compile-time check.
 var _ poddomain.Connector = (*daytonaConnector)(nil)
 
-// daytonaConnector implements Connector via Daytona's native
-// SSH gateway.
+// daytonaConnector implements Connector against the sandbox-centric
+// daytona CLI (v0.205.x).
+//
+// Only Exec is carried by the CLI. The verbs the previous
+// `workspace` surface offered for file transfer (`workspace cp`)
+// and port forwarding (`workspace forward`) have no successors:
+// the sandbox CLI ships no copy verb at all, `ssh` accepts exactly
+// one argument and rejects tunnel flags (`unknown shorthand flag:
+// 'L'`), and `preview-url` returns a signed PUBLIC url for a
+// sandbox port — the opposite of a loopback forward. Upload,
+// Download, and Forward therefore fail honestly instead of
+// shelling out to commands that do not exist.
 type daytonaConnector struct {
-	workspace string
-	run       runner
+	sandbox string
+	run     runner
 }
 
 func (c *daytonaConnector) Exec(
 	ctx context.Context,
 	cmd string,
 ) (string, string, error) {
+	// `daytona exec [SANDBOX] -- [COMMAND] [ARGS...]`. A single
+	// string after `--` runs with shell semantics on the sandbox
+	// (verified live: `echo one && echo two` prints both lines),
+	// and the remote exit code propagates.
 	stdout, stderr, err := c.run.Run(
 		ctx, "daytona",
-		"workspace", "exec", c.workspace, "--", cmd,
+		"exec", c.sandbox, "--", cmd,
 	)
 	if err != nil {
 		return "", stderr, fmt.Errorf(
@@ -36,109 +49,52 @@ func (c *daytonaConnector) Exec(
 }
 
 func (c *daytonaConnector) Upload(
-	ctx context.Context,
-	local, remote string,
+	_ context.Context,
+	_, _ string,
 ) error {
-	_, stderr, err := c.run.Run(
-		ctx, "daytona",
-		"workspace", "cp", local,
-		c.workspace+":"+remote,
+	return fmt.Errorf(
+		"daytona: upload not supported: the daytona CLI has " +
+			"no file-transfer command (the former `workspace " +
+			"cp` was removed in the sandbox CLI)",
 	)
-	if err != nil {
-		return fmt.Errorf(
-			"daytona cp upload: %w\nstderr: %s",
-			err, stderr,
-		)
-	}
-	return nil
 }
 
 func (c *daytonaConnector) Download(
-	ctx context.Context,
-	remote, local string,
+	_ context.Context,
+	_, _ string,
 ) error {
-	_, stderr, err := c.run.Run(
-		ctx, "daytona",
-		"workspace", "cp",
-		c.workspace+":"+remote, local,
+	return fmt.Errorf(
+		"daytona: download not supported: the daytona CLI has " +
+			"no file-transfer command (the former `workspace " +
+			"cp` was removed in the sandbox CLI)",
 	)
-	if err != nil {
-		return fmt.Errorf(
-			"daytona cp download: %w\nstderr: %s",
-			err, stderr,
-		)
-	}
-	return nil
 }
 
-// processCloser kills the underlying process on Close.
-type processCloser struct {
-	cmd *exec.Cmd
-}
-
-// ForwardPID reports the socat process carrying the forward, so a
-// later command can stop a tunnel this process did not open. Without
-// it the forward outlives `pod start` and holds the local port.
-func (pc *processCloser) ForwardPID() int {
-	if pc.cmd == nil || pc.cmd.Process == nil {
-		return 0
-	}
-	return pc.cmd.Process.Pid
-}
-
-func (pc *processCloser) Close() error {
-	if pc.cmd.Process != nil {
-		return pc.cmd.Process.Kill()
-	}
-	return nil
-}
-
-// Forward delegates to the daytona CLI.
+// Forward is not supported by the sandbox-centric daytona CLI.
 //
-// BROKEN against Daytona CLI v0.205.1: `daytona workspace forward`
-// does not exist. The CLI was rebuilt around sandboxes and the whole
-// `workspace` noun is gone, so every command this adapter shells out
-// to fails with "unknown command". Verified against an installed
-// v0.205.1, not inferred.
-//
-// There is no local port-forward in the new CLI at all. The nearest
-// is `daytona preview-url`, which returns a signed REMOTE url for a
-// sandbox port — the opposite of a loopback forward, and something
-// ADR-014's no-public-ports rule would have to rule on before it
-// could carry a view.
-//
-// CanForward therefore advertises a capability this adapter cannot
-// deliver on that CLI. The bind address is moot until the adapter is
-// ported; when it is, confirm it binds loopback, because the docker
-// adapter's forward accepted LAN connections until it was pinned
-// (see listenAddress in the docker adapter).
+// Probed against v0.205.1: there is no forward verb; `daytona ssh`
+// accepts exactly one argument and rejects ssh tunnel flags; and
+// `preview-url` returns a signed remote URL reachable from the
+// internet, which ADR-014's no-public-ports rule would have to
+// clear before it could ever substitute for a loopback bind.
 func (c *daytonaConnector) Forward(
-	ctx context.Context,
-	localPort, remotePort int,
+	_ context.Context,
+	_, _ int,
 ) (io.Closer, error) {
-	cmd := exec.CommandContext(
-		ctx, "daytona",
-		"workspace", "forward",
-		c.workspace,
-		fmt.Sprintf(
-			"%d:%d", localPort, remotePort,
-		),
+	return nil, fmt.Errorf(
+		"daytona: port forwarding not supported: the daytona " +
+			"CLI has no forward command and its ssh accepts no " +
+			"tunnel flags",
 	)
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf(
-			"daytona forward: %w", err,
-		)
-	}
-	return &processCloser{cmd: cmd}, nil
 }
 
-// CanForward reports true: Forward runs `daytona workspace
-// forward`, which binds the local port.
-func (c *daytonaConnector) CanForward() bool { return true }
+// CanForward reports false: Forward is unimplemented against the
+// current CLI, so there is no local bind to advertise.
+func (c *daytonaConnector) CanForward() bool { return false }
 
 func (c *daytonaConnector) SSHConfig() *poddomain.SSHConfig {
 	return &poddomain.SSHConfig{
-		Host: c.workspace,
+		Host: c.sandbox,
 	}
 }
 

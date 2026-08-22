@@ -169,10 +169,14 @@ func (a *App) runCreate(cmd *cobra.Command, args []string) error {
 }
 
 // computerUseUnsupported lists providers that cannot host a
-// virtual display. E2B sandboxes expose no port forwarding, so
-// the display could never be tunnelled back to a viewer.
+// virtual display. E2B sandboxes expose no port forwarding, and
+// the daytona sandbox CLI has no forward verb (its ssh takes no
+// tunnel flags and preview-url mints a public URL), so on either
+// provider the display could never be tunnelled back to a viewer.
 var computerUseUnsupported = map[domain.PodProvider]string{
 	domain.ProviderE2B: "E2B sandboxes expose no port forwarding",
+	domain.ProviderDaytona: "the daytona CLI has no local " +
+		"port forwarding",
 }
 
 // validateComputerUse rejects the computer-use capability on

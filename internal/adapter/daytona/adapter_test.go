@@ -3,10 +3,24 @@ package daytona
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	poddomain "hop.top/pod/internal/domain"
 )
+
+// createdOutput mirrors the real stdout of `daytona create` on CLI
+// v0.205.1, captured live (leading padding and connect hints
+// included, because that is what the parser has to chew through).
+func createdOutput(name string) string {
+	return fmt.Sprintf(
+		"\n Sandbox '%s' created successfully\n\n"+
+			" Connect via SSH:         daytona ssh %s\n"+
+			" Open the Web Terminal:   https://22222-b1b507f9."+
+			"daytonaproxy01.net\n",
+		name, name,
+	)
+}
 
 // fakeRunner records calls and returns canned responses.
 type fakeRunner struct {
@@ -51,18 +65,16 @@ func TestProvider(t *testing.T) {
 }
 
 func TestCreate_Success(t *testing.T) {
-	fr := &fakeRunner{stdout: "ws-123\n"}
+	fr := &fakeRunner{stdout: createdOutput("test-ws")}
 	a := New(WithRunner(fr))
 
 	spec := poddomain.PodSpec{
 		Name: "test-ws",
 		Overrides: map[string]any{
-			"daytona.template": "ubuntu",
-			"daytona.target":   "us-east",
+			"daytona.snapshot": "ubuntu",
+			"daytona.target":   "us",
 		},
-		GPUs: poddomain.GPUSpec{
-			Type: "A100", Count: 2,
-		},
+		GPUs: poddomain.GPUSpec{Count: 2},
 		EnvVars: map[string]string{
 			"FOO": "bar",
 		},
@@ -74,8 +86,8 @@ func TestCreate_Success(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if pod.ID != "ws-123" {
-		t.Errorf("got ID %q, want %q", pod.ID, "ws-123")
+	if pod.ID != "test-ws" {
+		t.Errorf("got ID %q, want %q", pod.ID, "test-ws")
 	}
 	if pod.Status != poddomain.StatusRunning {
 		t.Errorf(
@@ -97,80 +109,141 @@ func TestCreate_Success(t *testing.T) {
 		)
 	}
 	args := fr.calls[0]
-	assertContains(t, args, "--template")
+	assertVerb(t, args, "create")
+	assertContains(t, args, "--name")
+	assertContains(t, args, "test-ws")
+	assertContains(t, args, "--snapshot")
 	assertContains(t, args, "ubuntu")
 	assertContains(t, args, "--target")
-	assertContains(t, args, "us-east")
+	assertContains(t, args, "us")
 	assertContains(t, args, "--gpu")
-	assertContains(t, args, "A100:2")
+	assertContains(t, args, "2")
+	assertContains(t, args, "--env")
+	assertContains(t, args, "FOO=bar")
+	// Retired argv the real CLI rejects as fatal errors.
+	assertNotContains(t, args, "workspace")
+	assertNotContains(t, args, "--yes")
+	assertNotContains(t, args, "--template")
 }
 
-func TestCreate_SpecNamePreserved(t *testing.T) {
-	fr := &fakeRunner{stdout: "ws-456\n"}
-	a := New(WithRunner(fr))
-
-	spec := poddomain.PodSpec{
-		Name: "my-workspace",
-		Overrides: map[string]any{
-			"daytona.template": "ubuntu",
-		},
-	}
-
-	pod, _, err := a.Create(
-		context.Background(), spec,
-	)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if pod.Name != "my-workspace" {
-		t.Errorf(
-			"got Name %q, want %q",
-			pod.Name, "my-workspace",
-		)
-	}
-	if pod.ID != "ws-456" {
-		t.Errorf(
-			"got ID %q, want %q", pod.ID, "ws-456",
-		)
-	}
-}
-
-func TestCreate_SpecNameEmpty_FallsBackToID(
-	t *testing.T,
-) {
-	fr := &fakeRunner{stdout: "ws-789\n"}
-	a := New(WithRunner(fr))
-
-	spec := poddomain.PodSpec{
-		Overrides: map[string]any{
-			"daytona.template": "ubuntu",
-		},
-	}
-
-	pod, _, err := a.Create(
-		context.Background(), spec,
-	)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if pod.Name != "ws-789" {
-		t.Errorf(
-			"got Name %q, want %q",
-			pod.Name, "ws-789",
-		)
-	}
-}
-
-func TestCreate_MissingTemplate(t *testing.T) {
+// TestCreate_GPUTypeRejected pins the honest refusal: the sandbox
+// CLI's --gpu takes a unit count only, so a requested GPU model
+// cannot be honored and must not be silently dropped.
+func TestCreate_GPUTypeRejected(t *testing.T) {
 	fr := &fakeRunner{}
 	a := New(WithRunner(fr))
 
 	spec := poddomain.PodSpec{
-		Overrides: map[string]any{},
+		GPUs: poddomain.GPUSpec{
+			Type: "A100", Count: 2,
+		},
 	}
 	_, _, err := a.Create(context.Background(), spec)
 	if err == nil {
-		t.Fatal("expected error for missing template")
+		t.Fatal("expected error for GPU type request")
+	}
+	if len(fr.calls) != 0 {
+		t.Errorf(
+			"CLI invoked despite refusal: %v", fr.calls,
+		)
+	}
+}
+
+func TestCreate_SpecNamePreserved(t *testing.T) {
+	fr := &fakeRunner{
+		stdout: createdOutput("my-sandbox"),
+	}
+	a := New(WithRunner(fr))
+
+	spec := poddomain.PodSpec{
+		Name: "my-sandbox",
+		Overrides: map[string]any{
+			"daytona.snapshot": "ubuntu",
+		},
+	}
+
+	pod, _, err := a.Create(
+		context.Background(), spec,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if pod.Name != "my-sandbox" {
+		t.Errorf(
+			"got Name %q, want %q",
+			pod.Name, "my-sandbox",
+		)
+	}
+	if pod.ID != "my-sandbox" {
+		t.Errorf(
+			"got ID %q, want %q", pod.ID, "my-sandbox",
+		)
+	}
+}
+
+// TestCreate_SpecNameEmpty_UsesCLIName covers the unnamed path:
+// daytona generates a name and the confirmation line is the only
+// place it appears, so the pod adopts it.
+func TestCreate_SpecNameEmpty_UsesCLIName(
+	t *testing.T,
+) {
+	fr := &fakeRunner{
+		stdout: createdOutput("generated-name"),
+	}
+	a := New(WithRunner(fr))
+
+	spec := poddomain.PodSpec{
+		Overrides: map[string]any{
+			"daytona.snapshot": "ubuntu",
+		},
+	}
+
+	pod, _, err := a.Create(
+		context.Background(), spec,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if pod.Name != "generated-name" {
+		t.Errorf(
+			"got Name %q, want %q",
+			pod.Name, "generated-name",
+		)
+	}
+	if pod.ID != "generated-name" {
+		t.Errorf(
+			"got ID %q, want %q",
+			pod.ID, "generated-name",
+		)
+	}
+}
+
+// TestCreate_NoSnapshot verifies snapshot is optional: the CLI
+// falls back to the account default, so the flag must be absent
+// rather than sent empty.
+func TestCreate_NoSnapshot(t *testing.T) {
+	fr := &fakeRunner{stdout: createdOutput("bare")}
+	a := New(WithRunner(fr))
+
+	spec := poddomain.PodSpec{Name: "bare"}
+	_, _, err := a.Create(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assertNotContains(t, fr.calls[0], "--snapshot")
+}
+
+// TestCreate_UnparseableOutput pins the refusal to invent a
+// handle: a sandbox we cannot name cannot be exec'd or deleted.
+func TestCreate_UnparseableOutput(t *testing.T) {
+	fr := &fakeRunner{stdout: "something unexpected\n"}
+	a := New(WithRunner(fr))
+
+	_, _, err := a.Create(
+		context.Background(), poddomain.PodSpec{},
+	)
+	if err == nil {
+		t.Fatal("expected error for unparseable output")
 	}
 }
 
@@ -183,7 +256,7 @@ func TestCreate_CLIError(t *testing.T) {
 
 	spec := poddomain.PodSpec{
 		Overrides: map[string]any{
-			"daytona.template": "ubuntu",
+			"daytona.snapshot": "ubuntu",
 		},
 	}
 	_, _, err := a.Create(context.Background(), spec)
@@ -204,9 +277,11 @@ func TestDestroy_Success(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	assertContains(t, fr.calls[0], "delete")
+	assertVerb(t, fr.calls[0], "delete")
 	assertContains(t, fr.calls[0], "ws-123")
-	assertContains(t, fr.calls[0], "--yes")
+	// --yes does not exist on `daytona delete`; sending it is a
+	// fatal unknown-flag error on the real CLI.
+	assertNotContains(t, fr.calls[0], "--yes")
 }
 
 func TestDestroy_CLIError(t *testing.T) {
@@ -239,7 +314,7 @@ func TestStart_Success(t *testing.T) {
 	if conn == nil {
 		t.Fatal("expected non-nil connector")
 	}
-	assertContains(t, fr.calls[0], "start")
+	assertVerb(t, fr.calls[0], "start")
 	assertContains(t, fr.calls[0], "ws-123")
 }
 
@@ -251,7 +326,7 @@ func TestStop_Success(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	assertContains(t, fr.calls[0], "stop")
+	assertVerb(t, fr.calls[0], "stop")
 	assertContains(t, fr.calls[0], "ws-123")
 }
 
@@ -296,49 +371,100 @@ func TestConnector_Exec(t *testing.T) {
 	if stdout != "hello\n" {
 		t.Errorf("got %q, want %q", stdout, "hello\n")
 	}
+	// `daytona exec [SANDBOX] -- [COMMAND]`.
+	assertVerb(t, fr.calls[0], "exec")
+	assertContains(t, fr.calls[0], "ws-1")
+	assertContains(t, fr.calls[0], "--")
+	assertContains(t, fr.calls[0], "echo hello")
+	assertNotContains(t, fr.calls[0], "workspace")
 }
 
-func TestParseWorkspaceID(t *testing.T) {
+// TestConnector_UploadDownloadUnsupported pins the honest gap:
+// the sandbox CLI ships no file-transfer verb (`workspace cp` had
+// no successor), so both directions fail loudly instead of
+// shelling out to a command that does not exist.
+func TestConnector_UploadDownloadUnsupported(
+	t *testing.T,
+) {
+	fr := &fakeRunner{}
+	conn, err := New(WithRunner(fr)).Connect(
+		context.Background(), "ws-1",
+	)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+
+	if err := conn.Upload(
+		context.Background(), "/l", "/r",
+	); err == nil {
+		t.Error("Upload succeeded; expected unsupported error")
+	}
+	if err := conn.Download(
+		context.Background(), "/r", "/l",
+	); err == nil {
+		t.Error("Download succeeded; expected unsupported error")
+	}
+	if len(fr.calls) != 0 {
+		t.Errorf(
+			"CLI invoked for unsupported transfer: %v",
+			fr.calls,
+		)
+	}
+}
+
+func TestParseSandboxName(t *testing.T) {
 	tests := []struct {
-		name     string
-		stdout   string
-		fallback string
-		want     string
+		name   string
+		stdout string
+		want   string
 	}{
 		{
-			name:   "plain text",
-			stdout: "ws-abc\n",
-			want:   "ws-abc",
+			name:   "real create output",
+			stdout: createdOutput("pod-port-probe"),
+			want:   "pod-port-probe",
 		},
 		{
-			name:   "json",
-			stdout: `{"id":"ws-json","name":"test"}`,
-			want:   "ws-json",
+			name: "confirmation line alone",
+			stdout: " Sandbox 'ws-abc' created " +
+				"successfully\n",
+			want: "ws-abc",
 		},
 		{
-			name:     "empty with fallback",
-			stdout:   "",
-			fallback: "fb",
-			want:     "fb",
-		},
-		{
-			name:   "empty no fallback",
+			name:   "empty",
 			stdout: "",
-			want:   "daytona-workspace",
+			want:   "",
+		},
+		{
+			name:   "unrelated output",
+			stdout: "Deprecated flag ignored\n",
+			want:   "",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := parseWorkspaceID(
-				tt.stdout, tt.fallback,
-			)
+			got := parseSandboxName(tt.stdout)
 			if got != tt.want {
 				t.Errorf(
 					"got %q, want %q", got, tt.want,
 				)
 			}
 		})
+	}
+}
+
+// assertVerb pins the CLI verb by position: argv[0] is the binary,
+// argv[1] must be the subcommand. A positional check (rather than
+// contains) is what catches a stray noun like `workspace` being
+// prepended again.
+func assertVerb(
+	t *testing.T, args []string, verb string,
+) {
+	t.Helper()
+	if len(args) < 2 || args[1] != verb {
+		t.Errorf(
+			"argv %v: want %q as the subcommand", args, verb,
+		)
 	}
 }
 
@@ -356,28 +482,56 @@ func assertContains(
 	)
 }
 
-// TestConnectorDeclaresForwarding pins the capability the display
+func assertNotContains(
+	t *testing.T, args []string, banned string,
+) {
+	t.Helper()
+	for _, a := range args {
+		if a == banned {
+			t.Errorf(
+				"args %v contains banned token %q",
+				args, banned,
+			)
+		}
+	}
+}
+
+// TestConnectorRefusesForwarding pins the capability the display
 // stack gates on.
 //
-// It asserts what the adapter CLAIMS, not what it can currently do:
-// `daytona workspace forward` does not exist in Daytona CLI v0.205.1,
-// where the `workspace` noun was replaced by sandboxes, so this
-// capability is unmet against that CLI. The assertion stays as-is
-// because flipping it is a decision about whether to port the adapter
-// or stop advertising forwarding, not a test fix — see the note on
-// daytonaConnector.Forward.
-//
-// Nothing here executes a daytona binary: the runner is a fake that
-// records argv, which is why this suite stayed green through the
-// upstream rename.
-func TestConnectorDeclaresForwarding(t *testing.T) {
-	conn, err := New(WithRunner(&fakeRunner{})).
+// The sandbox-centric daytona CLI (v0.205.1, probed live) has no
+// forward verb: `ssh` accepts exactly one argument and rejects
+// tunnel flags, and `preview-url` mints a signed PUBLIC url rather
+// than a loopback bind. Forward therefore errors and CanForward
+// answers false, so viewers are steered to terminal mode instead
+// of a tunnel that could never open.
+func TestConnectorRefusesForwarding(t *testing.T) {
+	fr := &fakeRunner{}
+	conn, err := New(WithRunner(fr)).
 		Connect(context.Background(), "ws-123")
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
 
-	if !poddomain.CanForward(conn) {
-		t.Error("CanForward = false; daytona forwards")
+	if poddomain.CanForward(conn) {
+		t.Error("CanForward = true; daytona cannot forward")
+	}
+	_, err = conn.Forward(
+		context.Background(), 16080, 6080,
+	)
+	if err == nil {
+		t.Error("Forward succeeded; expected unsupported error")
+	}
+	if !strings.Contains(err.Error(), "not supported") {
+		t.Errorf(
+			"Forward error should say unsupported, got: %v",
+			err,
+		)
+	}
+	if len(fr.calls) != 0 {
+		t.Errorf(
+			"CLI invoked for unsupported forward: %v",
+			fr.calls,
+		)
 	}
 }

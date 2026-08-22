@@ -6,30 +6,22 @@ import (
 )
 
 // ValidateOverrides checks PodSpec.Overrides for the Daytona
-// adapter. Returns an error if required keys are missing,
-// values have wrong types, or unknown daytona.* keys exist.
+// adapter. All daytona.* keys are optional — the sandbox CLI
+// falls back to the account's default snapshot and target — but
+// present keys must be non-empty strings, and unknown daytona.*
+// keys (including the retired daytona.template) are rejected.
 func ValidateOverrides(
 	overrides map[string]any,
 ) error {
-	if overrides == nil {
-		return fmt.Errorf(
-			"daytona: overrides map is required",
-		)
-	}
-
-	// Required: daytona.template.
-	tpl, ok := overrides["daytona.template"]
-	if !ok {
-		return fmt.Errorf(
-			"daytona: daytona.template is required",
-		)
-	}
-	s, ok := tpl.(string)
-	if !ok || s == "" {
-		return fmt.Errorf(
-			"daytona: daytona.template must be a " +
-				"non-empty string",
-		)
+	// Optional: daytona.snapshot.
+	if v, ok := overrides["daytona.snapshot"]; ok {
+		s, ok := v.(string)
+		if !ok || s == "" {
+			return fmt.Errorf(
+				"daytona: daytona.snapshot must be a " +
+					"non-empty string",
+			)
+		}
 	}
 
 	// Optional: daytona.target.
@@ -43,7 +35,7 @@ func ValidateOverrides(
 
 	// Reject unknown daytona.* keys.
 	known := map[string]bool{
-		"daytona.template": true,
+		"daytona.snapshot": true,
 		"daytona.target":   true,
 	}
 	for k := range overrides {

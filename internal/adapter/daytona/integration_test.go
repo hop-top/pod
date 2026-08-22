@@ -26,7 +26,7 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 	spec := poddomain.PodSpec{
 		Name: "pod-integration-test",
 		Overrides: map[string]any{
-			"daytona.template": "default",
+			"daytona.snapshot": "daytona-small",
 		},
 	}
 

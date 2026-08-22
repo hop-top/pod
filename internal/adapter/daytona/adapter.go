@@ -2,9 +2,10 @@ package daytona
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os/exec"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,6 +50,11 @@ func WithRunner(r runner) Option {
 
 // Adapter implements poddomain.Adapter by shelling out to
 // the daytona CLI binary.
+//
+// Verb surface targets the sandbox-centric CLI (v0.205.x):
+// `create`, `delete`, `start`, `stop`, `exec`. The earlier
+// `workspace <verb>` surface this adapter was written against
+// no longer exists upstream.
 type Adapter struct {
 	run runner
 }
@@ -79,15 +85,29 @@ func (a *Adapter) Create(
 	ctx context.Context,
 	spec poddomain.PodSpec,
 ) (*poddomain.Pod, poddomain.Connector, error) {
-	args := []string{"workspace", "create", "--yes"}
-
-	tpl, _ := spec.Overrides["daytona.template"].(string)
-	if tpl == "" {
+	// The sandbox CLI selects GPUs by unit count only
+	// (`--gpu int`); there is no flag to pick a GPU model, so a
+	// requested type cannot be honored. Refusing beats silently
+	// provisioning whatever the account's default GPU is.
+	if spec.GPUs.Type != "" {
 		return nil, nil, fmt.Errorf(
-			"daytona: daytona.template is required",
+			"daytona: GPU type %q cannot be requested: the "+
+				"daytona CLI selects GPUs by count only (--gpu N)",
+			spec.GPUs.Type,
 		)
 	}
-	args = append(args, "--template", tpl)
+
+	args := []string{"create"}
+
+	if spec.Name != "" {
+		args = append(args, "--name", spec.Name)
+	}
+
+	if snap, ok :=
+		spec.Overrides["daytona.snapshot"].(string); ok &&
+		snap != "" {
+		args = append(args, "--snapshot", snap)
+	}
 
 	if target, ok :=
 		spec.Overrides["daytona.target"].(string); ok &&
@@ -95,14 +115,10 @@ func (a *Adapter) Create(
 		args = append(args, "--target", target)
 	}
 
-	if spec.GPUs.Type != "" {
-		gpu := spec.GPUs.Type
-		if spec.GPUs.Count > 0 {
-			gpu = fmt.Sprintf(
-				"%s:%d", gpu, spec.GPUs.Count,
-			)
-		}
-		args = append(args, "--gpu", gpu)
+	if spec.GPUs.Count > 0 {
+		args = append(
+			args, "--gpu", strconv.Itoa(spec.GPUs.Count),
+		)
 	}
 
 	for k, v := range spec.EnvVars {
@@ -114,32 +130,45 @@ func (a *Adapter) Create(
 	)
 	if err != nil {
 		return nil, nil, fmt.Errorf(
-			"daytona workspace create: %w\nstderr: %s",
+			"daytona create: %w\nstderr: %s",
 			err, stderr,
 		)
 	}
 
-	wsID := parseWorkspaceID(stdout, spec.Name)
-	podName := wsID
+	sandbox := parseSandboxName(stdout)
+	if sandbox == "" {
+		sandbox = spec.Name
+	}
+	if sandbox == "" {
+		// A sandbox we cannot address cannot be exec'd into or
+		// deleted; surface the real output instead of inventing
+		// a handle.
+		return nil, nil, fmt.Errorf(
+			"daytona create: cannot determine sandbox name "+
+				"from output:\n%s", stdout,
+		)
+	}
+
+	podName := sandbox
 	if spec.Name != "" {
 		podName = spec.Name
 	}
 
 	now := time.Now().UTC()
 	pod := &poddomain.Pod{
-		ID:        wsID,
+		ID:        sandbox,
 		Name:      podName,
 		Spec:      spec,
 		Status:    poddomain.StatusRunning,
 		Active:    true,
 		CreatedAt: now,
 		UpdatedAt: now,
-		Metadata:  map[string]string{"workspace": wsID},
+		Metadata:  map[string]string{"sandbox": sandbox},
 	}
 
 	conn := &daytonaConnector{
-		workspace: wsID,
-		run:       a.run,
+		sandbox: sandbox,
+		run:     a.run,
 	}
 	return pod, conn, nil
 }
@@ -149,13 +178,14 @@ func (a *Adapter) Destroy(
 	id string,
 	_ poddomain.DestroyOpts,
 ) error {
+	// `delete` does not prompt and has no --yes flag; passing
+	// one is a fatal unknown-flag error on the real CLI.
 	_, stderr, err := a.run.Run(
-		ctx, "daytona",
-		"workspace", "delete", id, "--yes",
+		ctx, "daytona", "delete", id,
 	)
 	if err != nil {
 		return fmt.Errorf(
-			"daytona workspace delete: %w\nstderr: %s",
+			"daytona delete: %w\nstderr: %s",
 			err, stderr,
 		)
 	}
@@ -167,16 +197,16 @@ func (a *Adapter) Start(
 	id string,
 ) (poddomain.Connector, error) {
 	_, stderr, err := a.run.Run(
-		ctx, "daytona", "workspace", "start", id,
+		ctx, "daytona", "start", id,
 	)
 	if err != nil {
 		return nil, fmt.Errorf(
-			"daytona workspace start: %w\nstderr: %s",
+			"daytona start: %w\nstderr: %s",
 			err, stderr,
 		)
 	}
 	return &daytonaConnector{
-		workspace: id, run: a.run,
+		sandbox: id, run: a.run,
 	}, nil
 }
 
@@ -185,11 +215,11 @@ func (a *Adapter) Stop(
 	id string,
 ) error {
 	_, stderr, err := a.run.Run(
-		ctx, "daytona", "workspace", "stop", id,
+		ctx, "daytona", "stop", id,
 	)
 	if err != nil {
 		return fmt.Errorf(
-			"daytona workspace stop: %w\nstderr: %s",
+			"daytona stop: %w\nstderr: %s",
 			err, stderr,
 		)
 	}
@@ -201,44 +231,28 @@ func (a *Adapter) Connect(
 	id string,
 ) (poddomain.Connector, error) {
 	return &daytonaConnector{
-		workspace: id, run: a.run,
+		sandbox: id, run: a.run,
 	}, nil
 }
 
-// workspaceInfo is the JSON shape returned by daytona
-// workspace info --json.
-type workspaceInfo struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Status string `json:"status"`
-}
+// createdSandbox matches the confirmation line `daytona create`
+// prints on success. Captured verbatim from CLI v0.205.1:
+//
+//	Sandbox 'pod-port-probe' created successfully
+//
+// The name is the addressable handle: every sandbox verb accepts
+// `[SANDBOX_ID] | [SANDBOX_NAME]`, and the create output carries
+// no other identifier (the UUID only appears inside a proxy URL).
+var createdSandbox = regexp.MustCompile(
+	`Sandbox '([^']+)' created successfully`,
+)
 
-// parseWorkspaceID extracts the workspace ID from daytona
-// create output. Falls back to the user-supplied name.
-func parseWorkspaceID(
-	stdout, fallback string,
-) string {
-	stdout = strings.TrimSpace(stdout)
-	if stdout != "" {
-		// Try JSON parse first.
-		var info workspaceInfo
-		if json.Unmarshal(
-			[]byte(stdout), &info,
-		) == nil && info.ID != "" {
-			return info.ID
-		}
-		// Fallback: first non-empty line.
-		for _, line := range strings.Split(
-			stdout, "\n",
-		) {
-			line = strings.TrimSpace(line)
-			if line != "" {
-				return line
-			}
-		}
+// parseSandboxName extracts the sandbox name from daytona create
+// output, or returns "" when the confirmation line is absent.
+func parseSandboxName(stdout string) string {
+	m := createdSandbox.FindStringSubmatch(stdout)
+	if m == nil {
+		return ""
 	}
-	if fallback != "" {
-		return fallback
-	}
-	return "daytona-workspace"
+	return m[1]
 }

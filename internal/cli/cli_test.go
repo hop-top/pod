@@ -384,6 +384,34 @@ func TestCreateComputerUseRejectedOnE2B(t *testing.T) {
 	}
 }
 
+// Daytona joined the unsupported list when the adapter was ported
+// to the sandbox-centric CLI: that CLI has no forward verb, its
+// ssh accepts no tunnel flags, and preview-url mints a public URL
+// rather than a loopback bind, so a display could never be
+// tunnelled back to a viewer.
+func TestCreateComputerUseRejectedOnDaytona(t *testing.T) {
+	app := testApp(t)
+	_, err := run(t, app,
+		"create", "sandbox-pod",
+		"--provider", "daytona",
+		"--computer-use",
+	)
+	if err == nil {
+		t.Fatal("expected error for daytona computer-use")
+	}
+
+	var env *output.Error
+	if !errors.As(err, &env) {
+		t.Fatalf("expected *output.Error envelope, got %T: %v", err, err)
+	}
+	if env.ExitCode != 2 {
+		t.Errorf("ExitCode = %d, want 2", env.ExitCode)
+	}
+	if !strings.Contains(env.Message, "daytona") {
+		t.Errorf("Message should echo failing input, got: %q", env.Message)
+	}
+}
+
 // Rejection must land before any provisioning, so even a dry
 // run refuses the unsupported combination.
 func TestCreateComputerUseRejectedOnE2BDryRun(t *testing.T) {
