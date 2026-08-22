@@ -49,6 +49,8 @@ build: ## Build every package.
 test: ## Run unit tests.
 	$(GO) test $(GOFLAGS) ./...
 
+# The docker e2e tests need a reachable daemon and skip without one.
+# For a remote daemon: DOCKER_HOST=ssh://<host> make test-e2e
 test-e2e: ## Run the e2e suite.
 	$(GO) test $(GOFLAGS) -tags=e2e ./...
 
