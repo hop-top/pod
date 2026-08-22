@@ -7,6 +7,7 @@ import (
 	"hop.top/pod/internal/adapter/daytona"
 	"hop.top/pod/internal/adapter/digitalocean"
 	dockeradapter "hop.top/pod/internal/adapter/docker"
+	"hop.top/pod/internal/adapter/e2b"
 	"hop.top/pod/internal/adapter/gcloud"
 	"hop.top/pod/internal/adapter/hetzner"
 	"hop.top/pod/internal/adapter/mock"
@@ -59,6 +60,25 @@ func TestConstructAdaptersAsDiscoverDoes(t *testing.T) {
 			}
 		})
 	}
+
+	// e2b construction chains two error-returning constructors:
+	// NewHTTPClient rejects an empty key and New rejects a nil
+	// client. discoverAdapters only reaches them with a non-empty
+	// key, so mirror that with a dummy one and assert the chain
+	// cannot fail on the shape discovery actually uses.
+	t.Run("e2b", func(t *testing.T) {
+		client, err := e2b.NewHTTPClient("dummy-key")
+		if err != nil {
+			t.Fatalf("e2b.NewHTTPClient: %v", err)
+		}
+		a, err := e2b.New(client)
+		if err != nil {
+			t.Fatalf("e2b.New: %v", err)
+		}
+		if got := a.Provider(); got != domain.ProviderE2B {
+			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderE2B)
+		}
+	})
 
 	// sshonly is the one constructor returning an error, and the one
 	// that needs a real collaborator: New rejects a nil pinger, so
@@ -142,4 +162,38 @@ func TestDiscoverAdaptersAlwaysRegistersBuiltins(t *testing.T) {
 			t.Errorf("discoverAdapters() omitted always-available provider %v", want)
 		}
 	}
+}
+
+// TestDiscoverAdaptersE2BFollowsAPIKey pins the outcome for e2b the
+// same way: E2B_API_KEY set means the adapter is in the registry,
+// unset means it is not. The env var is the whole discovery
+// condition — there is no binary to probe — so this is the seam
+// where a silently dropped constructor error would make `pod create
+// --provider e2b` fail with "no adapter for provider" while the key
+// is demonstrably present.
+func TestDiscoverAdaptersE2BFollowsAPIKey(t *testing.T) {
+	registered := func() bool {
+		for _, a := range discoverAdapters() {
+			if a.Provider() == domain.ProviderE2B {
+				return true
+			}
+		}
+		return false
+	}
+
+	t.Run("key set registers e2b", func(t *testing.T) {
+		t.Setenv("E2B_API_KEY", "dummy-key")
+		if !registered() {
+			t.Error("discoverAdapters() omitted e2b with E2B_API_KEY set")
+		}
+	})
+
+	t.Run("key unset omits e2b", func(t *testing.T) {
+		// t.Setenv restores the original value afterwards; empty
+		// is what discoverAdapters treats as unset.
+		t.Setenv("E2B_API_KEY", "")
+		if registered() {
+			t.Error("discoverAdapters() registered e2b without E2B_API_KEY")
+		}
+	})
 }

@@ -132,13 +132,17 @@ func discoverAdapters() []domain.Adapter {
 			aws.New())
 	}
 
-	// E2B: available if E2B_API_KEY is set.
+	// E2B: available if E2B_API_KEY is set. Both constructors can
+	// only fail on inputs this guard already rules out (empty key,
+	// nil client), but their errors are still checked the way
+	// sshonly's is above: dropping an adapter silently is how ssh
+	// went missing, and the discover tests pin this exact shape.
 	if key := os.Getenv("E2B_API_KEY"); key != "" {
-		// E2B requires a real client; skip if no SDK
-		// configured. Users install via `pod adapter
-		// install e2b`.
-		_ = key
-		_ = e2b.New // reference to avoid unused import
+		if client, err := e2b.NewHTTPClient(key); err == nil {
+			if e2bAdapter, err := e2b.New(client); err == nil {
+				adapters = append(adapters, e2bAdapter)
+			}
+		}
 	}
 
 	return adapters
