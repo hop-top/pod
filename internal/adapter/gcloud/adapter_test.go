@@ -9,9 +9,18 @@ import (
 	poddomain "hop.top/pod/internal/domain"
 )
 
-// fakeRunner records calls and returns canned responses.
+// fakeRunner records calls and returns canned responses, optionally
+// per call (results consumed in order, then the defaults).
 type fakeRunner struct {
-	calls  [][]string
+	calls   [][]string
+	stdout  string
+	stderr  string
+	err     error
+	results []fakeResult
+	idx     int
+}
+
+type fakeResult struct {
 	stdout string
 	stderr string
 	err    error
@@ -21,6 +30,11 @@ func (f *fakeRunner) Run(
 	_ context.Context, name string, args ...string,
 ) (string, string, error) {
 	f.calls = append(f.calls, append([]string{name}, args...))
+	if f.idx < len(f.results) {
+		r := f.results[f.idx]
+		f.idx++
+		return r.stdout, r.stderr, r.err
+	}
 	return f.stdout, f.stderr, f.err
 }
 
@@ -102,8 +116,12 @@ func TestCreate_Error(t *testing.T) {
 	}
 }
 
-func TestDestroy_BuildsArgs(t *testing.T) {
-	r := &fakeRunner{}
+// Destroy/Start/Stop must resolve the zone first and pass --zone:
+// gcloud rejects zone-less mutations ("Underspecified resource
+// [vm-1]. Specify the [--zone] flag.", measured live), so the old
+// single-call shape failed against real GCP for every verb.
+func TestDestroy_ResolvesZoneThenDeletes(t *testing.T) {
+	r := &fakeRunner{results: []fakeResult{{stdout: "us-central1-a\n"}}}
 	a := New(WithRunner(r))
 
 	if err := a.Destroy(
@@ -111,13 +129,35 @@ func TestDestroy_BuildsArgs(t *testing.T) {
 	); err != nil {
 		t.Fatalf("Destroy: %v", err)
 	}
-	if want := "gcloud compute instances delete vm-1 --quiet"; !strings.Contains(joined(r, 0), want) {
-		t.Errorf("cmd missing %q:\n  %s", want, joined(r, 0))
+	if len(r.calls) != 2 {
+		t.Fatalf("calls = %d, want 2 (zone lookup + delete)", len(r.calls))
+	}
+	if want := "instances list --filter name=vm-1"; !strings.Contains(joined(r, 0), want) {
+		t.Errorf("lookup missing %q:\n  %s", want, joined(r, 0))
+	}
+	if want := "gcloud compute instances delete vm-1 --zone us-central1-a --quiet"; !strings.Contains(joined(r, 1), want) {
+		t.Errorf("delete missing %q:\n  %s", want, joined(r, 1))
 	}
 }
 
-func TestStartStop_BuildArgs(t *testing.T) {
-	r := &fakeRunner{}
+func TestDestroy_UnknownInstanceErrors(t *testing.T) {
+	r := &fakeRunner{results: []fakeResult{{stdout: "\n"}}}
+	a := New(WithRunner(r))
+
+	err := a.Destroy(context.Background(), "ghost", poddomain.DestroyOpts{})
+	if err == nil {
+		t.Fatal("Destroy of unknown instance succeeded, want error")
+	}
+	if len(r.calls) != 1 {
+		t.Errorf("calls = %d, want 1 (lookup only, no blind delete)", len(r.calls))
+	}
+}
+
+func TestStartStop_ResolveZone(t *testing.T) {
+	r := &fakeRunner{results: []fakeResult{
+		{stdout: "us-central1-a\n"}, {},
+		{stdout: "us-central1-a\n"}, {},
+	}}
 	a := New(WithRunner(r))
 
 	if _, err := a.Start(context.Background(), "vm-1"); err != nil {
@@ -126,9 +166,9 @@ func TestStartStop_BuildArgs(t *testing.T) {
 	if err := a.Stop(context.Background(), "vm-1"); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
-	for i, want := range []string{
-		"gcloud compute instances start vm-1 --quiet",
-		"gcloud compute instances stop vm-1 --quiet",
+	for i, want := range map[int]string{
+		1: "gcloud compute instances start vm-1 --zone us-central1-a --quiet",
+		3: "gcloud compute instances stop vm-1 --zone us-central1-a --quiet",
 	} {
 		if !strings.Contains(joined(r, i), want) {
 			t.Errorf("call %d missing %q:\n  %s", i, want, joined(r, i))
