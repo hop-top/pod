@@ -98,6 +98,13 @@ func forceRemove(t *testing.T, name string) {
 
 // containerState returns the docker-reported state of one container,
 // or "" when it does not exist.
+//
+// Absence must be distinguished from an unreachable daemon: several
+// assertions here treat "" as proof the container is gone (after
+// Destroy, after a failed Create), so folding every inspect error
+// into "" would let a daemon outage mid-test pass those assertions.
+// Only the daemon's explicit "no such object" maps to ""; any other
+// error fails the test loudly.
 func containerState(t *testing.T, name string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -106,7 +113,10 @@ func containerState(t *testing.T, name string) string {
 		ctx, "docker", "inspect", "-f", "{{.State.Status}}", name,
 	).CombinedOutput()
 	if err != nil {
-		return ""
+		if strings.Contains(strings.ToLower(string(out)), "no such object") {
+			return ""
+		}
+		t.Fatalf("docker inspect %s: %v: %s", name, err, strings.TrimSpace(string(out)))
 	}
 	return strings.TrimSpace(string(out))
 }
