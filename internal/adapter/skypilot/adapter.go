@@ -61,6 +61,12 @@ type Adapter struct {
 func New(sm *domain.StateMachine, opts ...Option) *Adapter {
 	a := &Adapter{sm: sm, run: &execRunner{}}
 	for _, o := range opts {
+		// A nil Option is skipped rather than called: cmd/pod's
+		// discovery passes New(nil) at some call sites, and nil
+		// binds as a single nil Option, not an empty slice.
+		if o == nil {
+			continue
+		}
 		o(a)
 	}
 	return a

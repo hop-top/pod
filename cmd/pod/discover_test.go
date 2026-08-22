@@ -1,0 +1,145 @@
+package main
+
+import (
+	"testing"
+
+	"hop.top/pod/internal/adapter/aws"
+	"hop.top/pod/internal/adapter/daytona"
+	"hop.top/pod/internal/adapter/digitalocean"
+	dockeradapter "hop.top/pod/internal/adapter/docker"
+	"hop.top/pod/internal/adapter/gcloud"
+	"hop.top/pod/internal/adapter/hetzner"
+	"hop.top/pod/internal/adapter/mock"
+	"hop.top/pod/internal/adapter/skypilot"
+	"hop.top/pod/internal/adapter/sshonly"
+	"hop.top/pod/internal/domain"
+)
+
+// TestConstructAdaptersAsDiscoverDoes constructs every adapter with the
+// exact arguments discoverAdapters passes, and asserts each reports its
+// provider without panicking.
+//
+// This is the seam where installing an unrelated binary changes
+// behaviour: discoverAdapters probes PATH, so a constructor is only
+// reached once its CLI exists on the machine. Adapter packages are
+// otherwise tested through injected fake runners, which never exercise
+// the construction path cmd/pod actually uses — so a nil-Option crash
+// in daytona.New shipped green and took down every pod verb the moment
+// a daytona binary appeared.
+//
+// Keep this table in step with discoverAdapters.
+func TestConstructAdaptersAsDiscoverDoes(t *testing.T) {
+	cases := []struct {
+		name string
+		// build mirrors one discoverAdapters call site verbatim,
+		// including the nil arguments it passes.
+		build func() domain.Adapter
+		want  domain.PodProvider
+	}{
+		{"mock", func() domain.Adapter { return mock.New(nil, nil) }, domain.ProviderMock},
+		{"skypilot", func() domain.Adapter { return skypilot.New(nil) }, domain.ProviderSkyPilot},
+		{"daytona", func() domain.Adapter { return daytona.New(nil) }, domain.ProviderDaytona},
+		{"docker", func() domain.Adapter { return dockeradapter.New() }, domain.ProviderDocker},
+		{"digitalocean", func() domain.Adapter { return digitalocean.New() }, domain.ProviderDigitalOcean},
+		{"hetzner", func() domain.Adapter { return hetzner.New() }, domain.ProviderHetzner},
+		{"gcloud", func() domain.Adapter { return gcloud.New() }, domain.ProviderGCP},
+		{"aws", func() domain.Adapter { return aws.New() }, domain.ProviderAWS},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// A panic here fails the test by itself; naming it
+			// keeps the report readable when it does.
+			a := tc.build()
+			if a == nil {
+				t.Fatal("constructor returned nil adapter")
+			}
+			if got := a.Provider(); got != tc.want {
+				t.Fatalf("Provider() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+
+	// sshonly is the one constructor returning an error, and the one
+	// that needs a real collaborator: New rejects a nil pinger, so
+	// passing nil dropped ssh from the registry entirely while
+	// `pod adapter list` still advertised it as built-in.
+	t.Run("sshonly", func(t *testing.T) {
+		a, err := sshonly.New(nil, &sshonly.TCPPinger{})
+		if err != nil {
+			t.Fatalf("sshonly.New: %v", err)
+		}
+		if got := a.Provider(); got != domain.ProviderSSH {
+			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderSSH)
+		}
+	})
+}
+
+// TestAdapterConstructorsSkipNilOptions pins the specific defect behind
+// 044592d: a variadic New(opts ...Option) that calls every element
+// crashes on New(nil), because nil binds as a single nil Option rather
+// than an empty slice.
+//
+// Only daytona and skypilot are reached this way from discoverAdapters
+// today, but every adapter here takes ...Option and any of them is one
+// added nil at a call site away from the same panic. Asserting the
+// whole family keeps the guard from being a daytona-only accident.
+func TestAdapterConstructorsSkipNilOptions(t *testing.T) {
+	t.Run("daytona", func(t *testing.T) {
+		if got := daytona.New(nil).Provider(); got != domain.ProviderDaytona {
+			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderDaytona)
+		}
+	})
+	t.Run("aws", func(t *testing.T) {
+		if got := aws.New(nil).Provider(); got != domain.ProviderAWS {
+			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderAWS)
+		}
+	})
+	t.Run("digitalocean", func(t *testing.T) {
+		if got := digitalocean.New(nil).Provider(); got != domain.ProviderDigitalOcean {
+			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderDigitalOcean)
+		}
+	})
+	t.Run("docker", func(t *testing.T) {
+		if got := dockeradapter.New(nil).Provider(); got != domain.ProviderDocker {
+			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderDocker)
+		}
+	})
+	t.Run("gcloud", func(t *testing.T) {
+		if got := gcloud.New(nil).Provider(); got != domain.ProviderGCP {
+			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderGCP)
+		}
+	})
+	t.Run("hetzner", func(t *testing.T) {
+		if got := hetzner.New(nil).Provider(); got != domain.ProviderHetzner {
+			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderHetzner)
+		}
+	})
+	t.Run("skypilot", func(t *testing.T) {
+		if got := skypilot.New(nil, nil).Provider(); got != domain.ProviderSkyPilot {
+			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderSkyPilot)
+		}
+	})
+}
+
+// TestDiscoverAdaptersAlwaysRegistersBuiltins pins the outcome rather
+// than the constructors: whatever is or is not on PATH, the two
+// adapters cmd/pod documents as always available must actually be in
+// the registry.
+//
+// The per-constructor tests above would all have passed while
+// `pod create --provider ssh` failed with "no adapter for provider",
+// because the defect was not in sshonly.New -- it correctly rejected a
+// nil pinger -- but in discoverAdapters swallowing that error. Assert
+// what the user gets.
+func TestDiscoverAdaptersAlwaysRegistersBuiltins(t *testing.T) {
+	got := make(map[domain.PodProvider]bool)
+	for _, a := range discoverAdapters() {
+		got[a.Provider()] = true
+	}
+	for _, want := range []domain.PodProvider{domain.ProviderMock, domain.ProviderSSH} {
+		if !got[want] {
+			t.Errorf("discoverAdapters() omitted always-available provider %v", want)
+		}
+	}
+}
