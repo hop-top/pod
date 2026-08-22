@@ -12,6 +12,10 @@ import (
 // Compile-time check.
 var _ poddomain.Adapter = (*Adapter)(nil)
 
+// wakeTimeout bounds Start's wake probe when the caller brought
+// no deadline. Cold resume is 1-2s; 90s absorbs scheduler slack.
+const wakeTimeout = 90 * time.Second
+
 // Option configures an Adapter.
 type Option func(*Adapter)
 
@@ -169,6 +173,14 @@ func (a *Adapter) Start(
 	ctx context.Context,
 	id string,
 ) (poddomain.Connector, error) {
+	// The wake probe is seconds-scale (cold resume 1-2s); cap it
+	// so a wedged transport fails the verb instead of borrowing
+	// Exec's long command leash.
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, wakeTimeout)
+		defer cancel()
+	}
 	if _, _, err := a.client.Exec(
 		ctx, id, "true",
 	); err != nil {

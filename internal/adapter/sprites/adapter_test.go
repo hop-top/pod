@@ -31,6 +31,7 @@ type fakeClient struct {
 
 	execName   string
 	execCmd    string
+	execHadDL  bool
 	execStdout string
 	execStderr string
 	execErr    error
@@ -87,11 +88,12 @@ func (f *fakeClient) DeleteSprite(
 }
 
 func (f *fakeClient) Exec(
-	_ context.Context, name, cmd string,
+	ctx context.Context, name, cmd string,
 ) (string, string, error) {
 	f.execs++
 	f.execName = name
 	f.execCmd = cmd
+	_, f.execHadDL = ctx.Deadline()
 	return f.execStdout, f.execStderr, f.execErr
 }
 
@@ -411,6 +413,23 @@ func TestStart_WakesViaExec(t *testing.T) {
 	}
 	if sc.name != "demo" {
 		t.Errorf("connector name = %q, want demo", sc.name)
+	}
+}
+
+// TestStart_AppliesWakeDeadline pins Start's own leash: with a
+// deadline-free caller context the wake probe must still reach
+// the client bounded, so a wedged transport fails the verb in
+// seconds instead of borrowing Exec's long command budget.
+func TestStart_AppliesWakeDeadline(t *testing.T) {
+	f := &fakeClient{}
+	a := newTestAdapter(t, f)
+	if _, err := a.Start(
+		context.Background(), "demo",
+	); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if !f.execHadDL {
+		t.Error("wake exec ran without a deadline")
 	}
 }
 
