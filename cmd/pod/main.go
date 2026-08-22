@@ -81,7 +81,11 @@ func discoverAdapters() []domain.Adapter {
 	// Always available.
 	adapters = append(adapters, mock.New(nil, nil))
 
-	sshAdapter, err := sshonly.New(nil, nil)
+	// A nil pinger makes New fail, so passing one is what keeps the
+	// "always available" promise above true. Dropping the adapter on
+	// error is silent by design here -- there is no logger this
+	// early -- which is exactly how ssh went missing before.
+	sshAdapter, err := sshonly.New(nil, &sshonly.TCPPinger{})
 	if err == nil {
 		adapters = append(adapters, sshAdapter)
 	}
