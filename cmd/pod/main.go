@@ -20,6 +20,7 @@ import (
 	"hop.top/pod/internal/adapter/hetzner"
 	"hop.top/pod/internal/adapter/mock"
 	"hop.top/pod/internal/adapter/skypilot"
+	spritesadapter "hop.top/pod/internal/adapter/sprites"
 	"hop.top/pod/internal/adapter/sshonly"
 	"hop.top/pod/internal/cli"
 	"hop.top/pod/internal/domain"
@@ -141,6 +142,19 @@ func discoverAdapters() []domain.Adapter {
 		if client, err := e2b.NewHTTPClient(key); err == nil {
 			if e2bAdapter, err := e2b.New(client); err == nil {
 				adapters = append(adapters, e2bAdapter)
+			}
+		}
+	}
+
+	// Sprites: available if SPRITE_TOKEN is set — the same env var
+	// the sprite CLI and SDK examples use (`Authorization: Bearer
+	// $SPRITE_TOKEN`). Same shape as e2b above: the guard already
+	// rules out the empty-token error, but both constructors stay
+	// checked so a silently dropped adapter cannot recur.
+	if token := os.Getenv("SPRITE_TOKEN"); token != "" {
+		if client, err := spritesadapter.NewSDKClient(token); err == nil {
+			if spritesAdapter, err := spritesadapter.New(client); err == nil {
+				adapters = append(adapters, spritesAdapter)
 			}
 		}
 	}
