@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"hop.top/pod/internal/adapter/aws"
@@ -11,6 +13,7 @@ import (
 	"hop.top/pod/internal/adapter/gcloud"
 	"hop.top/pod/internal/adapter/hetzner"
 	"hop.top/pod/internal/adapter/mock"
+	modaladapter "hop.top/pod/internal/adapter/modal"
 	"hop.top/pod/internal/adapter/skypilot"
 	"hop.top/pod/internal/adapter/sshonly"
 	"hop.top/pod/internal/domain"
@@ -77,6 +80,29 @@ func TestConstructAdaptersAsDiscoverDoes(t *testing.T) {
 		}
 		if got := a.Provider(); got != domain.ProviderE2B {
 			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderE2B)
+		}
+	})
+
+	// modal construction chains two error-returning constructors the
+	// same way e2b does: NewSDKClient reads ambient config (lazily,
+	// without dialing) and New rejects a nil client. discoverAdapters
+	// only reaches them once credentials are configured, so mirror
+	// that with dummy env tokens and a scrubbed HOME, and assert the
+	// chain cannot fail on the shape discovery actually uses.
+	t.Run("modal", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("MODAL_TOKEN_ID", "ak-dummy")
+		t.Setenv("MODAL_TOKEN_SECRET", "as-dummy")
+		client, err := modaladapter.NewSDKClient()
+		if err != nil {
+			t.Fatalf("modal.NewSDKClient: %v", err)
+		}
+		a, err := modaladapter.New(client)
+		if err != nil {
+			t.Fatalf("modal.New: %v", err)
+		}
+		if got := a.Provider(); got != domain.ProviderModal {
+			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderModal)
 		}
 	})
 
@@ -194,6 +220,62 @@ func TestDiscoverAdaptersE2BFollowsAPIKey(t *testing.T) {
 		t.Setenv("E2B_API_KEY", "")
 		if registered() {
 			t.Error("discoverAdapters() registered e2b without E2B_API_KEY")
+		}
+	})
+}
+
+// TestDiscoverAdaptersModalFollowsCredentials pins the outcome for
+// modal the way the e2b test does: credentials configured means the
+// adapter is in the registry, unconfigured means it is not. There is
+// no binary to probe -- the SDK is compiled in -- so the credential
+// check is the whole discovery condition, and this is the seam where
+// a silently dropped constructor error would make `pod create
+// --provider modal` fail with "no adapter for provider" while the
+// token is demonstrably present.
+func TestDiscoverAdaptersModalFollowsCredentials(t *testing.T) {
+	registered := func() bool {
+		for _, a := range discoverAdapters() {
+			if a.Provider() == domain.ProviderModal {
+				return true
+			}
+		}
+		return false
+	}
+
+	// HOME is scrubbed in every subtest so a developer's real
+	// ~/.modal.toml cannot flip an outcome either way.
+	t.Run("env tokens register modal", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("MODAL_TOKEN_ID", "ak-dummy")
+		t.Setenv("MODAL_TOKEN_SECRET", "as-dummy")
+		if !registered() {
+			t.Error("discoverAdapters() omitted modal with token env vars set")
+		}
+	})
+
+	t.Run("modal.toml registers modal", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("MODAL_TOKEN_ID", "")
+		t.Setenv("MODAL_TOKEN_SECRET", "")
+		if err := os.WriteFile(
+			filepath.Join(home, ".modal.toml"),
+			[]byte("[default]\ntoken_id = \"ak-dummy\"\ntoken_secret = \"as-dummy\"\n"),
+			0o600,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if !registered() {
+			t.Error("discoverAdapters() omitted modal with ~/.modal.toml present")
+		}
+	})
+
+	t.Run("no credentials omit modal", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("MODAL_TOKEN_ID", "")
+		t.Setenv("MODAL_TOKEN_SECRET", "")
+		if registered() {
+			t.Error("discoverAdapters() registered modal without credentials")
 		}
 	})
 }

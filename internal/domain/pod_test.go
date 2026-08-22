@@ -74,6 +74,7 @@ func TestPodProvider_StringRoundTrip(t *testing.T) {
 		{ProviderMock, "mock"},
 		{ProviderDaytona, "daytona"},
 		{ProviderE2B, "e2b"},
+		{ProviderModal, "modal"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.str, func(t *testing.T) {

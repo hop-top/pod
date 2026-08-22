@@ -13,7 +13,7 @@ func addSpecFlags(cmd *cobra.Command) {
 	cmd.Flags().String("name", "",
 		"Pod name (overrides spec file)")
 	cmd.Flags().String("provider", "",
-		"Compute provider (skypilot, ssh, mock, daytona, e2b)")
+		"Compute provider (skypilot, ssh, mock, daytona, e2b, modal)")
 	cmd.Flags().String("image", "",
 		"Container image")
 	cmd.Flags().Int("cpu", 0,
