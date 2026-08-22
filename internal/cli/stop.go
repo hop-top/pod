@@ -82,7 +82,12 @@ func (a *App) runStop(cmd *cobra.Command, args []string) error {
 	// the processes die with the pod either way.
 	a.manageDisplay(cmd, pod, false, computeruse.ReasonPodStopped)
 
-	if err := adapter.Stop(ctx, pod.ID); err != nil {
+	// The adapter receives only the id; spec overrides ride on
+	// ctx so provider-scoped config (gcloud's gcp.project)
+	// reaches the mutation.
+	if err := adapter.Stop(
+		domain.WithOverrides(ctx, pod.Spec.Overrides), pod.ID,
+	); err != nil {
 		return fmt.Errorf("stop pod: %w", err)
 	}
 

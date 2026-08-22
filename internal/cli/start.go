@@ -78,7 +78,12 @@ func (a *App) runStart(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if _, err := adapter.Start(ctx, pod.ID); err != nil {
+	// The adapter receives only the id; spec overrides ride on
+	// ctx so provider-scoped config (gcloud's gcp.project)
+	// reaches the mutation.
+	if _, err := adapter.Start(
+		domain.WithOverrides(ctx, pod.Spec.Overrides), pod.ID,
+	); err != nil {
 		return fmt.Errorf("start pod: %w", err)
 	}
 

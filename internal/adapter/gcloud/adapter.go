@@ -143,16 +143,35 @@ func (a *Adapter) Create(
 	return pod, nil, nil // Connector implementation needed.
 }
 
+// projectFlag returns ["--project", p] when the pod's spec carried
+// a gcp.project override (attached to ctx by callers via
+// poddomain.WithOverrides), nil otherwise — gcloud then falls back
+// to its ambient configured project, matching Create's behavior
+// when the spec omits the override. Mutations receive only the
+// instance id, so without this flag every zone lookup and mutation
+// silently targets the ambient project — the wrong one as soon as
+// the override and the ambient config diverge.
+func projectFlag(ctx context.Context) []string {
+	overrides := poddomain.OverridesFromContext(ctx)
+	if p, _ := overrides["gcp.project"].(string); p != "" {
+		return []string{"--project", p}
+	}
+	return nil
+}
+
 // resolveZone looks up the zone an instance lives in. gcloud rejects
 // zone-less mutations ("Underspecified resource [x]. Specify the
 // [--zone] flag.", measured live), and Destroy/Start/Stop receive
 // only the id, so the zone must be resolved before every mutation.
+// The lookup itself is project-scoped, hence projectFlag here too:
+// without it a pod pinned to another project is simply "not found".
 func (a *Adapter) resolveZone(ctx context.Context, id string) (string, error) {
-	stdout, stderr, err := a.run.Run(ctx, "gcloud",
+	args := append([]string{
 		"compute", "instances", "list",
-		"--filter", "name="+id,
+		"--filter", "name=" + id,
 		"--format", "value(zone)",
-	)
+	}, projectFlag(ctx)...)
+	stdout, stderr, err := a.run.Run(ctx, "gcloud", args...)
 	if err != nil {
 		return "", fmt.Errorf("gcloud zone lookup: %w\nstderr: %s", err, stderr)
 	}
@@ -168,9 +187,10 @@ func (a *Adapter) Destroy(ctx context.Context, id string, opts poddomain.Destroy
 	if err != nil {
 		return err
 	}
-	_, stderr, err := a.run.Run(ctx, "gcloud",
+	args := append([]string{
 		"compute", "instances", "delete", id, "--zone", zone, "--quiet",
-	)
+	}, projectFlag(ctx)...)
+	_, stderr, err := a.run.Run(ctx, "gcloud", args...)
 	if err != nil {
 		return fmt.Errorf("gcloud delete: %w\nstderr: %s", err, stderr)
 	}
@@ -182,9 +202,10 @@ func (a *Adapter) Start(ctx context.Context, id string) (poddomain.Connector, er
 	if err != nil {
 		return nil, err
 	}
-	_, stderr, err := a.run.Run(ctx, "gcloud",
+	args := append([]string{
 		"compute", "instances", "start", id, "--zone", zone, "--quiet",
-	)
+	}, projectFlag(ctx)...)
+	_, stderr, err := a.run.Run(ctx, "gcloud", args...)
 	if err != nil {
 		return nil, fmt.Errorf("gcloud start: %w\nstderr: %s", err, stderr)
 	}
@@ -196,9 +217,10 @@ func (a *Adapter) Stop(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	_, stderr, err := a.run.Run(ctx, "gcloud",
+	args := append([]string{
 		"compute", "instances", "stop", id, "--zone", zone, "--quiet",
-	)
+	}, projectFlag(ctx)...)
+	_, stderr, err := a.run.Run(ctx, "gcloud", args...)
 	if err != nil {
 		return fmt.Errorf("gcloud stop: %w\nstderr: %s", err, stderr)
 	}

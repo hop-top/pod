@@ -119,6 +119,12 @@ func (r *LifecycleRepository) Delete(ctx context.Context, id string) error {
 		return fmt.Errorf("lifecycle: %w", err)
 	}
 	opts := destroyOptsFromContext(ctx)
+	// The adapter receives only the id; the stored pod's spec
+	// overrides ride on ctx so provider-scoped config (gcloud's
+	// gcp.project) reaches the teardown. This is the one place
+	// that holds the pod before Destroy — kit fixes Delete's
+	// signature at (ctx, id) for every caller above.
+	ctx = WithOverrides(ctx, pod.Spec.Overrides)
 	if err := adapter.Destroy(ctx, id, opts); err != nil {
 		return fmt.Errorf("lifecycle: adapter destroy: %w", err)
 	}

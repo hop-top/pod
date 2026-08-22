@@ -30,6 +30,7 @@ type recordingAdapter struct {
 	destroyErr error
 	gotOpts    DestroyOpts
 	gotDestroy string
+	gotOv      map[string]any
 }
 
 func (a *recordingAdapter) Create(_ context.Context, spec PodSpec) (*Pod, Connector, error) {
@@ -52,10 +53,11 @@ func (a *recordingAdapter) Create(_ context.Context, spec PodSpec) (*Pod, Connec
 	return p, nil, nil
 }
 
-func (a *recordingAdapter) Destroy(_ context.Context, id string, opts DestroyOpts) error {
+func (a *recordingAdapter) Destroy(ctx context.Context, id string, opts DestroyOpts) error {
 	a.calls = append(a.calls, "adapter.Destroy")
 	a.gotDestroy = id
 	a.gotOpts = opts
+	a.gotOv = OverridesFromContext(ctx)
 	return a.destroyErr
 }
 
@@ -312,5 +314,35 @@ func TestLifecycle_ReadPathsDoNotDispatch(t *testing.T) {
 
 	if len(a.calls) != before {
 		t.Errorf("read/update path dispatched to adapter: %v", a.calls[before:])
+	}
+}
+
+// Delete reaches the adapter without any caller in the path
+// holding the pod at dispatch time — kit fixes Service.Delete at
+// (ctx, id). The repository does the store.Get, so it is the one
+// place that can attach the stored pod's Spec.Overrides to ctx
+// before adapter.Destroy (gcloud reads gcp.project from it; an
+// unthreaded ctx sends the teardown to the ambient project).
+func TestLifecycle_DeleteThreadsSpecOverrides(t *testing.T) {
+	ctx := context.Background()
+	a := &recordingAdapter{stubAdapter: stubAdapter{provider: ProviderMock}}
+	repo, _ := newLifecycle(t, a)
+
+	pod := &Pod{Spec: PodSpec{
+		Provider:  ProviderMock,
+		Overrides: map[string]any{"gcp.project": "proj-x"},
+	}}
+	if err := repo.Create(ctx, pod); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if err := repo.Delete(ctx, pod.ID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if a.gotOv == nil {
+		t.Fatal("adapter.Destroy saw no spec overrides on ctx")
+	}
+	if p, _ := a.gotOv["gcp.project"].(string); p != "proj-x" {
+		t.Errorf("gcp.project on ctx = %q, want proj-x", p)
 	}
 }
