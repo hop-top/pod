@@ -1,0 +1,123 @@
+//go:build drift
+
+// Package drift asserts that the subcommands the shelling adapters
+// depend on still exist in the installed provider CLIs.
+//
+// # WHY THIS EXISTS, AND WHY IT IS NOT CASSETTES
+//
+// The daytona adapter broke completely when upstream rebuilt its CLI
+// around `sandbox` and deleted the `workspace` noun every adapter call
+// site used. The unit suite stayed green throughout, because it drives
+// a fake runner that records argv as strings and never executes it.
+//
+// Recorded cassettes do not fix that. Measured directly against xrr
+// v0.1.0-alpha.4: a cassette recorded when `workspace create` existed
+// replays exit=0 with the recorded stdout even after the live CLI
+// rejects that exact command. Replay fidelity to a recording is not
+// fidelity to reality, so a cassette suite would have gone green
+// through the same breakage.
+//
+// What actually catches it is asking the installed binary whether the
+// subcommand still exists. That needs no cassette, no credentials, and
+// no provisioning -- only the CLI on PATH. Tagged `drift` and skipped
+// when the binary is absent, so it never runs in a normal build.
+//
+// Run with: go test -tags=drift ./tests/drift/
+package drift
+
+import (
+	"context"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+)
+
+// probe reports whether a subcommand exists in a CLI.
+//
+// The shape is deliberately per-CLI rather than a shared helper: the
+// two installed CLIs disagree about how to answer. `daytona workspace
+// --help` exits 1 for a deleted noun and 0 for a live one, but
+// `docker bogusverb --help` exits 0 -- docker prints top-level usage
+// and succeeds, so --help cannot distinguish anything there. Docker
+// needs the bare verb, which exits 1. A generic helper picking one
+// convention would silently pass for the other CLI.
+type probe struct {
+	// bin is the CLI binary name.
+	bin string
+	// args builds the argv that asks "does this subcommand exist".
+	args func(sub string) []string
+	// subs are the subcommands the adapter calls.
+	subs []string
+}
+
+// helpProbe asks with `<sub> --help`. Correct for daytona.
+func helpProbe(bin string, subs ...string) probe {
+	return probe{
+		bin:  bin,
+		args: func(sub string) []string { return []string{sub, "--help"} },
+		subs: subs,
+	}
+}
+
+// bareProbe asks with the bare `<sub>`. Correct for docker, whose
+// --help exits 0 for unknown verbs.
+func bareProbe(bin string, subs ...string) probe {
+	return probe{
+		bin:  bin,
+		args: func(sub string) []string { return []string{sub} },
+		subs: subs,
+	}
+}
+
+// unknownCommand reports whether output looks like a CLI rejecting a
+// subcommand it does not have, as opposed to failing for an unrelated
+// reason (not logged in, no daemon, bad credentials). Exit status
+// alone is not enough: `docker rm` with no argument also exits 1.
+func unknownCommand(out string) bool {
+	l := strings.ToLower(out)
+	return strings.Contains(l, "unknown command") ||
+		strings.Contains(l, "unknown shorthand") ||
+		strings.Contains(l, "is not a docker command") ||
+		strings.Contains(l, "no such command")
+}
+
+func TestAdapterSubcommandsStillExist(t *testing.T) {
+	probes := []probe{
+		// Verbs from internal/adapter/daytona/{adapter,connector}.go.
+		// All seven live under the `workspace` noun, which is the
+		// one that vanished; probing the noun covers them.
+		helpProbe("daytona", "workspace"),
+
+		// Verbs from internal/adapter/docker/{adapter,connector}.go.
+		bareProbe("docker", "run", "rm", "start", "stop", "exec", "cp", "info"),
+
+		// Verbs from internal/adapter/skypilot/adapter.go.
+		helpProbe("sky", "launch", "down", "start", "stop"),
+	}
+
+	for _, p := range probes {
+		t.Run(p.bin, func(t *testing.T) {
+			if _, err := exec.LookPath(p.bin); err != nil {
+				t.Skipf("%s not in PATH", p.bin)
+			}
+			for _, sub := range p.subs {
+				ctx, cancel := context.WithTimeout(
+					context.Background(), 15*time.Second,
+				)
+				out, _ := exec.CommandContext(
+					ctx, p.bin, p.args(sub)...,
+				).CombinedOutput()
+				cancel()
+
+				if unknownCommand(string(out)) {
+					t.Errorf(
+						"%s: adapter calls %q but the installed CLI "+
+							"does not have it:\n%s",
+						p.bin, sub, strings.TrimSpace(string(out)),
+					)
+				}
+			}
+		})
+	}
+}

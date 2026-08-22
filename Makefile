@@ -29,7 +29,7 @@ else
   CASK := $(PKG)
 endif
 
-.PHONY: help os build test test-e2e lint lint-md lint-prose lint-links \
+.PHONY: help os build test test-e2e test-drift lint lint-md lint-prose lint-links \
         vale-sync check dev dev-all dev-lint dev-daytona dev-aws \
         dev-digitalocean dev-gcloud dev-hetzner dev-skypilot dev-docker \
         docs-list docs-stats
@@ -51,6 +51,13 @@ test: ## Run unit tests.
 
 test-e2e: ## Run the e2e suite.
 	$(GO) test $(GOFLAGS) -tags=e2e ./...
+
+# Asks the installed provider CLIs whether the subcommands the
+# adapters call still exist. Needs the CLIs on PATH (skips what is
+# absent); needs no credentials and provisions nothing. Not part of
+# `check` -- it fails on upstream's schedule, not on a change here.
+test-drift: ## Check provider CLIs for subcommand drift.
+	$(GO) test $(GOFLAGS) -tags=drift -count=1 ./tests/drift/
 
 # === Dev dependencies ===
 #
