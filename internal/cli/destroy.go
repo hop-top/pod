@@ -26,9 +26,11 @@ func (a *App) newDestroyCmd() *cobra.Command {
 		Long: `Destroy tears down a pod and releases its resources.
 
 Without a name argument, operates on the active pod.
-Use --force to skip confirmation. Use --keep-storage to
-preserve attached volumes. Use --dry-run to preview the
-teardown without touching anything.`,
+Use --force to skip the interactive confirmation prompt;
+non-interactive runs are gated above this flag and require
+the global --confirm=yes. Use --keep-storage to preserve
+attached volumes. Use --dry-run to preview the teardown
+without touching anything.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: a.runDestroy,
 	}

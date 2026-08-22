@@ -33,7 +33,8 @@ func addSpecFlags(cmd *cobra.Command) {
 // addDestroyFlags registers destroy-specific flags.
 func addDestroyFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool("force", false,
-		"Force destroy without confirmation")
+		"Skip the interactive confirmation prompt "+
+			"(non-interactive runs require --confirm=yes instead)")
 	cmd.Flags().Bool("keep-storage", false,
 		"Preserve attached storage volumes")
 }
