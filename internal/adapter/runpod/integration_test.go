@@ -59,15 +59,20 @@ func cheapestCPUFlavor(
 		context.Background(), 30*time.Second,
 	)
 	defer cancel()
+	// Live shape (captured 2026-08-22): {"cpus":[{"id","group",
+	// "name","price":{"securePerVcpu","serverlessPerVcpu"},
+	// "ramGbPerVcpu","vcpu":{"min","max"}}]} — the spec-derived
+	// cpuTypes/communitySpot shape never existed on the wire.
 	var out struct {
 		CPUTypes []struct {
 			ID    string `json:"id"`
 			Price struct {
-				CommunitySpot     float64 `json:"communitySpot"`
-				CommunityOnDemand float64 `json:"communityOnDemand"`
-				SecureOnDemand    float64 `json:"secureOnDemand"`
+				SecurePerVcpu float64 `json:"securePerVcpu"`
 			} `json:"price"`
-		} `json:"cpuTypes"`
+			VCPU struct {
+				Min int `json:"min"`
+			} `json:"vcpu"`
+		} `json:"cpus"`
 	}
 	if err := c.api(
 		ctx, http.MethodGet, "/v2/catalog/cpus", nil, &out,
@@ -78,15 +83,15 @@ func cheapestCPUFlavor(
 		t.Fatal("CPU catalog is empty")
 	}
 	types := out.CPUTypes
+	// Cheapest = lowest per-vCPU price x minimum vCPU count the
+	// flavor allows (vcpu.min, power-of-two; billing is per vCPU).
 	sort.Slice(types, func(i, j int) bool {
 		price := func(k int) float64 {
-			p := types[k].Price
-			best := p.SecureOnDemand
-			if p.CommunityOnDemand > 0 &&
-				(best == 0 || p.CommunityOnDemand < best) {
-				best = p.CommunityOnDemand
+			min := types[k].VCPU.Min
+			if min < 1 {
+				min = 1
 			}
-			return best
+			return types[k].Price.SecurePerVcpu * float64(min)
 		}
 		return price(i) < price(j)
 	})
