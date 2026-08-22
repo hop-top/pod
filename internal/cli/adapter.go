@@ -36,11 +36,12 @@ var adapterInstallInfo = map[string]struct {
 		Setup: "Run: daytona server start",
 	},
 	"e2b": {
+		// Pure-Go HTTP client built into pod: nothing to
+		// install, only the API key to configure.
 		EnvVar: "E2B_API_KEY",
-		Install: []string{
-			"pip install e2b",
-		},
-		Setup: "Set E2B_API_KEY. Get key at https://e2b.dev",
+		Setup: "Nothing to install; the E2B client is " +
+			"built into pod.\nSet E2B_API_KEY. " +
+			"Get a key at https://e2b.dev",
 	},
 	"docker": {
 		Binary:  "docker",
@@ -112,6 +113,11 @@ array for automation.`,
 			for _, name := range names {
 				info := adapterInstallInfo[name]
 				status := "not installed"
+				if info.Binary == "" && info.EnvVar != "" {
+					// Nothing installable (built-in client);
+					// the env var is the whole requirement.
+					status = "not configured"
+				}
 				if info.Binary != "" {
 					if _, err := exec.LookPath(
 						info.Binary,
