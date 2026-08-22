@@ -84,6 +84,56 @@ func unknownCommand(out string) bool {
 		strings.Contains(l, "no such command")
 }
 
+// TestSkyLaunchFlagsStillExist covers flag-level drift, which the
+// verb probe above cannot see: sky 0.13.0 still HAS `launch`, but it
+// dropped `--disk` (now --disk-size) and deprecated --cloud (now
+// --infra) — both found live, both invisible to argv-recording unit
+// tests. --dryrun makes argparse run without provisioning anything,
+// and with no cloud configured the command still fails PAST option
+// parsing, so "No such option" cleanly identifies a dead flag.
+// Deprecation warnings fail too: they are the early signal the
+// --cloud drift gave and the adapter ignored.
+func TestSkyLaunchFlagsStillExist(t *testing.T) {
+	if _, err := exec.LookPath("sky"); err != nil {
+		t.Skip("sky not in PATH")
+	}
+	// Every flag buildLaunchArgs can emit, with representative values.
+	flags := [][]string{
+		{"--yes"},
+		{"--cluster", "drift-probe"},
+		{"--infra", "aws"},
+		{"--gpus", "T4:1"},
+		{"--image-id", "ami-x"},
+		{"--cpus", "1"},
+		{"--memory", "1"},
+		{"--disk-size", "10"},
+		{"--env", "A=b"},
+	}
+	for _, f := range flags {
+		ctx, cancel := context.WithTimeout(
+			context.Background(), 60*time.Second,
+		)
+		argv := append([]string{"launch", "--dryrun"}, f...)
+		argv = append(argv, "/dev/null")
+		out, _ := exec.CommandContext(ctx, "sky", argv...).CombinedOutput()
+		cancel()
+		l := strings.ToLower(string(out))
+		if strings.Contains(l, "no such option") {
+			t.Errorf("sky launch no longer accepts %v:\n%s", f, firstLine(string(out)))
+		}
+		if strings.Contains(l, "deprecated") {
+			t.Errorf("sky launch deprecates %v — migrate before removal:\n%s", f, firstLine(string(out)))
+		}
+	}
+}
+
+func firstLine(s string) string {
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return s[:i]
+	}
+	return s
+}
+
 func TestAdapterSubcommandsStillExist(t *testing.T) {
 	probes := []probe{
 		// Verbs from internal/adapter/daytona/{adapter,connector}.go.
