@@ -25,6 +25,12 @@ const (
 	// maxKeepAlive is Runloop's documented ceiling for
 	// keep_alive_time_seconds: 48 hours.
 	maxKeepAlive = 48 * time.Hour
+
+	// defaultExecTimeout bounds one Exec end to end. Generous —
+	// builds and installs are legitimate Exec work — but finite,
+	// because a command that leaves background children never
+	// reaches "completed" (measured live).
+	defaultExecTimeout = 15 * time.Minute
 )
 
 // Option configures an Adapter.
@@ -53,11 +59,20 @@ func WithSSHKeyDir(dir string) Option {
 	return func(a *Adapter) { a.sshKeyDir = dir }
 }
 
+// WithExecTimeout bounds how long one Exec waits for its command
+// to complete. Daemon-starting commands never complete on
+// Runloop; this is the backstop that surfaces them as errors
+// instead of hangs.
+func WithExecTimeout(d time.Duration) Option {
+	return func(a *Adapter) { a.execTimeout = d }
+}
+
 // Adapter implements poddomain.Adapter on Runloop devboxes.
 type Adapter struct {
 	client      RunloopClient
 	keepAlive   time.Duration
 	bootTimeout time.Duration
+	execTimeout time.Duration
 	sshKeyDir   string
 }
 
@@ -73,6 +88,7 @@ func New(
 	a := &Adapter{
 		client:      client,
 		bootTimeout: defaultBootTimeout,
+		execTimeout: defaultExecTimeout,
 	}
 	for _, o := range opts {
 		if o != nil {
@@ -257,8 +273,9 @@ func (a *Adapter) connector(
 	ctx context.Context, id string,
 ) *runloopConnector {
 	conn := &runloopConnector{
-		devboxID: id,
-		client:   a.client,
+		devboxID:    id,
+		client:      a.client,
+		execTimeout: a.execTimeout,
 	}
 	keyDir := a.sshKeyDir
 	if keyDir == "" {
@@ -268,10 +285,11 @@ func (a *Adapter) connector(
 		}
 		keyDir = dir
 	}
-	if ssh, err := materializeSSH(
+	if ssh, confPath, err := materializeSSH(
 		ctx, a.client, id, keyDir,
 	); err == nil {
 		conn.ssh = ssh
+		conn.sshConf = confPath
 	}
 	return conn
 }

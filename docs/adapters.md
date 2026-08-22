@@ -251,19 +251,25 @@ it on connect and writes two files under
 
 Runloop SSH rides a TLS ProxyCommand to their gateway, which
 pod's SSH config plumbing does not carry yet; the snippet is
-the working form:
+the working form (the host is the long per-devbox name from the
+snippet, not the devbox id):
 
 ```bash
-ssh -F ~/.runloop/ssh_keys/<devbox-id>.conf <devbox-id>.ssh.runloop.ai
+ssh -F ~/.runloop/ssh_keys/<devbox-id>.conf <host-from-snippet>
 ```
 
 ### Port forwarding
 
-Refused, deliberately. Whether `ssh -L` carries traffic through
-Runloop's TLS ProxyCommand is undocumented and unmeasured --
-their tunnels product exposes public URLs only, which
-no-public-ports forbids. `CanForward` answers false until a
-live probe proves otherwise.
+Supported, and measured: `ssh -L` through Runloop's TLS
+ProxyCommand carries traffic to a local loopback port (verified
+live 2026-08-22). `Forward` opens exactly that tunnel, binding
+the local end to 127.0.0.1 explicitly, after first confirming
+one SSH handshake -- the gateway registers fresh devboxes a few
+seconds after they report running, and a tunnel opened into
+that gap dies.
+
+Runloop's own tunnels product exposes public URLs only, which
+no-public-ports forbids; pod never uses it.
 
 ## Candidates
 
@@ -297,7 +303,7 @@ view needs a shell to attach tmux over, so its gate is a non-nil
 | Daytona  | Full (persistent workspace)       | Full             |
 | Docker   | Image-dependent (needs X11 libs)  | Unsupported (no SSH) |
 | E2B      | Unsupported (ephemeral) — errors  | Full             |
-| Runloop  | Unsupported (forward unprobed)    | Config written; see below |
+| Runloop  | Full (ssh -L, measured)           | Config written; see below |
 | Mock     | Simulated                         | Simulated        |
 
 Docker forwards through socat and carries no SSH transport, so it
@@ -310,11 +316,12 @@ E2B is terminal-only for two reasons: its Desktop SDK live view
 is E2B-hosted and internet-reachable, which no-public-ports
 forbids, and the e2b connector's `Forward` is unimplemented.
 
-Runloop refuses the GUI view because its forward is unprobed
-(see the Runloop section). Its terminal entry carries a caveat:
-the connector returns a real `SSHConfig`, but the session only
-connects through the TLS ProxyCommand in the written `.conf`
-snippet, which `pod ssh`'s managed config does not thread yet.
+Runloop serves the GUI view through `ssh -L` over its TLS
+ProxyCommand (measured live; see the Runloop section). Its
+terminal entry carries a caveat: the connector returns a real
+`SSHConfig`, but the session only connects through the
+ProxyCommand in the written `.conf` snippet, which `pod ssh`'s
+managed config does not thread yet.
 
 An adapter opts into the GUI view by implementing
 `domain.PortForwarder` and returning true. Silence means

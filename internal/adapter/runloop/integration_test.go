@@ -158,17 +158,17 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 	}
 }
 
-// TestIntegration_SSHLocalForwardProbe is THE gate measurement
-// for any Runloop forward/computer-use design: does `ssh -L`
-// (a local port forward) carry traffic through Runloop's TLS
-// ProxyCommand? Their docs never promise it — the tunnels product
-// is public-URL-only — so CanForward stays false until this test
-// passes against a live devbox.
+// TestIntegration_SSHLocalForwardProbe re-measures THE gate
+// behind Forward/CanForward: `ssh -L` carrying traffic through
+// Runloop's TLS ProxyCommand. First measured PASS 2026-08-22
+// (raw ssh; devbox-served payload arrived on a local loopback
+// port, twice); this test now exercises the shipped path —
+// connector.Forward — end to end.
 //
-// PASS -> local forward works; review connector.go's CanForward
-// comment and design Forward on this evidence.
-// FAIL -> the standard-sshd inference is wrong; keep the honest
-// unsupported stance (daytona precedent).
+// The remote server MUST start via ExecuteAsync: a command that
+// leaves background children never reaches "completed" (measured
+// live; it starved execute_sync into a 408 on 2026-08-22), so
+// Exec would time out on it by design.
 func TestIntegration_SSHLocalForwardProbe(t *testing.T) {
 	for _, bin := range []string{"ssh", "openssl"} {
 		if _, err := exec.LookPath(bin); err != nil {
@@ -189,23 +189,30 @@ func TestIntegration_SSHLocalForwardProbe(t *testing.T) {
 	}
 	defer destroyAndVerify(t, a, pod.ID)
 
-	cfg := conn.SSHConfig()
-	if cfg == nil {
+	if conn.SSHConfig() == nil {
 		t.Fatal("SSHConfig not materialized")
 	}
-	confPath := strings.TrimSuffix(
-		cfg.KeyPath, ".pem",
-	) + ".conf"
 
-	// Serve a known payload inside the devbox.
-	if _, _, err := conn.Exec(ctx,
+	// Serve a known payload inside the devbox — via
+	// ExecuteAsync, because the daemon keeps the execution
+	// "running" forever.
+	start, err := a.client.ExecuteAsync(ctx, pod.ID,
 		"mkdir -p /tmp/probe && "+
 			"echo runloop-sshl-probe-ok > /tmp/probe/index.html && "+
 			"nohup python3 -m http.server 8899 "+
 			"--directory /tmp/probe "+
-			">/tmp/probe/server.log 2>&1 & sleep 1",
-	); err != nil {
+			">/tmp/probe/server.log 2>&1 & sleep 1; echo started",
+	)
+	if err != nil {
 		t.Fatalf("start remote server: %v", err)
+	}
+	// Wait for the shell to have run (stdout flushed); the
+	// execution itself stays "running" while the daemon lives.
+	if _, err := a.client.WaitForExecution(
+		ctx, pod.ID, start.ExecutionID,
+		[]string{ExecRunning, ExecCompleted}, 25,
+	); err != nil {
+		t.Fatalf("wait remote server start: %v", err)
 	}
 
 	// Free local port.
@@ -216,29 +223,21 @@ func TestIntegration_SSHLocalForwardProbe(t *testing.T) {
 	localPort := ln.Addr().(*net.TCPAddr).Port
 	ln.Close()
 
-	// The probe itself: ssh -L through the TLS ProxyCommand.
-	sshCtx, sshCancel := context.WithCancel(ctx)
-	defer sshCancel()
-	cmd := exec.CommandContext(sshCtx, "ssh",
-		"-F", confPath,
-		"-o", "BatchMode=yes",
-		"-o", "ExitOnForwardFailure=yes",
-		"-o", "ConnectTimeout=20",
-		"-L", fmt.Sprintf(
-			"%d:127.0.0.1:8899", localPort,
-		),
-		"-N", cfg.Host,
-	)
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start ssh -L: %v", err)
+	// The probe itself, on the shipped path: connector.Forward
+	// opens `ssh -L` through the TLS ProxyCommand.
+	closer, err := conn.Forward(ctx, localPort, 8899)
+	if err != nil {
+		t.Fatalf("Forward: %v", err)
 	}
-	defer func() { _ = cmd.Wait() }()
+	defer closer.Close()
 
 	// Poll the forwarded port.
 	deadline := time.Now().Add(45 * time.Second)
 	url := fmt.Sprintf("http://127.0.0.1:%d/", localPort)
+	var lastErr error
 	for {
 		resp, err := http.Get(url)
+		lastErr = err
 		if err == nil {
 			body := make([]byte, 64)
 			n, _ := resp.Body.Read(body)
@@ -246,18 +245,17 @@ func TestIntegration_SSHLocalForwardProbe(t *testing.T) {
 			if strings.Contains(
 				string(body[:n]), "runloop-sshl-probe-ok",
 			) {
-				t.Logf("MEASURED: ssh -L carries traffic " +
-					"through the ProxyCommand. CanForward " +
-					"may be designed TRUE on this evidence.")
+				t.Logf("MEASURED: connector.Forward " +
+					"carries traffic through the " +
+					"ProxyCommand (ssh -L).")
 				return
 			}
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf(
 				"MEASURED: ssh -L did NOT carry traffic "+
-					"within 45s (last err: %v). Keep "+
-					"CanForward false; forward/computer-use "+
-					"stays honestly unsupported.", err,
+					"within 45s (last err: %v). Revisit "+
+					"CanForward.", lastErr,
 			)
 		}
 		time.Sleep(2 * time.Second)

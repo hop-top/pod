@@ -9,7 +9,15 @@
 //	fetched 2026-08-22, openapi 3.1.0, info.version 0.1, 130 paths
 //	sha256 d57d3a134d1872c237972db8034bb5c14bb37ea6449656dcbdcd49798402e36e
 //
-// The adapter consumes 11 of those 130 paths, which is why the
+// Live drift, measured 2026-08-22 against api.runloop.ai: the
+// spec still lists execute_sync, but the live service 408s it for
+// any command whose process group lingers ("The execute_sync
+// command is deprecated... use execute_async") while still
+// serving short commands. Exec therefore rides execute_async +
+// executions polling exclusively; nothing here may depend on
+// execute_sync.
+//
+// The adapter consumes 12 of those 130 paths, which is why the
 // client is hand-written rather than generated: a codegen pass
 // over the full spec would drag in ~119 unused operations (
 // blueprints, benchmarks, agents, storage objects, ...) worth of
@@ -32,6 +40,17 @@ const (
 	StatusShutdown  = "shutdown"
 )
 
+// Execution statuses, verbatim from the spec's
+// DevboxExecutionStatus enum and confirmed live: queued ->
+// running -> completed. A command that leaves background
+// children (daemon starts) stays "running" indefinitely even
+// after its shell exits — measured live; bound every wait.
+const (
+	ExecQueued    = "queued"
+	ExecRunning   = "running"
+	ExecCompleted = "completed"
+)
+
 // Devbox is the subset of the spec's DevboxView the adapter
 // consumes.
 type Devbox struct {
@@ -41,12 +60,17 @@ type Devbox struct {
 	FailureReason string `json:"failure_reason"`
 }
 
-// ExecResult is the spec's DevboxExecutionDetailView.
+// ExecResult is the spec's DevboxAsyncExecutionDetailView,
+// shapes confirmed live: stdout/stderr/exit_status stay null
+// until the execution completes, so ExitStatus is a pointer —
+// nil means "not finished", never "exited 0".
 type ExecResult struct {
-	DevboxID   string `json:"devbox_id"`
-	Stdout     string `json:"stdout"`
-	Stderr     string `json:"stderr"`
-	ExitStatus int    `json:"exit_status"`
+	DevboxID    string `json:"devbox_id"`
+	ExecutionID string `json:"execution_id"`
+	Status      string `json:"status"`
+	Stdout      string `json:"stdout"`
+	Stderr      string `json:"stderr"`
+	ExitStatus  *int   `json:"exit_status"`
 }
 
 // SSHKey is the spec's DevboxCreateSshKeyView. The endpoint
@@ -130,10 +154,29 @@ type RunloopClient interface {
 	// window.
 	KeepAlive(ctx context.Context, id string) error
 
-	// ExecuteSync runs a shell command to completion, returning
-	// stdout, stderr and the exit status.
-	ExecuteSync(
+	// ExecuteAsync starts a shell command and returns
+	// immediately with an execution id to poll. The live API
+	// deprecates execute_sync (408 on lingering process groups),
+	// so this is the only way commands run.
+	ExecuteAsync(
 		ctx context.Context, id, cmd string,
+	) (*ExecResult, error)
+
+	// GetExecution fetches the current state of an execution.
+	GetExecution(
+		ctx context.Context,
+		devboxID, executionID string,
+	) (*ExecResult, error)
+
+	// WaitForExecution long-polls until the execution reaches
+	// any of the given statuses. The server bounds one call at
+	// 25s and answers 408 on expiry, mapped to ErrWaitTimeout so
+	// callers keep polling.
+	WaitForExecution(
+		ctx context.Context,
+		devboxID, executionID string,
+		statuses []string,
+		timeoutSec int,
 	) (*ExecResult, error)
 
 	// UploadFile writes data to path on the devbox filesystem.

@@ -11,11 +11,13 @@ import (
 	"testing"
 )
 
-// Response bodies below are SPEC-DERIVED: hand-built from the
-// published OpenAPI document named in client.go (DevboxView,
-// DevboxExecutionDetailView, DevboxCreateSshKeyView, ...), not yet
-// captured from the live API. Replace with live captures when
-// credentials exist and note any drift against the spec hash.
+// Response bodies below are LIVE-CAPTURED: recorded verbatim from
+// api.runloop.ai on 2026-08-22 against devbox
+// dbx_34BdJlUZtqFqpVqE3ad0f (create, wait_for_status,
+// execute_async, executions get/wait, create_ssh_key redacted to
+// a placeholder key). Upload/download bodies remain spec-derived:
+// upload answers EmptyRecord and download raw bytes, neither of
+// which carries structure worth re-capturing.
 
 const testKey = "test-key-not-real"
 
@@ -61,20 +63,13 @@ func (h *recordingHandler) ServeHTTP(
 	fmt.Fprint(w, h.body)
 }
 
-// devboxViewRunning is a spec-derived DevboxView body.
-const devboxViewRunning = `{
-  "id": "dbx_2z5EGiuXOB5NGyCWtcTfW",
-  "name": "pod-test",
-  "status": "running",
-  "create_time_ms": 1755856800000,
-  "metadata": {},
-  "capabilities": ["unknown"],
-  "launch_parameters": {
-    "keep_alive_time_seconds": 600,
-    "resource_size_request": "SMALL"
-  },
-  "state_transitions": []
-}`
+// Live-captured DevboxView bodies: create answers status
+// "provisioning"; wait_for_status answers "running" once booted.
+const (
+	devboxViewProvisioning = `{"id": "dbx_34BdJlUZtqFqpVqE3ad0f", "name": "pod-sync-async-probe", "status": "provisioning", "create_time_ms": 1787412352515, "initiator_type": "unknown", "initiator_id": "", "metadata": {}, "launch_parameters": {"resource_size_request": "SMALL", "keep_alive_time_seconds": 900, "architecture": "x86_64", "user_parameters": {"username": "user", "uid": 1000}, "provisioning_tier": "standard"}, "capabilities": [], "state_transitions": [{"status": "provisioning", "transition_time_ms": 1787412352515, "failure_reason": null}]}`
+
+	devboxViewRunning = `{"id": "dbx_34BdJlUZtqFqpVqE3ad0f", "name": "pod-sync-async-probe", "status": "running", "create_time_ms": 1787412352515, "initiator_type": "unknown", "initiator_id": "", "metadata": {}, "launch_parameters": {"resource_size_request": "SMALL", "keep_alive_time_seconds": 900, "architecture": "x86_64", "user_parameters": {"username": "user", "uid": 1000}, "provisioning_tier": "standard"}, "capabilities": [], "state_transitions": [{"status": "provisioning", "transition_time_ms": 1787412352515, "failure_reason": null}, {"status": "initializing", "transition_time_ms": 1787412352788, "failure_reason": null}, {"status": "running", "transition_time_ms": 1787412352908, "failure_reason": null}]}`
+)
 
 func TestNewHTTPClientRejectsEmptyKey(t *testing.T) {
 	if _, err := NewHTTPClient(""); err == nil {
@@ -85,7 +80,7 @@ func TestNewHTTPClientRejectsEmptyKey(t *testing.T) {
 func TestHTTPClientCreateDevbox(t *testing.T) {
 	h := &recordingHandler{
 		status: http.StatusOK,
-		body:   devboxViewRunning,
+		body:   devboxViewProvisioning,
 	}
 	c := newTestClient(t, h)
 
@@ -135,8 +130,8 @@ func TestHTTPClientCreateDevbox(t *testing.T) {
 		t.Errorf("request body = %s", h.gotBody)
 	}
 
-	if dbx.ID != "dbx_2z5EGiuXOB5NGyCWtcTfW" ||
-		dbx.Status != StatusRunning {
+	if dbx.ID != "dbx_34BdJlUZtqFqpVqE3ad0f" ||
+		dbx.Status != "provisioning" {
 		t.Errorf("devbox = %+v", dbx)
 	}
 }
@@ -150,7 +145,7 @@ func TestHTTPClientCreateDevboxOmitsUnsetFields(
 ) {
 	h := &recordingHandler{
 		status: http.StatusOK,
-		body:   devboxViewRunning,
+		body:   devboxViewProvisioning,
 	}
 	c := newTestClient(t, h)
 
@@ -180,12 +175,12 @@ func TestHTTPClientGetDevbox(t *testing.T) {
 	c := newTestClient(t, h)
 
 	dbx, err := c.GetDevbox(
-		t.Context(), "dbx_2z5EGiuXOB5NGyCWtcTfW",
+		t.Context(), "dbx_34BdJlUZtqFqpVqE3ad0f",
 	)
 	if err != nil {
 		t.Fatalf("GetDevbox: %v", err)
 	}
-	wantPath := "/v1/devboxes/dbx_2z5EGiuXOB5NGyCWtcTfW"
+	wantPath := "/v1/devboxes/dbx_34BdJlUZtqFqpVqE3ad0f"
 	if h.gotMethod != http.MethodGet ||
 		h.gotPath != wantPath {
 		t.Errorf("request = %s %s, want GET %s",
@@ -310,26 +305,20 @@ func TestHTTPClientKeepAlive(t *testing.T) {
 	}
 }
 
-func TestHTTPClientExecuteSync(t *testing.T) {
+func TestHTTPClientExecuteAsync(t *testing.T) {
 	h := &recordingHandler{
 		status: http.StatusOK,
-		// Spec-derived DevboxExecutionDetailView.
-		body: `{
-		  "devbox_id": "dbx_1",
-		  "stdout": "hello\n",
-		  "stderr": "warn\n",
-		  "exit_status": 0
-		}`,
+		body:   `{"devbox_id": "dbx_34BdJlUZtqFqpVqE3ad0f", "execution_id": "9a6452fb-15c5-4fbc-826d-db0f09191751", "status": "queued", "shell_name": null, "stdout": null, "stderr": null, "exit_status": null, "stdout_truncated": null, "stderr_truncated": null}`,
 	}
 	c := newTestClient(t, h)
 
-	res, err := c.ExecuteSync(
+	res, err := c.ExecuteAsync(
 		t.Context(), "dbx_1", "echo hello",
 	)
 	if err != nil {
-		t.Fatalf("ExecuteSync: %v", err)
+		t.Fatalf("ExecuteAsync: %v", err)
 	}
-	if h.gotPath != "/v1/devboxes/dbx_1/execute_sync" {
+	if h.gotPath != "/v1/devboxes/dbx_1/execute_async" {
 		t.Errorf("path = %q", h.gotPath)
 	}
 	var body struct {
@@ -343,29 +332,101 @@ func TestHTTPClientExecuteSync(t *testing.T) {
 	if body.Command != "echo hello" {
 		t.Errorf("command = %q", body.Command)
 	}
-	if res.Stdout != "hello\n" || res.Stderr != "warn\n" ||
-		res.ExitStatus != 0 {
+	if res.ExecutionID !=
+		"9a6452fb-15c5-4fbc-826d-db0f09191751" ||
+		res.Status != ExecQueued {
+		t.Errorf("result = %+v", res)
+	}
+	// Null until completion — nil, never a fake zero.
+	if res.ExitStatus != nil {
+		t.Errorf("exit = %v, want nil", *res.ExitStatus)
+	}
+}
+
+func TestHTTPClientGetExecution(t *testing.T) {
+	h := &recordingHandler{
+		status: http.StatusOK,
+		body:   `{"devbox_id": "dbx_34BdJlUZtqFqpVqE3ad0f", "execution_id": "9a6452fb-15c5-4fbc-826d-db0f09191751", "status": "completed", "shell_name": null, "stdout": "async-probe\n", "stderr": "", "exit_status": 0, "stdout_truncated": false, "stderr_truncated": false}`,
+	}
+	c := newTestClient(t, h)
+
+	res, err := c.GetExecution(
+		t.Context(), "dbx_1", "exec-9",
+	)
+	if err != nil {
+		t.Fatalf("GetExecution: %v", err)
+	}
+	wantPath := "/v1/devboxes/dbx_1/executions/exec-9"
+	if h.gotMethod != http.MethodGet ||
+		h.gotPath != wantPath {
+		t.Errorf("request = %s %s, want GET %s",
+			h.gotMethod, h.gotPath, wantPath)
+	}
+	if res.Status != ExecCompleted ||
+		res.Stdout != "async-probe\n" ||
+		res.ExitStatus == nil || *res.ExitStatus != 0 {
 		t.Errorf("result = %+v", res)
 	}
 }
 
-// TestHTTPClientExecuteSyncNonZeroExit pins that the client
-// reports the exit status verbatim and does NOT error on it:
-// judging exit codes is the connector's job.
-func TestHTTPClientExecuteSyncNonZeroExit(t *testing.T) {
+// TestHTTPClientWaitForExecution pins the executions long-poll:
+// request shape, and that a non-zero exit_status comes back
+// verbatim with NO error — judging exit codes is the connector's
+// job.
+func TestHTTPClientWaitForExecution(t *testing.T) {
 	h := &recordingHandler{
 		status: http.StatusOK,
-		body: `{"devbox_id":"dbx_1","stdout":"",` +
-			`"stderr":"boom\n","exit_status":3}`,
+		body:   `{"devbox_id": "dbx_34BdJlUZtqFqpVqE3ad0f", "execution_id": "4961fa50-c0d8-4b3f-be46-f73cc1b00d30", "status": "completed", "shell_name": null, "stdout": "slow-done\n", "stderr": "", "exit_status": 5, "stdout_truncated": false, "stderr_truncated": false}`,
 	}
 	c := newTestClient(t, h)
 
-	res, err := c.ExecuteSync(t.Context(), "dbx_1", "boom")
+	res, err := c.WaitForExecution(
+		t.Context(), "dbx_1", "exec-9",
+		[]string{ExecCompleted}, 25,
+	)
 	if err != nil {
-		t.Fatalf("ExecuteSync: %v", err)
+		t.Fatalf("WaitForExecution: %v", err)
 	}
-	if res.ExitStatus != 3 {
-		t.Errorf("exit = %d, want 3", res.ExitStatus)
+	wantPath := "/v1/devboxes/dbx_1/executions/exec-9" +
+		"/wait_for_status"
+	if h.gotMethod != http.MethodPost ||
+		h.gotPath != wantPath {
+		t.Errorf("request = %s %s, want POST %s",
+			h.gotMethod, h.gotPath, wantPath)
+	}
+	var body struct {
+		Statuses []string `json:"statuses"`
+		Timeout  int      `json:"timeout_seconds"`
+	}
+	if err := json.Unmarshal(
+		[]byte(h.gotBody), &body,
+	); err != nil {
+		t.Fatalf("decode request body: %v", err)
+	}
+	if len(body.Statuses) != 1 ||
+		body.Statuses[0] != ExecCompleted ||
+		body.Timeout != 25 {
+		t.Errorf("request body = %s", h.gotBody)
+	}
+	if res.ExitStatus == nil || *res.ExitStatus != 5 {
+		t.Errorf("exit = %v, want 5", res.ExitStatus)
+	}
+}
+
+// TestHTTPClientWaitForExecutionMaps408 pins the poll-again
+// contract for executions, same as the devbox wait.
+func TestHTTPClientWaitForExecutionMaps408(t *testing.T) {
+	h := &recordingHandler{
+		status: http.StatusRequestTimeout,
+	}
+	c := newTestClient(t, h)
+
+	_, err := c.WaitForExecution(
+		t.Context(), "dbx_1", "exec-9",
+		[]string{ExecCompleted}, 25,
+	)
+	if !errors.Is(err, ErrWaitTimeout) {
+		t.Fatalf("err = %v, want ErrWaitTimeout", err)
 	}
 }
 
@@ -453,13 +514,11 @@ func TestHTTPClientDownloadFile(t *testing.T) {
 func TestHTTPClientCreateSSHKey(t *testing.T) {
 	h := &recordingHandler{
 		status: http.StatusOK,
-		// Spec-derived DevboxCreateSshKeyView.
-		body: `{
-		  "id": "dbx_1",
-		  "url": "dbx_1.ssh.runloop.ai",
-		  "ssh_private_key": "-----BEGIN EC PRIVATE KEY-----\nMHcC\n-----END EC PRIVATE KEY-----\n",
-		  "ssh_user": "user"
-		}`,
+		// Live-captured DevboxCreateSshKeyView shape: the host is
+		// devbox-<uuid>.<org-uuid>.ssh.runloop.ai (NOT the devbox
+		// id), the key is PKCS#8 PEM (redacted here), the user is
+		// plain "user".
+		body: `{"id": "dbx_1", "ssh_private_key": "-----BEGIN PRIVATE KEY-----\nREDACTED\n-----END PRIVATE KEY-----\n", "ssh_user": "user", "url": "devbox-01a02a14-0e01-7682-8100-2a48c5a3f795.01a028ef-2c7a-7863-8100-ec895493d22b.ssh.runloop.ai"}`,
 	}
 	c := newTestClient(t, h)
 
@@ -472,10 +531,12 @@ func TestHTTPClientCreateSSHKey(t *testing.T) {
 		t.Errorf("request = %s %s",
 			h.gotMethod, h.gotPath)
 	}
-	if key.URL != "dbx_1.ssh.runloop.ai" ||
-		key.User != "user" ||
+	wantHost := "devbox-01a02a14-0e01-7682-8100-" +
+		"2a48c5a3f795.01a028ef-2c7a-7863-8100-" +
+		"ec895493d22b.ssh.runloop.ai"
+	if key.URL != wantHost || key.User != "user" ||
 		!strings.Contains(
-			key.PrivateKey, "EC PRIVATE KEY",
+			key.PrivateKey, "PRIVATE KEY",
 		) {
 		t.Errorf("key = %+v", key)
 	}

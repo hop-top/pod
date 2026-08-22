@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,8 +28,12 @@ type fakeClient struct {
 	waitResults []*Devbox
 	waitErr     error
 
-	execResult *ExecResult
-	execErr    error
+	// execWaits are consumed one per WaitForExecution call; a
+	// nil entry yields ErrWaitTimeout. Empty list means every
+	// call answers completed with exit 0.
+	execWaits   []*ExecResult
+	execWaitErr error
+	execErr     error
 
 	uploaded    map[string][]byte
 	downloadRes []byte
@@ -129,17 +134,58 @@ func (f *fakeClient) KeepAlive(
 	return nil
 }
 
-func (f *fakeClient) ExecuteSync(
+func (f *fakeClient) ExecuteAsync(
 	_ context.Context, id, cmd string,
 ) (*ExecResult, error) {
-	f.record("exec " + id + " " + cmd)
+	f.record("exec_async " + id + " " + cmd)
 	if f.execErr != nil {
 		return nil, f.execErr
 	}
-	if f.execResult != nil {
-		return f.execResult, nil
+	return &ExecResult{
+		DevboxID:    id,
+		ExecutionID: "exec-1",
+		Status:      ExecQueued,
+	}, nil
+}
+
+func (f *fakeClient) GetExecution(
+	_ context.Context, id, executionID string,
+) (*ExecResult, error) {
+	f.record("exec_get " + id + " " + executionID)
+	zero := 0
+	return &ExecResult{
+		DevboxID:    id,
+		ExecutionID: executionID,
+		Status:      ExecCompleted,
+		ExitStatus:  &zero,
+	}, nil
+}
+
+func (f *fakeClient) WaitForExecution(
+	_ context.Context,
+	id, executionID string,
+	_ []string,
+	_ int,
+) (*ExecResult, error) {
+	f.record("exec_wait " + id + " " + executionID)
+	if f.execWaitErr != nil {
+		return nil, f.execWaitErr
 	}
-	return &ExecResult{DevboxID: id}, nil
+	if len(f.execWaits) == 0 {
+		zero := 0
+		return &ExecResult{
+			DevboxID:    id,
+			ExecutionID: executionID,
+			Status:      ExecCompleted,
+			ExitStatus:  &zero,
+		}, nil
+	}
+	next := f.execWaits[0]
+	f.execWaits = f.execWaits[1:]
+	if next == nil {
+		return nil, ErrWaitTimeout
+	}
+	return next, nil
 }
 
 func (f *fakeClient) UploadFile(
@@ -519,10 +565,14 @@ func TestStartPropagatesResumeError(t *testing.T) {
 }
 
 func TestConnectorExec(t *testing.T) {
+	zero := 0
 	f := &fakeClient{
-		execResult: &ExecResult{
-			Stdout: "out", Stderr: "warn",
-		},
+		execWaits: []*ExecResult{{
+			Status:     ExecCompleted,
+			Stdout:     "out",
+			Stderr:     "warn",
+			ExitStatus: &zero,
+		}},
 	}
 	a := newTestAdapter(t, f)
 	conn, err := a.Connect(t.Context(), "dbx_1")
@@ -536,18 +586,106 @@ func TestConnectorExec(t *testing.T) {
 	if stdout != "out" || stderr != "warn" {
 		t.Errorf("exec = %q / %q", stdout, stderr)
 	}
+	// The migration invariant: commands ride execute_async +
+	// executions polling; nothing may touch the deprecated sync
+	// endpoint.
+	sawStart := false
+	for _, call := range f.calls {
+		if call == "exec_async dbx_1 ls" {
+			sawStart = true
+		}
+	}
+	if !sawStart {
+		t.Errorf("Exec never started async: %v", f.calls)
+	}
+}
+
+// TestConnectorExecPollsThroughWaitTimeouts pins the executions
+// poll loop: 408 slices are "not yet", and the command's output
+// arrives after them.
+func TestConnectorExecPollsThroughWaitTimeouts(
+	t *testing.T,
+) {
+	zero := 0
+	f := &fakeClient{
+		execWaits: []*ExecResult{
+			nil, // 408
+			nil, // 408
+			{
+				Status:     ExecCompleted,
+				Stdout:     "late",
+				ExitStatus: &zero,
+			},
+		},
+	}
+	a := newTestAdapter(t, f)
+	conn, _ := a.Connect(t.Context(), "dbx_1")
+	stdout, _, err := conn.Exec(t.Context(), "slow")
+	if err != nil {
+		t.Fatalf("Exec: %v", err)
+	}
+	if stdout != "late" {
+		t.Errorf("stdout = %q", stdout)
+	}
+	waits := 0
+	for _, call := range f.calls {
+		if strings.HasPrefix(call, "exec_wait ") {
+			waits++
+		}
+	}
+	if waits != 3 {
+		t.Errorf("wait calls = %d, want 3", waits)
+	}
+}
+
+// TestConnectorExecTimesOutOnDaemonClass pins the backstop for
+// the measured daemon-start behavior: an execution that never
+// completes (endless 408s) surfaces as a timeout error naming
+// the cause, not a hang.
+func TestConnectorExecTimesOutOnDaemonClass(t *testing.T) {
+	f := &fakeClient{execWaitErr: ErrWaitTimeout}
+	a := newTestAdapter(t, f, WithExecTimeout(0))
+	conn, _ := a.Connect(t.Context(), "dbx_1")
+	_, _, err := conn.Exec(t.Context(), "nohup serve &")
+	if err == nil || !strings.Contains(
+		err.Error(), "background",
+	) {
+		t.Fatalf("err = %v, want daemon-class timeout", err)
+	}
+}
+
+// TestConnectorExecNilExitRejected pins the pointer honesty: a
+// "completed" execution without exit_status must not read as
+// exit 0.
+func TestConnectorExecNilExitRejected(t *testing.T) {
+	f := &fakeClient{
+		execWaits: []*ExecResult{{
+			Status: ExecCompleted,
+			Stdout: "out",
+		}},
+	}
+	a := newTestAdapter(t, f)
+	conn, _ := a.Connect(t.Context(), "dbx_1")
+	_, _, err := conn.Exec(t.Context(), "ls")
+	if err == nil || !strings.Contains(
+		err.Error(), "without exit status",
+	) {
+		t.Fatalf("err = %v", err)
+	}
 }
 
 // TestConnectorExecNonZeroExit pins the connector contract: a
 // non-zero exit is an error naming the code, with stdout/stderr
 // still returned as diagnostics.
 func TestConnectorExecNonZeroExit(t *testing.T) {
+	three := 3
 	f := &fakeClient{
-		execResult: &ExecResult{
+		execWaits: []*ExecResult{{
+			Status:     ExecCompleted,
 			Stdout:     "partial",
 			Stderr:     "boom",
-			ExitStatus: 3,
-		},
+			ExitStatus: &three,
+		}},
 	}
 	a := newTestAdapter(t, f)
 	conn, _ := a.Connect(t.Context(), "dbx_1")
@@ -600,23 +738,117 @@ func TestConnectorUploadDownload(t *testing.T) {
 	}
 }
 
-// TestConnectorForwardRefused pins the unprobed-forward stance:
-// Forward errors, CanForward answers false, and the domain gate
-// treats the connector as incapable. Flipping any of these
-// without a live ssh -L measurement is the defect this test
-// exists to catch.
-func TestConnectorForwardRefused(t *testing.T) {
+// TestConnectorForwardOpensSSHTunnel pins the Forward
+// implementation, built on the 2026-08-22 live measurement that
+// `ssh -L` carries traffic through the TLS ProxyCommand: the
+// invocation rides the materialized ssh_config snippet, targets
+// the devbox host, and — load-bearing, docker's socat lesson —
+// binds the LOCAL end to 127.0.0.1 explicitly so the forwarded
+// port never appears on the LAN.
+func TestConnectorForwardOpensSSHTunnel(t *testing.T) {
 	f := &fakeClient{}
 	a := newTestAdapter(t, f)
 	conn, _ := a.Connect(t.Context(), "dbx_1")
 
+	rc := conn.(*runloopConnector)
+	var order []string
+	var gotArgs []string
+	rc.checkSSH = func(
+		_ context.Context, confPath, host string,
+	) error {
+		order = append(order, "check "+confPath+" "+host)
+		return nil
+	}
+	rc.startForward = func(
+		_ context.Context, args []string,
+	) (io.Closer, error) {
+		order = append(order, "start")
+		gotArgs = args
+		return io.NopCloser(nil), nil
+	}
+
+	closer, err := conn.Forward(t.Context(), 8080, 80)
+	if err != nil {
+		t.Fatalf("Forward: %v", err)
+	}
+	defer closer.Close()
+
+	// Readiness precedes the tunnel: the gateway registers fresh
+	// devboxes seconds after "running" (measured), and a tunnel
+	// started into that gap dies with ExitOnForwardFailure.
+	if len(order) != 2 ||
+		!strings.HasPrefix(order[0], "check ") ||
+		order[1] != "start" {
+		t.Fatalf("order = %v, want check then start", order)
+	}
+
+	joined := strings.Join(gotArgs, " ")
+	for _, want := range []string{
+		"-F " + rc.sshConf,
+		"-L 127.0.0.1:8080:127.0.0.1:80",
+		"-o ExitOnForwardFailure=yes",
+		"-N " + rc.ssh.Host,
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("ssh args missing %q: %q",
+				want, joined)
+		}
+	}
+	if !poddomain.CanForward(conn) {
+		t.Fatal("CanForward = false on measured transport")
+	}
+}
+
+// TestConnectorForwardNeedsSSH pins the failure mode when
+// credentials never materialized: a refusal, not a tunnel to
+// nowhere.
+func TestConnectorForwardNeedsSSH(t *testing.T) {
+	f := &fakeClient{
+		sshKeyErr: fmt.Errorf("key service down"),
+	}
+	a := newTestAdapter(t, f)
+	conn, _ := a.Connect(t.Context(), "dbx_1")
 	if _, err := conn.Forward(
 		t.Context(), 8080, 80,
 	); err == nil {
-		t.Fatal("expected Forward to refuse")
+		t.Fatal("expected Forward to refuse without SSH")
 	}
-	if poddomain.CanForward(conn) {
-		t.Fatal("CanForward = true on unprobed transport")
+}
+
+// TestConnectorForwardReadinessFailurePropagates pins the other
+// half of the readiness wait: when ssh never comes up, Forward
+// errors with the handshake evidence instead of handing back a
+// tunnel that is already dead.
+func TestConnectorForwardReadinessFailurePropagates(
+	t *testing.T,
+) {
+	f := &fakeClient{}
+	a := newTestAdapter(t, f)
+	conn, _ := a.Connect(t.Context(), "dbx_1")
+
+	rc := conn.(*runloopConnector)
+	rc.sshReadyTimeout = -time.Second // expire immediately
+	rc.checkSSH = func(
+		_ context.Context, _, _ string,
+	) error {
+		return fmt.Errorf("Connection closed by UNKNOWN")
+	}
+	started := false
+	rc.startForward = func(
+		_ context.Context, _ []string,
+	) (io.Closer, error) {
+		started = true
+		return io.NopCloser(nil), nil
+	}
+
+	_, err := conn.Forward(t.Context(), 8080, 80)
+	if err == nil || !strings.Contains(
+		err.Error(), "not ready",
+	) {
+		t.Fatalf("err = %v, want readiness failure", err)
+	}
+	if started {
+		t.Fatal("tunnel started despite failed readiness")
 	}
 }
 
@@ -714,7 +946,12 @@ func TestConnectorSSHIncompleteResponseRejected(
 }
 
 func TestSSHProxyCommand(t *testing.T) {
-	got := SSHProxyCommand("dbx_1.ssh.runloop.ai")
+	// Live host shape: devbox-<uuid>.<org-uuid>.ssh.<domain>.
+	// The gateway is ssh.<domain>:443 — from the ".ssh." marker
+	// on — matching Runloop's CLI.
+	got := SSHProxyCommand(
+		"devbox-01a02a14.01a028ef.ssh.runloop.ai",
+	)
 	want := "openssl s_client -quiet -servername %h " +
 		"-connect ssh.runloop.ai:443"
 	if got != want {

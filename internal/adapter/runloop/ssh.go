@@ -11,9 +11,7 @@ import (
 )
 
 // defaultSSHGateway is the TLS endpoint the ProxyCommand dials
-// when the per-devbox host URL does not reveal one. Runloop's SSH
-// hosts are <devbox-id>.ssh.runloop.ai and the gateway is the
-// same name minus the devbox label, on 443.
+// when the per-devbox host URL does not reveal one.
 const defaultSSHGateway = "ssh.runloop.ai:443"
 
 // SSHProxyCommand returns the ProxyCommand that carries SSH
@@ -21,14 +19,18 @@ const defaultSSHGateway = "ssh.runloop.ai:443"
 // Runloop's documented connection flow (their CLI runs exactly
 // this): SSH is wrapped in TLS with SNI naming the devbox host.
 //
+// Live host shape (captured 2026-08-22):
+// devbox-<uuid>.<org-uuid>.ssh.runloop.ai. The gateway is
+// ssh.<base-domain>:443 — everything from the ".ssh." marker on —
+// matching Runloop's CLI; DNS wildcards every label under it to
+// the same endpoints and SNI does the routing.
+//
 // %h is left for ssh(1) to substitute so the same command works
 // in a Host block covering many devboxes.
 func SSHProxyCommand(hostURL string) string {
 	gateway := defaultSSHGateway
-	// <devbox>.ssh.<domain> -> ssh.<domain>:443
-	if i := strings.Index(hostURL, "."); i >= 0 &&
-		i+1 < len(hostURL) {
-		gateway = hostURL[i+1:] + ":443"
+	if i := strings.Index(hostURL, ".ssh."); i >= 0 {
+		gateway = "ssh." + hostURL[i+len(".ssh."):] + ":443"
 	}
 	return fmt.Sprintf(
 		"openssl s_client -quiet -servername %%h "+
@@ -42,7 +44,8 @@ func SSHProxyCommand(hostURL string) string {
 //	<keyDir>/<id>.pem   PEM private key, 0600
 //	<keyDir>/<id>.conf  ready-to-use ssh_config snippet
 //
-// It returns the domain SSHConfig pointing at the key file.
+// It returns the domain SSHConfig pointing at the key file, plus
+// the snippet path Forward rides.
 //
 // The domain struct has no ProxyCommand field, and Runloop SSH is
 // unreachable without one — plain `ssh -p 22 user@host` never
@@ -54,16 +57,16 @@ func materializeSSH(
 	ctx context.Context,
 	client RunloopClient,
 	id, keyDir string,
-) (*poddomain.SSHConfig, error) {
+) (*poddomain.SSHConfig, string, error) {
 	key, err := client.CreateSSHKey(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf(
+		return nil, "", fmt.Errorf(
 			"runloop: create ssh key: %w", err,
 		)
 	}
 	if key.URL == "" || key.User == "" ||
 		key.PrivateKey == "" {
-		return nil, fmt.Errorf(
+		return nil, "", fmt.Errorf(
 			"runloop: create ssh key: incomplete "+
 				"response (url=%q user=%q key present=%t)",
 			key.URL, key.User, key.PrivateKey != "",
@@ -71,7 +74,7 @@ func materializeSSH(
 	}
 
 	if err := os.MkdirAll(keyDir, 0o700); err != nil {
-		return nil, fmt.Errorf(
+		return nil, "", fmt.Errorf(
 			"runloop: ssh key dir: %w", err,
 		)
 	}
@@ -80,7 +83,7 @@ func materializeSSH(
 	if err := os.WriteFile(
 		keyPath, []byte(key.PrivateKey), 0o600,
 	); err != nil {
-		return nil, fmt.Errorf(
+		return nil, "", fmt.Errorf(
 			"runloop: write ssh key: %w", err,
 		)
 	}
@@ -102,7 +105,7 @@ func materializeSSH(
 	if err := os.WriteFile(
 		confPath, []byte(conf), 0o600,
 	); err != nil {
-		return nil, fmt.Errorf(
+		return nil, "", fmt.Errorf(
 			"runloop: write ssh config snippet: %w", err,
 		)
 	}
@@ -115,7 +118,7 @@ func materializeSSH(
 		Port:    22,
 		User:    key.User,
 		KeyPath: keyPath,
-	}, nil
+	}, confPath, nil
 }
 
 // defaultSSHKeyDir is where materialized keys land when the

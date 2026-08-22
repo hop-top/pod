@@ -213,15 +213,69 @@ func (c *HTTPClient) KeepAlive(
 	)
 }
 
-func (c *HTTPClient) ExecuteSync(
+func (c *HTTPClient) ExecuteAsync(
 	ctx context.Context, id, cmd string,
 ) (*ExecResult, error) {
 	body := map[string]any{"command": cmd}
 	var res ExecResult
 	if err := c.api(
 		ctx, http.MethodPost,
-		devboxPath(id, "execute_sync"), body, &res,
+		devboxPath(id, "execute_async"), body, &res,
 	); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func executionPath(
+	devboxID, executionID string, parts ...string,
+) string {
+	p := devboxPath(devboxID, "executions") +
+		"/" + url.PathEscape(executionID)
+	if len(parts) > 0 {
+		p += "/" + path.Join(parts...)
+	}
+	return p
+}
+
+func (c *HTTPClient) GetExecution(
+	ctx context.Context,
+	devboxID, executionID string,
+) (*ExecResult, error) {
+	var res ExecResult
+	if err := c.api(
+		ctx, http.MethodGet,
+		executionPath(devboxID, executionID), nil, &res,
+	); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *HTTPClient) WaitForExecution(
+	ctx context.Context,
+	devboxID, executionID string,
+	statuses []string,
+	timeoutSec int,
+) (*ExecResult, error) {
+	body := map[string]any{"statuses": statuses}
+	if timeoutSec > 0 {
+		body["timeout_seconds"] = timeoutSec
+	}
+	var res ExecResult
+	err := c.api(
+		ctx, http.MethodPost,
+		executionPath(
+			devboxID, executionID, "wait_for_status",
+		),
+		body, &res,
+	)
+	var apiErr *APIError
+	if errors.As(err, &apiErr) &&
+		apiErr.StatusCode == http.StatusRequestTimeout {
+		return nil, ErrWaitTimeout
+	}
+	if err != nil {
 		return nil, err
 	}
 	return &res, nil
