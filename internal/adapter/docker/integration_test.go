@@ -4,6 +4,7 @@ package docker
 
 import (
 	"context"
+	"os/exec"
 	"testing"
 
 	poddomain "hop.top/pod/internal/domain"
@@ -14,13 +15,29 @@ import (
 //
 //	go test -tags integration -run TestIntegration
 func TestIntegration_DockerLifecycle(t *testing.T) {
+	// An absent environment is not a failure: most contributors have
+	// only the CLI for the adapter they work on, and the daytona and
+	// e2b integration tests already skip this way.
+	//
+	// The binary is not enough. A Mac can have `docker` on PATH with
+	// no daemon behind it — that is exactly what this machine does,
+	// and LookPath alone let the test run and fail on a socket that
+	// was never there. `docker info` is the cheapest question that
+	// distinguishes "installed" from "usable".
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("docker binary not in PATH")
+	}
+	if err := exec.Command("docker", "info").Run(); err != nil {
+		t.Skipf("docker daemon not reachable: %v", err)
+	}
+
 	a := New()
 
 	spec := poddomain.PodSpec{
 		Name: "pod-integration-test",
 		Overrides: map[string]any{
-			"docker.image": "alpine:latest",
-			"docker.gpus":  "",
+			"docker.image":   "alpine:latest",
+			"docker.gpus":    "",
 			"docker.runtime": "",
 		},
 	}
