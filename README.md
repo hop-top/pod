@@ -164,8 +164,11 @@ Implementation complete. 10 tracks delivered.
 | adapters | Daytona + E2B adapters | done |
 | computer-use | Virtual display, view-only GUI + terminal viewer | done |
 
-See [CLI design](docs/plans/2026-04-13-cli-design/design.md), 
-[Scraping Jobs](docs/guides/scraping-jobs.md), 
+See [CLI design](docs/plans/2026-04-13-cli-design/design.md),
+[Scraping Jobs](docs/guides/scraping-jobs.md),
+[Policies](docs/pod/policies.md) /
+[Policy migration](docs/pod/policy-migration.md) /
+[CLI reference](docs/pod/cli-reference.md),
 and [docs/](docs/) for guides.
 
 ## Part of hop.top

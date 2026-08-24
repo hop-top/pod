@@ -96,11 +96,62 @@ func (r *LifecycleRepository) List(ctx context.Context, q kitdomain.Query) ([]Po
 	return r.store.List(ctx, q)
 }
 
-// Update forwards to the local store. No adapter dispatch — pod's
-// adapter state transitions (stop/start/destroy) are still issued
-// directly by the CLI today; routing those through Service is a
-// deferred follow-up.
+// Update applies a state delta. When the caller flips Status to a
+// new value the LifecycleRepository dispatches the matching adapter
+// op (Stop / Start) BEFORE persisting the new row, so policy guards
+// on pre_persisted veto adapter calls just like Create / Delete.
+//
+// Status transitions handled here:
+//
+//   - any → StatusStopped   : adapter.Stop
+//   - any → StatusRunning   : adapter.Start (when previous was Stopped)
+//
+// All other Update calls (metadata-only edits, name change, etc.)
+// skip the adapter and only touch the local store.
 func (r *LifecycleRepository) Update(ctx context.Context, pod *Pod) error {
+	if pod == nil {
+		return fmt.Errorf("lifecycle: pod is nil")
+	}
+	prev, err := r.store.Get(ctx, pod.ID)
+	if err != nil {
+		// No prior row — fall back to local persist. The Service
+		// won't normally Update an unknown ID, but defensive code
+		// keeps this path predictable for tests.
+		return r.store.Update(ctx, pod)
+	}
+	// Detect a status delta. Only adapter-dispatch when the new
+	// status differs from the persisted one — otherwise repeated
+	// metadata Updates would page the cloud needlessly.
+	if pod.Status != prev.Status {
+		adapter, gerr := r.registry.Get(pod.Spec.Provider)
+		if gerr != nil {
+			return fmt.Errorf("lifecycle: %w", gerr)
+		}
+		switch pod.Status {
+		case StatusStopped:
+			if err := adapter.Stop(ctx, pod.ID); err != nil {
+				return fmt.Errorf("lifecycle: adapter stop: %w", err)
+			}
+		case StatusRunning:
+			// Only call Start when the prior state implied a
+			// stopped pod. Provisioning → Running already happens
+			// inside Create's adapter dispatch; calling Start
+			// during initial provisioning would be a duplicate.
+			if prev.Status == StatusStopped {
+				if _, err := adapter.Start(ctx, pod.ID); err != nil {
+					return fmt.Errorf("lifecycle: adapter start: %w", err)
+				}
+			}
+		case StatusDestroyed:
+			// Destroyed transitions go through Delete, not Update.
+			// A direct Update to Destroyed bypasses the adapter
+			// dispatch on purpose (e.g. Lifecycle.Delete sets the
+			// soft-marker after adapter.Destroy succeeded).
+		case StatusProvisioning:
+			// Pods enter Provisioning only via Create; nothing
+			// to dispatch here.
+		}
+	}
 	return r.store.Update(ctx, pod)
 }
 

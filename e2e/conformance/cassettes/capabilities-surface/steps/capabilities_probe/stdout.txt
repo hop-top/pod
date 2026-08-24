@@ -115,6 +115,12 @@
           "description": "Pod name (overrides spec file)"
         },
         {
+          "name": "note",
+          "short": "n",
+          "type": "string",
+          "description": "Reason note (recorded for audit; future policies may require it)"
+        },
+        {
           "name": "provider",
           "type": "string",
           "description": "Compute provider (skypilot, ssh, mock, daytona, e2b, docker, digitalocean, hetzner, gcp, aws, runloop, sprites, runpod, modal)"
@@ -124,6 +130,17 @@
           "type": "int",
           "description": "RAM in GB",
           "default": "0"
+        },
+        {
+          "name": "region",
+          "type": "string",
+          "description": "Region for the pod (provider-specific)"
+        },
+        {
+          "name": "tag",
+          "type": "stringSlice",
+          "description": "Pod tag (repeatable, e.g. --tag prod --tag staging)",
+          "default": "[]"
         }
       ]
     },
@@ -138,7 +155,7 @@
         {
           "name": "force",
           "type": "bool",
-          "description": "Skip the interactive confirmation prompt (non-interactive runs require --confirm=yes instead)",
+          "description": "Force destroy without confirmation (implies --confirm=yes)",
           "default": "false"
         },
         {
@@ -146,6 +163,12 @@
           "type": "bool",
           "description": "Preserve attached storage volumes",
           "default": "false"
+        },
+        {
+          "name": "note",
+          "short": "n",
+          "type": "string",
+          "description": "Reason note (recorded for audit; future policies may require it)"
         }
       ]
     },
@@ -167,6 +190,12 @@
           "type": "bool",
           "description": "viewer: print the view URL instead of opening a browser",
           "default": "false"
+        },
+        {
+          "name": "note",
+          "short": "n",
+          "type": "string",
+          "description": "Reason note (recorded for audit; future policies may require it)"
         },
         {
           "name": "pod",
@@ -203,7 +232,15 @@
       "short": "Start a stopped pod",
       "side_effect": "write",
       "idempotent": "yes",
-      "dry_run_supported": true
+      "dry_run_supported": true,
+      "flags": [
+        {
+          "name": "note",
+          "short": "n",
+          "type": "string",
+          "description": "Reason note (recorded for audit; future policies may require it)"
+        }
+      ]
     },
     {
       "path": "pod status",
@@ -219,7 +256,15 @@
       "short": "Stop a running pod",
       "side_effect": "write",
       "idempotent": "yes",
-      "dry_run_supported": true
+      "dry_run_supported": true,
+      "flags": [
+        {
+          "name": "note",
+          "short": "n",
+          "type": "string",
+          "description": "Reason note (recorded for audit; future policies may require it)"
+        }
+      ]
     },
     {
       "path": "pod use",
@@ -227,7 +272,15 @@
       "short": "Set the active pod",
       "side_effect": "write",
       "idempotent": "yes",
-      "dry_run_supported": true
+      "dry_run_supported": true,
+      "flags": [
+        {
+          "name": "note",
+          "short": "n",
+          "type": "string",
+          "description": "Reason note (recorded for audit; future policies may require it)"
+        }
+      ]
     }
   ]
 }

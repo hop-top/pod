@@ -12,7 +12,14 @@ import (
 	"hop.top/pod/internal/domain"
 )
 
+// stop.go intentionally omits direct adapter.Stop dispatch. Stop
+// flows through Service.Update so the policy engine vetoes from
+// pre_persisted apply uniformly across Create, Delete, Stop, Start.
+// LifecycleRepository.Update detects the status delta and calls
+// adapter.Stop on its own — see internal/domain/lifecycle_repo.go.
+
 func (a *App) newStopCmd() *cobra.Command {
+	var note string
 	cmd := &cobra.Command{
 		Use:   "stop [name]",
 		Short: "Stop a running pod",
@@ -22,8 +29,12 @@ pod start.
 Without a name argument, operates on the active pod.
 Use --dry-run to preview the transition without executing.`,
 		Args: cobra.MaximumNArgs(1),
-		RunE: a.runStop,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cmd.SetContext(withNoteCtx(cmd.Context(), note))
+			return a.runStop(cmd, args)
+		},
 	}
+	addNoteFlag(cmd, &note)
 
 	cli.SetSideEffect(cmd, cli.SideEffectWrite)
 	cli.SetIdempotency(cmd, cli.IdempotencyYes)
@@ -70,11 +81,6 @@ func (a *App) runStop(cmd *cobra.Command, args []string) error {
 		return output.RenderPlan(cmd.OutOrStdout(), format, plan)
 	}
 
-	adapter, err := a.Comp.Registry.Get(pod.Spec.Provider)
-	if err != nil {
-		return err
-	}
-
 	// Teardown goes first: the stack is torn down over the pod's own
 	// SSH transport, and once the adapter has stopped the pod there
 	// is nothing left to run the stop script on. Stopping a pod
@@ -82,20 +88,17 @@ func (a *App) runStop(cmd *cobra.Command, args []string) error {
 	// the processes die with the pod either way.
 	a.manageDisplay(cmd, pod, false, computeruse.ReasonPodStopped)
 
-	// The adapter receives only the id; spec overrides ride on
-	// ctx so provider-scoped config (gcloud's gcp.project)
-	// reaches the mutation.
-	if err := adapter.Stop(
-		domain.WithOverrides(ctx, pod.Spec.Overrides), pod.ID,
-	); err != nil {
-		return fmt.Errorf("stop pod: %w", err)
-	}
-
-	// Update local state.
+	// Route through Service.Update so pre_validated +
+	// pre_persisted fire BEFORE LifecycleRepository.Update
+	// dispatches adapter.Stop. A policy deny aborts the
+	// transition with no cloud-side side effect. Spec overrides
+	// ride on ctx so provider-scoped config (gcloud's
+	// gcp.project) reaches the adapter call inside the repo.
+	ctx = domain.WithOverrides(ctx, pod.Spec.Overrides)
 	pod.Status = domain.StatusStopped
 	pod.UpdatedAt = time.Now().UTC()
 	if err := a.Comp.Service.Update(ctx, pod); err != nil {
-		return fmt.Errorf("update pod state: %w", err)
+		return fmt.Errorf("stop pod: %w", err)
 	}
 
 	switch format {

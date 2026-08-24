@@ -1,0 +1,42 @@
+# pod default policy bundle. Loaded by internal/cli/policy.go when no
+# user policies file is present at $XDG_CONFIG_HOME/pod/policies.yaml,
+# and seeded into that path on first boot for adopters to extend.
+#
+# pod operates on production cloud infrastructure. Defaults are
+# CONSERVATIVE: every destructive op needs an audit note, prod-tagged
+# VMs require admin role for delete, and cross-region launches need a
+# note explaining the migration. Non-destructive transitions (start,
+# show, ps) stay open by default.
+#
+# Resource fields (resource.fields.<X>) come from the validated Pod
+# entity that domain.Service emits in PreEntityPayload.Entity. Pod
+# field names use Go's default JSON marshaller — capitalised. Spec
+# nested fields are reached as resource.fields.Spec.Region etc. The
+# `has()` guard keeps each rule quiet on payloads that don't carry
+# the field (different entity kinds, schema migrations).
+#
+# All three rules attach to kit.runtime.entity.pre_persisted: it
+# fires AFTER pod-side validation (Spec is materialised) and BEFORE
+# LifecycleRepository hits the cloud API, so a deny aborts before
+# any cost is incurred.
+policies:
+  - name: delete-requires-note
+    on: kit.runtime.entity.pre_persisted
+    when: 'payload.Op != "delete" || context.note != ""'
+    effect: allow
+    otherwise: deny
+    message: "deleting a pod requires --note explaining why"
+
+  - name: delete-prod-vm-requires-admin
+    on: kit.runtime.entity.pre_persisted
+    when: 'payload.Op != "delete" || !has(resource.fields.Spec.Tags) || !("prod" in resource.fields.Spec.Tags) || principal.role == "admin"'
+    effect: allow
+    otherwise: deny
+    message: "deleting a prod-tagged pod requires admin role"
+
+  - name: cross-region-launch-requires-note
+    on: kit.runtime.entity.pre_persisted
+    when: 'payload.Op != "create" || !has(resource.fields.Spec.Region) || resource.fields.Spec.Region == "" || context.note != ""'
+    effect: allow
+    otherwise: deny
+    message: "creating a pod with an explicit --region requires --note for the audit trail"

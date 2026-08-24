@@ -9,7 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"hop.top/kit/go/console/output"
+	"hop.top/kit/go/runtime/policy"
 	"hop.top/pod/internal/adapter/mock"
 	"hop.top/pod/internal/cli"
 	"hop.top/pod/internal/domain"
@@ -210,7 +213,7 @@ func TestStopAndStart(t *testing.T) {
 		t.Fatalf("create error: %v", err)
 	}
 
-	out, err := run(t, app, "stop", "lifecycle-pod")
+	out, err := run(t, app, "stop", "lifecycle-pod", "--note", "ci")
 	if err != nil {
 		t.Fatalf("stop error: %v", err)
 	}
@@ -218,7 +221,7 @@ func TestStopAndStart(t *testing.T) {
 		t.Errorf("expected stopped message, got: %s", out)
 	}
 
-	out, err = run(t, app, "start", "lifecycle-pod")
+	out, err = run(t, app, "start", "lifecycle-pod", "-n", "resume")
 	if err != nil {
 		t.Fatalf("start error: %v", err)
 	}
@@ -499,5 +502,111 @@ func TestUseRequiresArg(t *testing.T) {
 	_, err := run(t, app, "use")
 	if err == nil {
 		t.Fatal("expected error for missing arg")
+	}
+}
+
+func TestLaunchHasNoteFlag(t *testing.T) {
+	app := testApp(t)
+	cmd, _, err := app.Root.Cmd.Find([]string{"launch"})
+	if err != nil {
+		t.Fatalf("find launch cmd: %v", err)
+	}
+
+	if cmd.Flags().Lookup("note") == nil {
+		t.Error("expected --note flag on launch")
+	}
+	if cmd.Flags().ShorthandLookup("n") == nil {
+		t.Error("expected -n shorthand on launch")
+	}
+}
+
+func TestUseHasNoteFlag(t *testing.T) {
+	app := testApp(t)
+	cmd, _, err := app.Root.Cmd.Find([]string{"use"})
+	if err != nil {
+		t.Fatalf("find use cmd: %v", err)
+	}
+
+	if cmd.Flags().Lookup("note") == nil {
+		t.Error("expected --note flag on use")
+	}
+	if cmd.Flags().ShorthandLookup("n") == nil {
+		t.Error("expected -n shorthand on use")
+	}
+}
+
+func TestNoteFlowsToContext(t *testing.T) {
+	app := testApp(t)
+
+	// Pre-create a pod so `use` has something to point at.
+	if _, err := run(t, app,
+		"create", "ctx-target",
+		"--provider", "mock",
+	); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	useCmd, _, err := app.Root.Cmd.Find([]string{"use"})
+	if err != nil {
+		t.Fatalf("find use: %v", err)
+	}
+
+	var captured context.Context
+	originalRunE := useCmd.RunE
+	useCmd.RunE = func(cmd *cobra.Command, args []string) error {
+		err := originalRunE(cmd, args)
+		captured = cmd.Context()
+		return err
+	}
+	t.Cleanup(func() { useCmd.RunE = originalRunE })
+
+	if _, err := run(t, app, "use", "ctx-target", "--note", "ship-it"); err != nil {
+		t.Fatalf("use: %v", err)
+	}
+
+	val := captured.Value(policy.ContextAttrsKey)
+	if val == nil {
+		t.Fatal("expected ContextAttrsKey on ctx; got nil")
+	}
+	m, ok := val.(map[string]any)
+	if !ok {
+		t.Fatalf("expected map[string]any; got %T", val)
+	}
+	if m["note"] != "ship-it" {
+		t.Errorf("expected note=ship-it, got %v", m["note"])
+	}
+}
+
+func TestEmptyNoteLeavesContextClean(t *testing.T) {
+	app := testApp(t)
+
+	if _, err := run(t, app,
+		"create", "no-note-target",
+		"--provider", "mock",
+	); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	useCmd, _, err := app.Root.Cmd.Find([]string{"use"})
+	if err != nil {
+		t.Fatalf("find use: %v", err)
+	}
+
+	var captured context.Context
+	originalRunE := useCmd.RunE
+	useCmd.RunE = func(cmd *cobra.Command, args []string) error {
+		err := originalRunE(cmd, args)
+		captured = cmd.Context()
+		return err
+	}
+	t.Cleanup(func() { useCmd.RunE = originalRunE })
+
+	// No --note flag this time.
+	if _, err := run(t, app, "use", "no-note-target"); err != nil {
+		t.Fatalf("use: %v", err)
+	}
+
+	if val := captured.Value(policy.ContextAttrsKey); val != nil {
+		t.Errorf("expected nil ContextAttrsKey for empty note; got %v", val)
 	}
 }

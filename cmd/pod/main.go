@@ -11,6 +11,8 @@ import (
 
 	"hop.top/kit/go/console/output"
 	"hop.top/kit/go/core/xdg"
+	kitbus "hop.top/kit/go/runtime/bus"
+
 	"hop.top/pod/internal/adapter/aws"
 	"hop.top/pod/internal/adapter/daytona"
 	"hop.top/pod/internal/adapter/digitalocean"
@@ -43,7 +45,11 @@ func main() {
 			os.Exit(130)
 		}
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
+		// Policy denials arrive as kit's *policy.PolicyDeniedError,
+		// which carries no envelope of its own; ExitCodeFor maps it
+		// to the conflict code (4) so CI can tell a refused
+		// operation apart from a generic failure.
+		os.Exit(cli.ExitCodeFor(err))
 	}
 }
 
@@ -66,8 +72,22 @@ func run() error {
 		return err
 	}
 
+	// In-memory event bus: domain.Service publishes pre/post
+	// events here, kit/runtime/policy.Engine subscribes to the
+	// veto-able pre-* topics. Single bus per process — pod is a
+	// short-lived CLI so we tear down via the deferred unwire
+	// before main returns (best-effort; OS reclaims on exit).
+	eventBus := kitbus.New()
+	pub := domain.NewBusPublisher(eventBus)
+
+	unwire, err := cli.WirePolicyToBus(eventBus)
+	if err != nil {
+		return fmt.Errorf("policy: %w", err)
+	}
+	defer unwire()
+
 	adapters := discoverAdapters()
-	comp, err := domain.Bootstrap(dbPath, nil, adapters...)
+	comp, err := domain.Bootstrap(dbPath, pub, adapters...)
 	if err != nil {
 		return fmt.Errorf("bootstrap: %w", err)
 	}

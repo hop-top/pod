@@ -13,6 +13,7 @@ import (
 )
 
 func (a *App) newCreateCmd() *cobra.Command {
+	var note string
 	cmd := &cobra.Command{
 		Use:   "create [name]",
 		Short: "Create a new pod",
@@ -24,9 +25,13 @@ CLI flags. Flags override spec file values.
 Use --dry-run to preview the plan without provisioning. Creating
 a name that already exists is a conflict (exit 4).`,
 		Args: cobra.MaximumNArgs(1),
-		RunE: a.runCreate,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cmd.SetContext(withNoteCtx(cmd.Context(), note))
+			return a.runCreate(cmd, args)
+		},
 	}
 	addSpecFlags(cmd)
+	addNoteFlag(cmd, &note)
 
 	cli.SetSideEffect(cmd, cli.SideEffectWrite)
 	cli.SetIdempotency(cmd, cli.IdempotencyNo)
@@ -241,6 +246,12 @@ func specFromFlags(cmd *cobra.Command, args []string) *domain.PodSpec {
 	}
 	if v, _ := cmd.Flags().GetBool("computer-use"); v {
 		s.ComputerUse = true
+	}
+	if v, _ := cmd.Flags().GetString("region"); v != "" {
+		s.Region = v
+	}
+	if v, _ := cmd.Flags().GetStringSlice("tag"); len(v) > 0 {
+		s.Tags = append([]string(nil), v...)
 	}
 	// Provider is handled separately in runCreate to
 	// distinguish "not set" from "set to skypilot" (both

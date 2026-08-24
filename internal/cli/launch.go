@@ -17,6 +17,7 @@ import (
 )
 
 func (a *App) newLaunchCmd() *cobra.Command {
+	var note string
 	cmd := &cobra.Command{
 		Use:   "launch [tool]",
 		Short: "Attach a dev tool to a running pod",
@@ -34,7 +35,10 @@ the agent's tmux session with --terminal.
 
 Use --dry-run to preview steps without executing.`,
 		Args: cobra.MaximumNArgs(1),
-		RunE: a.runLaunch,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cmd.SetContext(withNoteCtx(cmd.Context(), note))
+			return a.runLaunch(cmd, args)
+		},
 	}
 
 	cmd.Flags().String(
@@ -59,6 +63,7 @@ Use --dry-run to preview steps without executing.`,
 	// anything — it would only relabel a URL pointing at a port
 	// nothing forwards. `computer-use.port` pins the local port at
 	// the one moment the forward is actually opened.
+	addNoteFlag(cmd, &note)
 
 	kitcli.SetSideEffect(cmd, kitcli.SideEffectWrite)
 	kitcli.SetIdempotency(cmd, kitcli.IdempotencyNo)

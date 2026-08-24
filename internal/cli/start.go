@@ -12,6 +12,7 @@ import (
 )
 
 func (a *App) newStartCmd() *cobra.Command {
+	var note string
 	cmd := &cobra.Command{
 		Use:   "start [name]",
 		Short: "Start a stopped pod",
@@ -20,8 +21,12 @@ func (a *App) newStartCmd() *cobra.Command {
 Without a name argument, operates on the active pod.
 Use --dry-run to preview the transition without executing.`,
 		Args: cobra.MaximumNArgs(1),
-		RunE: a.runStart,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cmd.SetContext(withNoteCtx(cmd.Context(), note))
+			return a.runStart(cmd, args)
+		},
 	}
+	addNoteFlag(cmd, &note)
 
 	cli.SetSideEffect(cmd, cli.SideEffectWrite)
 	cli.SetIdempotency(cmd, cli.IdempotencyYes)
@@ -73,25 +78,17 @@ func (a *App) runStart(cmd *cobra.Command, args []string) error {
 		return output.RenderPlan(cmd.OutOrStdout(), format, plan)
 	}
 
-	adapter, err := a.Comp.Registry.Get(pod.Spec.Provider)
-	if err != nil {
-		return err
-	}
-
-	// The adapter receives only the id; spec overrides ride on
-	// ctx so provider-scoped config (gcloud's gcp.project)
-	// reaches the mutation.
-	if _, err := adapter.Start(
-		domain.WithOverrides(ctx, pod.Spec.Overrides), pod.ID,
-	); err != nil {
-		return fmt.Errorf("start pod: %w", err)
-	}
-
-	// Update local state.
+	// Route through Service.Update so pre_validated +
+	// pre_persisted fire BEFORE LifecycleRepository.Update
+	// dispatches adapter.Start. A policy deny aborts the
+	// transition with no cloud-side side effect. Spec overrides
+	// ride on ctx so provider-scoped config (gcloud's
+	// gcp.project) reaches the adapter call inside the repo.
+	ctx = domain.WithOverrides(ctx, pod.Spec.Overrides)
 	pod.Status = domain.StatusRunning
 	pod.UpdatedAt = time.Now().UTC()
 	if err := a.Comp.Service.Update(ctx, pod); err != nil {
-		return fmt.Errorf("update pod state: %w", err)
+		return fmt.Errorf("start pod: %w", err)
 	}
 
 	// Pod has no daemon, so the idle timeout is enforced by whoever

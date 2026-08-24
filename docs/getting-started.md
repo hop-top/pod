@@ -150,24 +150,30 @@ pod start my-pod        # resume it
 
 Destroy a pod and release its resources. On a terminal this
 prompts for confirmation; in scripts and other non-TTY contexts
-it refuses unless confirmation is granted up front:
+it refuses unless confirmation is granted up front. The default
+policy `delete-requires-note` also insists on `--note|-n` for the
+audit trail:
 
 ```bash
-pod destroy my-pod
+pod destroy my-pod --note "training complete"
 ```
 
 Force destroy (no confirmation; implies the global
 `--confirm=yes`, so it also works non-interactively):
 
 ```bash
-pod destroy my-pod --force
+pod destroy my-pod --force --note "decom-001"
 ```
 
 Keep attached storage:
 
 ```bash
-pod destroy my-pod --keep-storage
+pod destroy my-pod --keep-storage --note "snapshot before tear-down"
 ```
+
+For policy authoring + override recipes see
+[pod/policies.md](pod/policies.md) and
+[pod/policy-migration.md](pod/policy-migration.md).
 
 ## Switch active pod
 

@@ -20,6 +20,7 @@ type destroyResult struct {
 }
 
 func (a *App) newDestroyCmd() *cobra.Command {
+	var note string
 	cmd := &cobra.Command{
 		Use:   "destroy [name]",
 		Short: "Destroy a pod",
@@ -39,9 +40,13 @@ without touching anything.`,
 			force, _ := cmd.Flags().GetBool("force")
 			return bridgeForceToConfirm(cmd, force)
 		},
-		RunE: a.runDestroy,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cmd.SetContext(withNoteCtx(cmd.Context(), note))
+			return a.runDestroy(cmd, args)
+		},
 	}
 	addDestroyFlags(cmd)
+	addNoteFlag(cmd, &note)
 
 	cli.SetSideEffect(cmd, cli.SideEffectDestructive)
 	cli.SetIdempotency(cmd, cli.IdempotencyYes)

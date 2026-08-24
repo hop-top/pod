@@ -18,6 +18,7 @@ type useResult struct {
 }
 
 func (a *App) newUseCmd() *cobra.Command {
+	var note string
 	cmd := &cobra.Command{
 		Use:   "use <name>",
 		Short: "Set the active pod",
@@ -27,8 +28,12 @@ that accept an optional name argument will default to this pod.
 Reapplying the same name converges: the pod stays active and
 the command succeeds. Use --dry-run to preview the switch.`,
 		Args: cobra.ExactArgs(1),
-		RunE: a.runUse,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cmd.SetContext(withNoteCtx(cmd.Context(), note))
+			return a.runUse(cmd, args)
+		},
 	}
+	addNoteFlag(cmd, &note)
 
 	cli.SetSideEffect(cmd, cli.SideEffectWrite)
 	cli.SetIdempotency(cmd, cli.IdempotencyYes)

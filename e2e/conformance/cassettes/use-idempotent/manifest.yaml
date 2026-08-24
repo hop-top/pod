@@ -1,9 +1,9 @@
 schema_version: "1"
 binary: pod
-binary_version: b23ca75
+binary_version: 035cd93
 recorder: xrr
 recorder_version: 0.1.0-alpha.3
-recorded_at: 2026-08-24T01:56:27Z
+recorded_at: 2026-08-24T09:17:13Z
 scenario_id: pod/use-idempotent
 scenario_version: 1.0.0
 story_ref:
