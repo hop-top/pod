@@ -9,53 +9,54 @@ func TestValidateOverrides(t *testing.T) {
 		wantErr   bool
 	}{
 		{
-			name: "valid minimal",
+			name: "valid with snapshot",
 			overrides: map[string]any{
-				"daytona.template": "ubuntu",
+				"daytona.snapshot": "ubuntu",
 			},
 		},
 		{
 			name: "valid with target",
 			overrides: map[string]any{
-				"daytona.template": "ubuntu",
-				"daytona.target":   "us-east",
+				"daytona.snapshot": "ubuntu",
+				"daytona.target":   "us",
 			},
 		},
 		{
 			name: "valid with non-daytona keys",
 			overrides: map[string]any{
-				"daytona.template": "ubuntu",
+				"daytona.snapshot": "ubuntu",
 				"other.key":        "ignored",
 			},
 		},
 		{
+			// Every daytona.* key is optional now: the sandbox
+			// CLI falls back to the account default snapshot
+			// and target.
 			name:      "nil overrides",
 			overrides: nil,
-			wantErr:   true,
 		},
 		{
-			name:      "missing template",
+			name:      "empty overrides",
 			overrides: map[string]any{},
-			wantErr:   true,
 		},
 		{
-			name: "empty template",
+			name: "empty snapshot",
 			overrides: map[string]any{
-				"daytona.template": "",
+				"daytona.snapshot": "",
 			},
 			wantErr: true,
 		},
 		{
-			name: "wrong type template",
+			name: "wrong type snapshot",
 			overrides: map[string]any{
-				"daytona.template": 123,
+				"daytona.snapshot": 123,
 			},
 			wantErr: true,
 		},
 		{
 			name: "wrong type target",
 			overrides: map[string]any{
-				"daytona.template": "ubuntu",
+				"daytona.snapshot": "ubuntu",
 				"daytona.target":   123,
 			},
 			wantErr: true,
@@ -63,8 +64,18 @@ func TestValidateOverrides(t *testing.T) {
 		{
 			name: "unknown daytona key",
 			overrides: map[string]any{
-				"daytona.template": "ubuntu",
+				"daytona.snapshot": "ubuntu",
 				"daytona.unknown":  "val",
+			},
+			wantErr: true,
+		},
+		{
+			// daytona.template died with the workspace CLI; a
+			// stale config should fail loudly, not silently
+			// lose its image selection.
+			name: "retired template key",
+			overrides: map[string]any{
+				"daytona.template": "ubuntu",
 			},
 			wantErr: true,
 		},

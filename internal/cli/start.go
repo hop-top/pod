@@ -44,15 +44,30 @@ func (a *App) runStart(cmd *cobra.Command, args []string) error {
 	}
 
 	if cli.IsDryRun(cmd) {
-		plan := cli.Plan{
-			Command: "pod start",
-			Args:    map[string]any{"name": pod.Name},
-			Effects: []cli.Effect{{
-				Kind:       "update",
-				Target:     "pod:" + pod.Name,
+		effects := []cli.Effect{{
+			Kind:       "update",
+			Target:     "pod:" + pod.Name,
+			Reversible: true,
+			Detail:     "status " + pod.Status.String() + " -> running",
+		}}
+		// A preview that omits the display stack understates what
+		// the real run does. The effect is listed from the spec
+		// alone — resolving the transport to learn whether the
+		// stack is skippable would mean connecting to the pod, and
+		// a dry run touches nothing.
+		if pod.Spec.ComputerUse {
+			effects = append(effects, cli.Effect{
+				Kind:       displayEffectKind,
+				Target:     displayTarget(pod.Name),
 				Reversible: true,
-				Detail:     "status " + pod.Status.String() + " -> running",
-			}},
+				Detail: "bring up display stack and open the " +
+					"local view forward",
+			})
+		}
+		plan := cli.Plan{
+			Command:     "pod start",
+			Args:        map[string]any{"name": pod.Name},
+			Effects:     effects,
 			GeneratedAt: time.Now().UTC(),
 		}
 		return output.RenderPlan(cmd.OutOrStdout(), format, plan)
@@ -73,6 +88,22 @@ func (a *App) runStart(cmd *cobra.Command, args []string) error {
 	if err := a.Comp.Service.Update(ctx, pod); err != nil {
 		return fmt.Errorf("update pod state: %w", err)
 	}
+
+	// Pod has no daemon, so the idle timeout is enforced by whoever
+	// walks past. `start` is that walker: it is already doing
+	// computer-use work, it already tolerates SSH round-trips, and it
+	// is the verb a user runs when they come back to a machine whose
+	// viewers have been sitting idle. The sweep runs before this pod's
+	// own stack so a stale record for it is cleared rather than reused
+	// (US-0123 scenarios 3 and 4); a session that is actually live is
+	// not idle and so is never in the sweep's reach.
+	a.reapIdleDisplays(cmd)
+
+	// The display stack rides the pod up. It runs after the pod is
+	// persisted as running, so the transport it resolves is the one
+	// the adapter just started, and it never changes the outcome of
+	// the start itself.
+	a.manageDisplay(cmd, pod, true, "")
 
 	switch format {
 	case output.JSON, output.YAML:

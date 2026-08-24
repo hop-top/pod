@@ -77,6 +77,80 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+func TestLoadComputerUse(t *testing.T) {
+	tests := []struct {
+		name    string
+		fixture string
+		want    bool
+	}{
+		{
+			name:    "declared true",
+			fixture: "specs/computer-use.yaml",
+			want:    true,
+		},
+		{
+			name:    "field absent defaults false",
+			fixture: "specs/loader-full.yaml",
+			want:    false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "pod.yaml")
+			content := testutil.LoadFixtureBytes(t, tt.fixture)
+			if err := os.WriteFile(
+				path, content, 0o644,
+			); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+
+			res, err := spec.Load(path)
+			if err != nil {
+				t.Fatalf("load: %v", err)
+			}
+			if res.Spec.ComputerUse != tt.want {
+				t.Errorf(
+					"ComputerUse = %v, want %v",
+					res.Spec.ComputerUse, tt.want,
+				)
+			}
+		})
+	}
+}
+
+func TestMergeComputerUse(t *testing.T) {
+	tests := []struct {
+		name  string
+		base  bool
+		flags bool
+		want  bool
+	}{
+		{name: "flag sets on unset base", flags: true, want: true},
+		{name: "flag reinforces spec file", base: true, flags: true, want: true},
+		{
+			name: "unset flag preserves spec file",
+			base: true, flags: false, want: true,
+		},
+		{name: "neither declares", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			base := &domain.PodSpec{ComputerUse: tt.base}
+			spec.Merge(base, &domain.PodSpec{
+				ComputerUse: tt.flags,
+			})
+			if base.ComputerUse != tt.want {
+				t.Errorf(
+					"ComputerUse = %v, want %v",
+					base.ComputerUse, tt.want,
+				)
+			}
+		})
+	}
+}
+
 func TestLoadMissing(t *testing.T) {
 	missing := filepath.Join(
 		t.TempDir(), "missing.yaml",

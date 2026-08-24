@@ -58,6 +58,7 @@ const (
 	ProviderHetzner
 	ProviderGCP
 	ProviderAWS
+	ProviderRunloop
 )
 
 var podProviderNames = [...]string{
@@ -71,6 +72,7 @@ var podProviderNames = [...]string{
 	"hetzner",
 	"gcp",
 	"aws",
+	"runloop",
 }
 
 func (p PodProvider) String() string {
@@ -115,7 +117,11 @@ type PodSpec struct {
 	Storage   []MountSpec
 	EnvVars   map[string]string
 	VLLMBuild string
-	Overrides map[string]any
+	// ComputerUse declares the pod carries a virtual display an
+	// agent can drive and a viewer can watch view-only. Declared
+	// at create time; not every provider can host one.
+	ComputerUse bool
+	Overrides   map[string]any
 }
 
 // Pod is the core domain entity.

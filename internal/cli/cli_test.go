@@ -3,11 +3,13 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"hop.top/kit/go/console/output"
 	"hop.top/pod/internal/adapter/mock"
 	"hop.top/pod/internal/cli"
 	"hop.top/pod/internal/domain"
@@ -265,6 +267,175 @@ func TestCreateFromSpecFile(t *testing.T) {
 	}
 	if !strings.Contains(out, "file-pod") {
 		t.Errorf("expected file-pod, got: %s", out)
+	}
+}
+
+// activeSpec fetches the spec the CLI actually persisted.
+func activeSpec(t *testing.T, app *cli.App) domain.PodSpec {
+	t.Helper()
+	pod, err := app.Comp.Repo.GetActive(context.Background())
+	if err != nil {
+		t.Fatalf("GetActive: %v", err)
+	}
+	return pod.Spec
+}
+
+func TestCreateComputerUseFlag(t *testing.T) {
+	app := testApp(t)
+	if _, err := run(t, app,
+		"create", "display-pod",
+		"--provider", "mock",
+		"--computer-use",
+	); err != nil {
+		t.Fatalf("create error: %v", err)
+	}
+	if !activeSpec(t, app).ComputerUse {
+		t.Error("ComputerUse = false, want true")
+	}
+}
+
+func TestCreateComputerUseDefaultsOff(t *testing.T) {
+	app := testApp(t)
+	if _, err := run(t, app,
+		"create", "plain-pod",
+		"--provider", "mock",
+	); err != nil {
+		t.Fatalf("create error: %v", err)
+	}
+	if activeSpec(t, app).ComputerUse {
+		t.Error("ComputerUse = true, want false")
+	}
+}
+
+func TestCreateComputerUseFromSpecFile(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want bool
+	}{
+		{
+			name: "spec file alone declares it",
+			want: true,
+		},
+		{
+			name: "flag reinforces spec file",
+			args: []string{"--computer-use"},
+			want: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			specFile := filepath.Join(t.TempDir(), "pod.yaml")
+			content := testutil.LoadFixtureBytes(
+				t, "specs/computer-use.yaml",
+			)
+			if err := os.WriteFile(
+				specFile, content, 0o644,
+			); err != nil {
+				t.Fatalf("write spec: %v", err)
+			}
+
+			app := testApp(t)
+			args := append(
+				[]string{"create", "-f", specFile}, tt.args...,
+			)
+			if _, err := run(t, app, args...); err != nil {
+				t.Fatalf("create error: %v", err)
+			}
+			if got := activeSpec(t, app).ComputerUse; got != tt.want {
+				t.Errorf(
+					"ComputerUse = %v, want %v", got, tt.want,
+				)
+			}
+		})
+	}
+}
+
+func TestCreateComputerUseRejectedOnE2B(t *testing.T) {
+	app := testApp(t)
+	_, err := run(t, app,
+		"create", "sandbox-pod",
+		"--provider", "e2b",
+		"--computer-use",
+	)
+	if err == nil {
+		t.Fatal("expected error for e2b computer-use")
+	}
+
+	var env *output.Error
+	if !errors.As(err, &env) {
+		t.Fatalf("expected *output.Error envelope, got %T: %v", err, err)
+	}
+	if env.Code != output.CodeUsage {
+		t.Errorf("Code = %q, want %q", env.Code, output.CodeUsage)
+	}
+	if env.ExitCode != 2 {
+		t.Errorf("ExitCode = %d, want 2", env.ExitCode)
+	}
+	if !strings.Contains(env.Message, "e2b") {
+		t.Errorf("Message should echo failing input, got: %q", env.Message)
+	}
+	if !strings.Contains(env.SuggestedFix, "--terminal") {
+		t.Errorf(
+			"SuggestedFix should point at terminal mode, got: %q",
+			env.SuggestedFix,
+		)
+	}
+}
+
+// Daytona joined the unsupported list when the adapter was ported
+// to the sandbox-centric CLI: that CLI has no forward verb, its
+// ssh accepts no tunnel flags, and preview-url mints a public URL
+// rather than a loopback bind, so a display could never be
+// tunnelled back to a viewer.
+func TestCreateComputerUseRejectedOnDaytona(t *testing.T) {
+	app := testApp(t)
+	_, err := run(t, app,
+		"create", "sandbox-pod",
+		"--provider", "daytona",
+		"--computer-use",
+	)
+	if err == nil {
+		t.Fatal("expected error for daytona computer-use")
+	}
+
+	var env *output.Error
+	if !errors.As(err, &env) {
+		t.Fatalf("expected *output.Error envelope, got %T: %v", err, err)
+	}
+	if env.ExitCode != 2 {
+		t.Errorf("ExitCode = %d, want 2", env.ExitCode)
+	}
+	if !strings.Contains(env.Message, "daytona") {
+		t.Errorf("Message should echo failing input, got: %q", env.Message)
+	}
+}
+
+// Rejection must land before any provisioning, so even a dry
+// run refuses the unsupported combination.
+func TestCreateComputerUseRejectedOnE2BDryRun(t *testing.T) {
+	app := testApp(t)
+	_, err := run(t, app,
+		"create", "sandbox-pod",
+		"--provider", "e2b",
+		"--computer-use",
+		"--dry-run",
+	)
+	if err == nil {
+		t.Fatal("expected error for e2b computer-use dry run")
+	}
+}
+
+func TestCreateComputerUseAllowedOnMock(t *testing.T) {
+	app := testApp(t)
+	if _, err := run(t, app,
+		"create", "ok-pod",
+		"--provider", "mock",
+		"--computer-use",
+		"--dry-run",
+	); err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 

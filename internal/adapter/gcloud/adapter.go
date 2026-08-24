@@ -56,6 +56,12 @@ type Adapter struct {
 func New(opts ...Option) *Adapter {
 	a := &Adapter{run: &execRunner{}}
 	for _, o := range opts {
+		// A nil Option is skipped rather than called: cmd/pod's
+		// discovery passes New(nil) at some call sites, and nil
+		// binds as a single nil Option, not an empty slice.
+		if o == nil {
+			continue
+		}
 		o(a)
 	}
 	return a
@@ -137,20 +143,48 @@ func (a *Adapter) Create(
 	return pod, nil, nil // Connector implementation needed.
 }
 
+// resolveZone looks up the zone an instance lives in. gcloud rejects
+// zone-less mutations ("Underspecified resource [x]. Specify the
+// [--zone] flag.", measured live), and Destroy/Start/Stop receive
+// only the id, so the zone must be resolved before every mutation.
+func (a *Adapter) resolveZone(ctx context.Context, id string) (string, error) {
+	stdout, stderr, err := a.run.Run(ctx, "gcloud",
+		"compute", "instances", "list",
+		"--filter", "name="+id,
+		"--format", "value(zone)",
+	)
+	if err != nil {
+		return "", fmt.Errorf("gcloud zone lookup: %w\nstderr: %s", err, stderr)
+	}
+	zone := strings.TrimSpace(stdout)
+	if zone == "" {
+		return "", fmt.Errorf("gcloud: instance %q not found", id)
+	}
+	return zone, nil
+}
+
 func (a *Adapter) Destroy(ctx context.Context, id string, opts poddomain.DestroyOpts) error {
-	// Need to resolve zone from metadata or overrides for delete.
-	args := []string{"compute", "instances", "delete", id, "--quiet"}
-	
-	stdout, stderr, err := a.run.Run(ctx, "gcloud", args...)
+	zone, err := a.resolveZone(ctx, id)
+	if err != nil {
+		return err
+	}
+	_, stderr, err := a.run.Run(ctx, "gcloud",
+		"compute", "instances", "delete", id, "--zone", zone, "--quiet",
+	)
 	if err != nil {
 		return fmt.Errorf("gcloud delete: %w\nstderr: %s", err, stderr)
 	}
-	_ = stdout
 	return nil
 }
 
 func (a *Adapter) Start(ctx context.Context, id string) (poddomain.Connector, error) {
-	_, stderr, err := a.run.Run(ctx, "gcloud", "compute", "instances", "start", id, "--quiet")
+	zone, err := a.resolveZone(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	_, stderr, err := a.run.Run(ctx, "gcloud",
+		"compute", "instances", "start", id, "--zone", zone, "--quiet",
+	)
 	if err != nil {
 		return nil, fmt.Errorf("gcloud start: %w\nstderr: %s", err, stderr)
 	}
@@ -158,7 +192,13 @@ func (a *Adapter) Start(ctx context.Context, id string) (poddomain.Connector, er
 }
 
 func (a *Adapter) Stop(ctx context.Context, id string) error {
-	_, stderr, err := a.run.Run(ctx, "gcloud", "compute", "instances", "stop", id, "--quiet")
+	zone, err := a.resolveZone(ctx, id)
+	if err != nil {
+		return err
+	}
+	_, stderr, err := a.run.Run(ctx, "gcloud",
+		"compute", "instances", "stop", id, "--zone", zone, "--quiet",
+	)
 	if err != nil {
 		return fmt.Errorf("gcloud stop: %w\nstderr: %s", err, stderr)
 	}
@@ -166,5 +206,11 @@ func (a *Adapter) Stop(ctx context.Context, id string) error {
 }
 
 func (a *Adapter) Connect(ctx context.Context, id string) (poddomain.Connector, error) {
-	return nil, nil
+	// A (nil, nil) return panics callers: cli/launch.go and
+	// cli/resolve.go call methods on the returned connector
+	// whenever err is nil. Until a gcloud-ssh connector exists,
+	// fail cleanly instead.
+	return nil, fmt.Errorf(
+		"gcloud: connector not implemented; use `gcloud compute ssh %s` directly", id,
+	)
 }

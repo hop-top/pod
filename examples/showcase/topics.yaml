@@ -1,0 +1,50 @@
+# What news the assistant gathers, and where from.
+#
+# This file is the answer to "what do I care about?" — edit it, not the
+# script. `internal/newsroom` parses it; nothing here is compiled in.
+#
+# The assistant is a SCRIPTED browse-and-capture sequence, not a model
+# reasoning about the news. It visits each source in order, waits, and
+# records the page title. `match` is used only to label a topic in the
+# run's notes; the assistant does not search, follow links, or decide
+# anything. See README.md, "What the assistant actually is".
+
+# How the run behaves. Every field has a default in
+# internal/newsroom; setting them here is what makes a run
+# reproducible for someone following the guide.
+settings:
+  # Seconds to leave each page on screen before moving on. Doubles as
+  # the rate limit: one request per source per dwell, never faster.
+  # Below newsroom.MinDwellSeconds the config is refused rather than
+  # quietly clamped — a showcase that hammers a site is not shippable.
+  #
+  # This is a FLOOR, not the whole story: a site's own Crawl-delay wins
+  # when it is slower. Hacker News asks for 30s, so its page sits for
+  # 30s no matter what is set here.
+  dwell_seconds: 12
+  # How many times to walk the source list. 1 keeps the demo short and
+  # bounded; the assistant exits when the rounds are done.
+  rounds: 1
+  # Sent on every request. A real, contactable identity is the price of
+  # automated browsing; "be a good web citizen" is not a slogan here.
+  user_agent: "pod-showcase-newsroom/0.1 (+https://github.com/hop-top/pod)"
+  # Refuse to browse a source whose robots.txt disallows it. Turning
+  # this off is not offered: the flag would only exist to be abused.
+  respect_robots: true
+
+# The sources, in visit order. Each must appear in news-sites.txt —
+# newsroom refuses a topic pointing at a URL the source list does not
+# carry, so widening the blast radius takes a deliberate edit of both
+# files rather than a typo in one. That file records the robots.txt
+# check every entry passed; read it before adding a fifth.
+topics:
+  - name: technology
+    match: [tech, software, ai]
+    sources:
+      - https://news.ycombinator.com/
+  - name: world
+    match: [world, politics]
+    sources:
+      - https://lite.cnn.com/
+      - https://legiblenews.com/
+      - https://apnews.com/

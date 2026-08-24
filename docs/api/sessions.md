@@ -29,6 +29,10 @@ Pod sessions bridge two subsystems:
 | `agent`  | AI agent session (Claude Code, Codex, etc.)   |
 | `share`  | Read-only view of an agent's GUI or terminal   |
 
+A `share` session is created by `pod launch viewer` — there is
+no share verb. The viewer is a launchable tool like any other
+(ADR-007); the display it observes belongs to the pod.
+
 ---
 
 ## Session Metadata
@@ -63,7 +67,8 @@ Fields:
 
 A `share` session observes; it never drives. `session.resume`
 does not apply to `share` sessions — a viewer reconnects by
-registering a new share (view-only, see
+running `pod launch viewer` again, which registers a new
+session (view-only, see
 [ADR-014](../adr/adr-014-screenshare-view-only.md)).
 
 ---
@@ -271,7 +276,7 @@ Each session gets a directory:
   tmux.sock        # tmux socket
   ports.json       # active port forwards
   process.pid      # model process PID
-  display.json     # share (gui) only: Xvfb display, VNC/noVNC PIDs
+  display.json     # share (gui) only: Xvnc display + noVNC PIDs
 ```
 
 The daemon exposes a local Unix socket at `/var/run/usp.sock` for

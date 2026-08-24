@@ -364,15 +364,16 @@ Fires when port forward torn down.
 
 ---
 
-## Screenshare
+## Computer-use
 
-### pod.share.started
+### pod.computer-use.started
 
-Fires when a GUI or terminal screenshare begins.
+Fires when the display stack comes up on a computer-use pod,
+or a terminal view attaches.
 
 ```json
 {
-  "event": "pod.share.started",
+  "event": "pod.computer-use.started",
   "timestamp": "2026-08-20T15:00:00.000Z",
   "pod_name": "dev-gpu-01",
   "pod_id": "pod_8f3a2c1e",
@@ -384,15 +385,16 @@ Fires when a GUI or terminal screenshare begins.
 }
 ```
 
-`local_port` — GUI mode only; omitted for terminal shares.
+`local_port` — GUI view only; omitted for terminal views.
 
-### pod.share.stopped
+### pod.computer-use.stopped
 
-Fires on explicit stop or idle teardown.
+Fires when the stack goes down with the pod, or on idle
+teardown.
 
 ```json
 {
-  "event": "pod.share.stopped",
+  "event": "pod.computer-use.stopped",
   "timestamp": "2026-08-20T15:42:00.000Z",
   "pod_name": "dev-gpu-01",
   "pod_id": "pod_8f3a2c1e",
@@ -405,7 +407,7 @@ Fires on explicit stop or idle teardown.
 }
 ```
 
-`reason` — `user_request` or `idle_timeout`.
+`reason` — `pod_stopped`, `pod_destroyed`, or `idle_timeout`.
 
 ---
 
@@ -456,5 +458,5 @@ Known bus subscribers:
 |----------|---------------------------------------------|--------------------------------------|
 | wsm      | `pod.created`, `pod.destroyed`, `pod.context.switched` | Workspace/pod registry sync |
 | tlc      | `pod.created`, `pod.started`, `pod.stopped` | Task lifecycle state transitions     |
-| asm      | `pod.model.*`, `pod.ssh.*`, `pod.share.*`   | Agent session management             |
+| asm      | `pod.model.*`, `pod.ssh.*`, `pod.computer-use.*` | Agent session management        |
 | eva      | `pod.model.unhealthy`, `pod.sync.*`         | Health evaluation and alerting       |

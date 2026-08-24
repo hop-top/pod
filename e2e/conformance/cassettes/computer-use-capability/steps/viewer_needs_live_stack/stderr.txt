@@ -1,0 +1,11 @@
+{
+  "code": "NOT_FOUND",
+  "message": "no display stack running for pod \"observer\"",
+  "suggested_fix": "run `pod start observer` to bring the display stack up, then retry",
+  "exit_code": 3
+}
+          
+   ERROR  
+          
+  Not_found: no display stack running for pod "observer".                                                             
+

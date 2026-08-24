@@ -1,0 +1,31 @@
+schema_version: "1"
+binary: pod
+binary_version: 6ddce8c
+recorder: xrr
+recorder_version: 0.1.0-alpha.3
+recorded_at: 2026-08-21T05:07:32Z
+scenario_id: pod/computer-use-capability
+scenario_version: 1.0.0
+story_ref:
+  story_id: pod.conformance.computer-use-capability
+  story_path: story.yaml
+  content_hash: sha256:8eaac22a105b8db2da6b0fc87d9e3d9f77207f1abd321c2e3dc5da9ba1111675
+steps:
+  - id: preview_computer_use
+    cassette_dir: steps/preview_computer_use/cassette
+    captures: steps/preview_computer_use
+  - id: preview_wrote_nothing
+    cassette_dir: steps/preview_wrote_nothing/cassette
+    captures: steps/preview_wrote_nothing
+  - id: incapable_provider_refused
+    cassette_dir: steps/incapable_provider_refused/cassette
+    captures: steps/incapable_provider_refused
+  - id: provision_capable
+    cassette_dir: steps/provision_capable/cassette
+    captures: steps/provision_capable
+  - id: capability_is_derived_state
+    cassette_dir: steps/capability_is_derived_state/cassette
+    captures: steps/capability_is_derived_state
+  - id: viewer_needs_live_stack
+    cassette_dir: steps/viewer_needs_live_stack/cassette
+    captures: steps/viewer_needs_live_stack

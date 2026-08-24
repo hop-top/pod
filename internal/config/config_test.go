@@ -59,6 +59,9 @@ func TestGetSet_RoundTrip(t *testing.T) {
 		{KeyLaunchTool, "cursor"},
 		{KeyVLLMBuild, "nightly"},
 		{KeyEnvSync, "true"},
+		{KeyComputerUseEnabled, "true"},
+		{KeyComputerUseIdleTimeout, "60"},
+		{KeyComputerUsePort, "5900"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.key, func(t *testing.T) {
@@ -160,6 +163,200 @@ func TestGetBool(t *testing.T) {
 	}
 	if v != true {
 		t.Error("GetBool(env.sync) should be true after set")
+	}
+}
+
+func TestSet_ComputerUse_InvalidValues(t *testing.T) {
+	tests := []struct {
+		name  string
+		key   string
+		value string
+	}{
+		{"enabled non-bool", KeyComputerUseEnabled, "maybe"},
+		{"enabled numeric", KeyComputerUseEnabled, "1"},
+		{"enabled empty", KeyComputerUseEnabled, ""},
+		{"idle-timeout non-numeric", KeyComputerUseIdleTimeout, "soon"},
+		{"idle-timeout negative", KeyComputerUseIdleTimeout, "-1"},
+		{"idle-timeout float", KeyComputerUseIdleTimeout, "1.5"},
+		{"idle-timeout empty", KeyComputerUseIdleTimeout, ""},
+		{"port non-numeric", KeyComputerUsePort, "auto"},
+		{"port negative", KeyComputerUsePort, "-8080"},
+		{"port empty", KeyComputerUsePort, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setTestConfigDir(t)
+			if err := Init(); err != nil {
+				t.Fatalf("Init() error: %v", err)
+			}
+			if err := Set(tt.key, tt.value); err == nil {
+				t.Fatalf("Set(%q, %q) should return error",
+					tt.key, tt.value)
+			}
+			// Value must be unchanged after a rejected write.
+			got, err := Get(tt.key)
+			if err != nil {
+				t.Fatalf("Get(%q) error: %v", tt.key, err)
+			}
+			if got != defaults[tt.key] {
+				t.Errorf("Get(%q) = %q after rejected Set, want %q",
+					tt.key, got, defaults[tt.key])
+			}
+		})
+	}
+}
+
+func TestSet_ComputerUse_ValidValues(t *testing.T) {
+	tests := []struct {
+		name  string
+		key   string
+		value string
+		want  string
+	}{
+		{"enabled true", KeyComputerUseEnabled, "true", "true"},
+		{"enabled false", KeyComputerUseEnabled, "false", "false"},
+		{"enabled mixed case", KeyComputerUseEnabled, "TRUE", "true"},
+		{"idle-timeout zero", KeyComputerUseIdleTimeout, "0", "0"},
+		{"idle-timeout padded", KeyComputerUseIdleTimeout, " 900 ", "900"},
+		{"port zero", KeyComputerUsePort, "0", "0"},
+		{"port high", KeyComputerUsePort, "65535", "65535"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setTestConfigDir(t)
+			if err := Init(); err != nil {
+				t.Fatalf("Init() error: %v", err)
+			}
+			if err := Set(tt.key, tt.value); err != nil {
+				t.Fatalf("Set(%q, %q) error: %v",
+					tt.key, tt.value, err)
+			}
+			got, err := Get(tt.key)
+			if err != nil {
+				t.Fatalf("Get(%q) error: %v", tt.key, err)
+			}
+			if got != tt.want {
+				t.Errorf("Get(%q) = %q, want %q",
+					tt.key, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestComputerUse_Defaults(t *testing.T) {
+	setTestConfigDir(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	tests := []struct {
+		key  string
+		got  string
+		want string
+	}{
+		{KeyComputerUseEnabled, cfg.ComputerUse.Enabled, "false"},
+		{KeyComputerUseIdleTimeout, cfg.ComputerUse.IdleTimeout, "1800"},
+		{KeyComputerUsePort, cfg.ComputerUse.Port, "0"},
+	}
+	for _, tt := range tests {
+		if tt.got != tt.want {
+			t.Errorf("%s default = %q, want %q",
+				tt.key, tt.got, tt.want)
+		}
+		if defaults[tt.key] != tt.want {
+			t.Errorf("defaults[%q] = %q, want %q",
+				tt.key, defaults[tt.key], tt.want)
+		}
+	}
+}
+
+func TestComputerUse_SurvivesRoundTripToDisk(t *testing.T) {
+	setTestConfigDir(t)
+	if err := Init(); err != nil {
+		t.Fatalf("Init() error: %v", err)
+	}
+	if err := Set(KeyComputerUsePort, "0"); err != nil {
+		t.Fatalf("Set() error: %v", err)
+	}
+	// Re-init must not clobber an explicit zero.
+	if err := Init(); err != nil {
+		t.Fatalf("second Init() error: %v", err)
+	}
+	n, err := GetInt(KeyComputerUsePort)
+	if err != nil {
+		t.Fatalf("GetInt() error: %v", err)
+	}
+	if n != 0 {
+		t.Errorf("GetInt(%q) = %d, want 0", KeyComputerUsePort, n)
+	}
+}
+
+func TestGetInt(t *testing.T) {
+	setTestConfigDir(t)
+	if err := Init(); err != nil {
+		t.Fatalf("Init() error: %v", err)
+	}
+	tests := []struct {
+		name    string
+		key     string
+		set     string
+		want    int
+		wantErr bool
+	}{
+		{"idle-timeout default", KeyComputerUseIdleTimeout, "", 1800, false},
+		{"idle-timeout set", KeyComputerUseIdleTimeout, "300", 300, false},
+		{"port default", KeyComputerUsePort, "", 0, false},
+		{"port set", KeyComputerUsePort, "7900", 7900, false},
+		{"non-numeric key", KeyNameDict, "", 0, true},
+		{"unknown key", "does.not.exist", "", 0, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.set != "" {
+				if err := Set(tt.key, tt.set); err != nil {
+					t.Fatalf("Set() error: %v", err)
+				}
+			}
+			got, err := GetInt(tt.key)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("GetInt(%q) should return error",
+						tt.key)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("GetInt(%q) error: %v", tt.key, err)
+			}
+			if got != tt.want {
+				t.Errorf("GetInt(%q) = %d, want %d",
+					tt.key, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestGetBool_ComputerUseEnabled(t *testing.T) {
+	setTestConfigDir(t)
+	if err := Init(); err != nil {
+		t.Fatalf("Init() error: %v", err)
+	}
+	v, err := GetBool(KeyComputerUseEnabled)
+	if err != nil {
+		t.Fatalf("GetBool() error: %v", err)
+	}
+	if v {
+		t.Error("computer-use.enabled default should be false")
+	}
+	if err := Set(KeyComputerUseEnabled, "true"); err != nil {
+		t.Fatalf("Set() error: %v", err)
+	}
+	v, err = GetBool(KeyComputerUseEnabled)
+	if err != nil {
+		t.Fatalf("GetBool() error: %v", err)
+	}
+	if !v {
+		t.Error("computer-use.enabled should be true after set")
 	}
 }
 

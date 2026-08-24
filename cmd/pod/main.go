@@ -19,6 +19,7 @@ import (
 	"hop.top/pod/internal/adapter/gcloud"
 	"hop.top/pod/internal/adapter/hetzner"
 	"hop.top/pod/internal/adapter/mock"
+	"hop.top/pod/internal/adapter/runloop"
 	"hop.top/pod/internal/adapter/skypilot"
 	"hop.top/pod/internal/adapter/sshonly"
 	"hop.top/pod/internal/cli"
@@ -81,7 +82,11 @@ func discoverAdapters() []domain.Adapter {
 	// Always available.
 	adapters = append(adapters, mock.New(nil, nil))
 
-	sshAdapter, err := sshonly.New(nil, nil)
+	// A nil pinger makes New fail, so passing one is what keeps the
+	// "always available" promise above true. Dropping the adapter on
+	// error is silent by design here -- there is no logger this
+	// early -- which is exactly how ssh went missing before.
+	sshAdapter, err := sshonly.New(nil, &sshonly.TCPPinger{})
 	if err == nil {
 		adapters = append(adapters, sshAdapter)
 	}
@@ -128,13 +133,29 @@ func discoverAdapters() []domain.Adapter {
 			aws.New())
 	}
 
-	// E2B: available if E2B_API_KEY is set.
+	// E2B: available if E2B_API_KEY is set. Both constructors can
+	// only fail on inputs this guard already rules out (empty key,
+	// nil client), but their errors are still checked the way
+	// sshonly's is above: dropping an adapter silently is how ssh
+	// went missing, and the discover tests pin this exact shape.
 	if key := os.Getenv("E2B_API_KEY"); key != "" {
-		// E2B requires a real client; skip if no SDK
-		// configured. Users install via `pod adapter
-		// install e2b`.
-		_ = key
-		_ = e2b.New // reference to avoid unused import
+		if client, err := e2b.NewHTTPClient(key); err == nil {
+			if e2bAdapter, err := e2b.New(client); err == nil {
+				adapters = append(adapters, e2bAdapter)
+			}
+		}
+	}
+
+	// Runloop: available if RUNLOOP_API_KEY is set — same shape
+	// and same reasoning as e2b above: the env var is the whole
+	// discovery condition, constructor errors are checked rather
+	// than swallowed, and the discover tests pin the outcome.
+	if key := os.Getenv("RUNLOOP_API_KEY"); key != "" {
+		if client, err := runloop.NewHTTPClient(key); err == nil {
+			if rlAdapter, err := runloop.New(client); err == nil {
+				adapters = append(adapters, rlAdapter)
+			}
+		}
 	}
 
 	return adapters

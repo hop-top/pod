@@ -100,8 +100,14 @@ func (c *skyConnector) Forward(
 	return &processCloser{cmd: cmd}, nil
 }
 
+// CanForward reports true: Forward opens an `ssh -L` local
+// forward onto the cluster.
+func (c *skyConnector) CanForward() bool { return true }
+
 func (c *skyConnector) SSHConfig() *poddomain.SSHConfig {
 	return &poddomain.SSHConfig{
 		Host: c.cluster,
 	}
 }
+
+var _ poddomain.PortForwarder = (*skyConnector)(nil)

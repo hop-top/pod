@@ -82,31 +82,141 @@ Decisions that need to be made before or during implementation.
 - [ ] **Agent vs `pod launch claude`.** Is `pod agent` distinct
   enough from `pod launch claude`? Could be aliased?
 
-## Screenshare
+## Computer-use
 
+- [x] **GUI stack choice.** CLOSED — the RFB server is pluggable,
+  not pinned. Two backends: TigerVNC `Xvnc` (framebuffer + RFB in
+  one process) and Xvfb + x11vnc (two processes, x11vnc attaches
+  to the Xvfb display). `computer-use.backend` defaults to `auto`,
+  which probes the pod with `command -v` and picks what it has,
+  preferring TigerVNC — one process is one thing to supervise and
+  one PID to reap, with no wait loop before the server can attach.
+  Which RFB server an image carries is a property of the image,
+  not of pod, so neither is hardcoded; a pod carrying neither
+  fails preflight with a `NOT_FOUND` envelope naming the packages
+  to install.
+
+  noVNC is **not** part of this choice: it is the websocket bridge
+  that lets a browser speak RFB, so it fronts both backends.
+
+  Corrects an earlier claim in this file that x11vnc was stalled
+  at 0.9.13 — 0.9.17 shipped 2025-05-01 and is what Debian trixie
+  (`0.9.17-1`) and Fedora EPEL 8/9 carry.
+
+  View-only is server-enforced in both, via each one's own knob:
+  `-AcceptKeyEvents=0 -AcceptPointerEvents=0` for Xvnc (which has
+  no `-ViewOnly` parameter), `-viewonly` for x11vnc. Neither
+  password file is a view-only mechanism — a lone entry is
+  full-access in both formats.
+
+  KasmVNC still recorded as a single-binary alternative (built-in
+  web server and client, no noVNC or websockify), caveat: its
+  `-hw3d` GPU path needs DRI3, which proprietary NVIDIA drivers do
+  not provide. TigerVNC, KasmVNC, and x11vnc are GPL-2.0; Xvfb is
+  MIT/X11 — shell out to all, never vendor into the Go binary.
+  See [ADR-014](adr-014-screenshare-view-only.md).
+- [x] **Pod-side agent launcher.** CLOSED — the missing shape is
+  `computeruse.DisplayRunner.Start`: it runs a command on the pod
+  with the live stack's `DISPLAY` exported, which is the only way
+  to draw on the framebuffer a viewer watches.
+
+  Transport is `domain.Connector.Exec`, **not** `ssh.SSHClient`.
+  SSH-ness was the wrong question here for the same reason it was
+  wrong for the tunnelling gate: docker reaches a shell through
+  `docker exec` with a nil `SSHConfig`, and a docker-based showcase
+  depends on that path. The stack probe takes the `Connector` too,
+  so the whole path has one transport.
+
+  `DISPLAY` is read off the live stack via `Stack.DisplayEnv()` and
+  never re-derived; a caller that supplies its own is rejected.
+  Refusals are structured and keep the two causes apart, as
+  `pod launch viewer` does: `USAGE`/2 naming
+  `pod create --computer-use` for a pod without the capability,
+  `NOT_FOUND`/3 naming `pod start` for a capable pod whose stack is
+  down. Nothing runs on either path.
+
+  The process outlives the `Exec` call by being detached —
+  `setsid nohup <cmd> </dev/null >log 2>&1 &` — with its PID
+  recorded under the stack's state dir, where teardown already
+  reaps. Deliberately **not** built: no restart, no health check,
+  no log streaming, no readiness signal; a crash goes unnoticed, a
+  repeated name overwrites the earlier pid file, and pod stop takes
+  the process with the stack.
+
+  It is an internal API, not a launch tool: the showcase runner
+  calls it, no top-level verb is added (budget is full at 11/11),
+  and `pod launch <agent>` still spawns locally and still says so.
+
+  Still open, and split out below: getting the agent binary onto
+  the pod, and whose credentials it runs under.
+  See [ADR-014](adr-014-screenshare-view-only.md).
+- [~] **Agent provisioning on the pod.** PARTIALLY CLOSED — the
+  image-shipped half is decided, the operator-supplied half is not.
+  Pod-side exec runs a
+  command; it does not install one. How does an agent binary get
+  onto the pod — baked into the image, pushed at start, fetched by
+  the pod — and whose credentials does it run under once there?
+  The exec path is indifferent to the answer, which is why it
+  shipped without one.
+  **Answered for a process that ships with the image:** baked in at
+  build time, running as the image's own unprivileged user, started
+  through `Connector.Exec`. The showcase's `news-assistant` is the
+  worked example — `COPY` in `examples/showcase/Dockerfile`, run by
+  `cli.App.StartOnDisplay`, with none of the operator's credentials
+  reaching the pod. Uploading at start was rejected: it makes the
+  agent a runtime dependency of the operator's filesystem, so a pod
+  nobody uploaded to has a display and nothing to draw on it, and the
+  version on the pod depends on who ran the command last. Writing it
+  through `Exec` was rejected as quoting-fragile and invisible to the
+  image's version pinning.
+  **Still open for an operator-supplied agent binary** — one not
+  shippable in the image, plausibly needing the operator's own
+  credentials. Nothing has been decided about uploading that, pinning
+  it, or whose identity it assumes once running. Closing this entry
+  needs that half.
+- [ ] **Idle reaping without a verb.** The idle timeout is swept
+  on `pod start`, because pod runs no daemon. An idle viewer
+  therefore survives until something walks past. If that latency
+  ever matters, the options are a sweep on more verbs, an
+  explicit opt-in verb, or a daemon — each a bigger commitment
+  than the current opportunistic sweep.
 - [ ] **Long-term transport.** VNC/noVNC picked for v1
   simplicity. Is WebRTC (lower latency, better path to
-  interactive control) worth the complexity later?
-- [ ] **GUI stack choice.** Xvfb + x11vnc + noVNC assumed as the
-  minimal well-understood stack. Lighter/combined alternative
-  (Wayland-based, single binary) worth evaluating before
-  implementation?
-- [ ] **Recording / replay.** Record share sessions for later
+  interactive control) worth the complexity later? Target if so:
+  m1k1o/neko (Apache-2.0, ICE-lite single-port mode,
+  server-enforced view-only roles), with Selkies as the
+  bare-metal fallback.
+- [ ] **Browser-based terminal view.** Not being built now. If
+  the terminal view ever needs a browser surface, candidates are
+  `asciinema stream --local` (3.x, loopback HTTP server,
+  uni-directional protocol so read-only is structural; GPL-3.0,
+  shell-out only) and ttyd or sorenisanerd-gotty wrapping
+  `tmux attach -r` (MIT, read-only by default). Ruled out: sshx
+  (self-hosting explicitly unsupported), upterm (its
+  `--read-only` governs SFTP, not terminal input, and it needs a
+  relay), wetty (no read-only mode).
+- [ ] **Recording / replay.** Record viewer sessions for later
   review (agent audit trail)? Storage, retention, format?
 - [ ] **Control handoff.** View-only locked for v1. If control
   ships later: how does ownership pass (agent pauses, user
   drives, hands back)? Session model must not preclude it.
 - [ ] **Multi-viewer.** Solo-first (ADR-012): viewer = pod owner.
   If pairing/demo viewing ships later, per-viewer auth/tokens or
-  "SSH access = view access"?
+  "SSH access = view access"? Note that tmux `server-access`
+  ACLs stay off for the single-user case — the owner and root
+  are always permitted, so an ACL buys nothing today.
 - [ ] **Concurrent terminal attaches.** tmux natively allows
   multiple read-only attaches — fine as-is, or needs
   session-level coordination?
 - [ ] **Idle-timeout default.** Is 1800s right? Balance stray
-  Xvfb overhead vs surprise teardown mid-watch.
-- [ ] **Ephemeral adapter behavior.** Hard-block GUI share on
-  e2b-style sandboxes, or attempt best-effort and fail at
-  runtime?
+  `Xvnc` overhead vs surprise teardown mid-watch.
+- [ ] **Ephemeral adapter behavior.** Hard-block
+  `--computer-use` on e2b-style sandboxes at create time, or
+  attempt best-effort and fail at runtime?
+- [ ] **Scrollback for the terminal view.** Read-only tmux
+  clients cannot enter copy-mode (tmux issue #3488), so the
+  viewer sees the live tail only. Accept, or pipe a separate
+  scrollback feed?
 
 ## Distribution
 

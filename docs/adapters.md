@@ -11,6 +11,7 @@ CLI --> PodService --> Adapter
                         +-- Mock       (testing/demo)
                         +-- Daytona    (persistent dev envs)
                         +-- E2B        (ephemeral sandboxes)
+                        +-- Runloop    (VM devboxes)
 ```
 
 ## SkyPilot
@@ -192,6 +193,84 @@ across `stop`/`start` cycles. Use for:
 - Isolated testing
 - Agent-driven tasks that need sandboxing
 
+## Runloop
+
+VM devboxes with real suspend/resume, via Runloop's REST API.
+The client is pure Go, hand-written against Runloop's published
+OpenAPI spec -- nothing to install.
+
+### Setup
+
+Get an API key at
+[platform.runloop.ai](https://platform.runloop.ai) and set it:
+
+```bash
+export RUNLOOP_API_KEY=your-key-here
+```
+
+### Usage
+
+```bash
+pod create --provider runloop --name devbox-1
+```
+
+### Override keys
+
+| Key                     | Type   | Default | Description                  |
+|-------------------------|--------|---------|------------------------------|
+| `runloop.blueprint`     | string | none    | Blueprint name for the image |
+| `runloop.keep_alive`    | string | `1h`    | Devbox lifetime (max `48h`)  |
+| `runloop.resource_size` | string | `SMALL` | Preset size (see below)      |
+
+Sizes: `X_SMALL` (0.5 vCPU / 1 GiB) through `XX_LARGE`
+(8 vCPU / 32 GiB). The default `SMALL` is 1 vCPU / 2 GiB.
+
+### Lifetime
+
+Devboxes shut themselves down after `runloop.keep_alive`
+(Runloop's server-side default is 1 hour; ceiling 48 hours).
+Suspended devboxes stop consuming the window. Thread a longer
+lifetime through the override, or construct the adapter with
+`WithKeepAlive`.
+
+### Suspend and resume
+
+`pod stop` suspends the devbox: the disk is snapshotted and
+compute released. `pod start` resumes from that snapshot. The
+snapshot is disk-only -- in-memory state and running processes
+do not survive; daemons restart on resume.
+
+### SSH access
+
+Each devbox has a per-devbox SSH key pair. The adapter fetches
+it on connect and writes two files under
+`~/.runloop/ssh_keys/` (shared with Runloop's own CLI):
+
+- `<devbox-id>.pem` -- the private key
+- `<devbox-id>.conf` -- a ready-to-use `ssh_config` snippet
+
+Runloop SSH rides a TLS ProxyCommand to their gateway, which
+pod's SSH config plumbing does not carry yet; the snippet is
+the working form (the host is the long per-devbox name from the
+snippet, not the devbox id):
+
+```bash
+ssh -F ~/.runloop/ssh_keys/<devbox-id>.conf <host-from-snippet>
+```
+
+### Port forwarding
+
+Supported, and measured: `ssh -L` through Runloop's TLS
+ProxyCommand carries traffic to a local loopback port (verified
+live 2026-08-22). `Forward` opens exactly that tunnel, binding
+the local end to 127.0.0.1 explicitly, after first confirming
+one SSH handshake -- the gateway registers fresh devboxes a few
+seconds after they report running, and a tunnel opened into
+that gap dies.
+
+Runloop's own tunnels product exposes public URLs only, which
+no-public-ports forbids; pod never uses it.
+
 ## Candidates
 
 The following adapters require no design changes to
@@ -204,20 +283,51 @@ implement. The adapter interface is stable:
 | Lambda Cloud | HTTP API      | On-demand GPU instances     |
 | Fly Machines | CLI/API       | Edge compute with GPUs      |
 
-## Screenshare support
+## Computer-use support
 
-GUI screenshare (`pod share`) needs a virtual display stack on
-the pod; terminal mode (`--terminal`) needs only tmux over SSH.
-See [ADR-014](adr/adr-014-screenshare-view-only.md).
+`pod create --computer-use` needs a display stack on the pod;
+the terminal view (`pod launch viewer --terminal`) needs only
+tmux over SSH. See
+[ADR-014](adr/adr-014-screenshare-view-only.md).
 
-| Adapter  | GUI mode                          | Terminal mode |
-|----------|-----------------------------------|---------------|
-| SkyPilot | Full                              | Full          |
-| SSH-only | Full                              | Full          |
-| Daytona  | Full (persistent workspace)       | Full          |
-| Docker   | Image-dependent (needs X11 libs)  | Full          |
-| E2B      | Unsupported (ephemeral) — errors  | Full          |
-| Mock     | Simulated                         | Simulated     |
+The two views ask different things of an adapter, and the answers
+come apart. The GUI view needs a local port forward and nothing
+else, so its gate is the connector's `CanForward`. The terminal
+view needs a shell to attach tmux over, so its gate is a non-nil
+`SSHConfig`. Docker is the adapter where the two disagree.
+
+| Adapter  | GUI display                       | Terminal view    |
+|----------|-----------------------------------|------------------|
+| SkyPilot | Full                              | Full             |
+| SSH-only | Full                              | Full             |
+| Daytona  | Full (persistent workspace)       | Full             |
+| Docker   | Image-dependent (needs X11 libs)  | Unsupported (no SSH) |
+| E2B      | Unsupported (ephemeral) — errors  | Full             |
+| Runloop  | Full (ssh -L, measured)           | Config written; see below |
+| Mock     | Simulated                         | Simulated        |
+
+Docker forwards through socat and carries no SSH transport, so it
+serves the GUI view and refuses the terminal one. Its GUI entry
+stays image-dependent because the display stack still needs X11
+libraries in the image; what the adapter guarantees is the
+forward, not the packages.
+
+E2B is terminal-only for two reasons: its Desktop SDK live view
+is E2B-hosted and internet-reachable, which no-public-ports
+forbids, and the e2b connector's `Forward` is unimplemented.
+
+Runloop serves the GUI view through `ssh -L` over its TLS
+ProxyCommand (measured live; see the Runloop section). Its
+terminal entry carries a caveat: the connector returns a real
+`SSHConfig`, but the session only connects through the
+ProxyCommand in the written `.conf` snippet, which `pod ssh`'s
+managed config does not thread yet.
+
+An adapter opts into the GUI view by implementing
+`domain.PortForwarder` and returning true. Silence means
+incapable, so a new adapter that forgets to declare the
+capability gets a refused view rather than a URL pointing at a
+port nothing serves.
 
 ## Auto-install
 

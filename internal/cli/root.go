@@ -10,7 +10,9 @@ import (
 
 	"hop.top/kit/go/console/cli"
 	"hop.top/kit/go/console/output"
+	"hop.top/pod/internal/computeruse"
 	"hop.top/pod/internal/domain"
+	"hop.top/pod/internal/launch"
 )
 
 // version is set at build time via ldflags.
@@ -24,6 +26,14 @@ const formatWide = "wide"
 type App struct {
 	Root *cli.Root
 	Comp *domain.Components
+
+	// Sessions overrides the viewer session store. Nil resolves
+	// the XDG-backed default on first use.
+	Sessions *computeruse.SessionStore
+	// Browser overrides the URL opener `pod launch viewer` uses.
+	// Nil resolves the platform handler. Tests set it so the suite
+	// never launches a real browser.
+	Browser launch.BrowserOpener
 }
 
 // New creates the CLI application, wiring all commands to

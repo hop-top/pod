@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -55,6 +56,61 @@ func TestSQLitePodRepo_CRUDRoundTrip(t *testing.T) {
 	if got.Metadata["env"] != "test" {
 		t.Errorf("Metadata[env] = %q, want %q",
 			got.Metadata["env"], "test")
+	}
+}
+
+// TestSQLitePodRepo_ComputerUseRoundTrip proves the capability
+// needs no schema migration: PodSpec is stored as JSON in
+// spec_json, so the field survives a round trip when set and
+// unmarshals to false when the stored blob predates it.
+func TestSQLitePodRepo_ComputerUseRoundTrip(t *testing.T) {
+	tests := []struct {
+		name        string
+		computerUse bool
+	}{
+		{name: "declared", computerUse: true},
+		{name: "not declared", computerUse: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			repo := openTestStore(t)
+
+			p := testPod("p1", "display-pod")
+			p.Spec.ComputerUse = tt.computerUse
+			if err := repo.Create(ctx, p); err != nil {
+				t.Fatalf("Create: %v", err)
+			}
+
+			got, err := repo.Get(ctx, "p1")
+			if err != nil {
+				t.Fatalf("Get: %v", err)
+			}
+			if got.Spec.ComputerUse != tt.computerUse {
+				t.Errorf(
+					"ComputerUse = %v, want %v",
+					got.Spec.ComputerUse, tt.computerUse,
+				)
+			}
+		})
+	}
+}
+
+// TestSQLitePodRepo_ComputerUseAbsentFromStoredSpec covers rows
+// written before the field existed: a spec_json blob with no
+// computer_use key hydrates to false, no migration required.
+func TestSQLitePodRepo_ComputerUseAbsentFromStoredSpec(t *testing.T) {
+	var spec PodSpec
+	legacy := `{"Provider":2,"Name":"legacy","Image":"ubuntu:22.04"}`
+	if err := json.Unmarshal([]byte(legacy), &spec); err != nil {
+		t.Fatalf("unmarshal legacy spec: %v", err)
+	}
+	if spec.ComputerUse {
+		t.Error("ComputerUse = true, want false for legacy spec")
+	}
+	if spec.Name != "legacy" {
+		t.Errorf("Name = %q, want legacy", spec.Name)
 	}
 }
 
