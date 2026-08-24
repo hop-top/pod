@@ -121,8 +121,8 @@ func TestPodProvider_StringNegative(t *testing.T) {
 
 func TestPodQuery_EmbedsDomainQuery(t *testing.T) {
 	q := PodQuery{
-		Query:   kitdomain.Query{Limit: 10, Offset: 5},
-		Status:  ptrStatus(StatusRunning),
+		Query:  kitdomain.Query{Limit: 10, Offset: 5},
+		Status: ptrStatus(StatusRunning),
 	}
 	if q.Limit != 10 {
 		t.Errorf("Limit = %d, want 10", q.Limit)

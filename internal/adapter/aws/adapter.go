@@ -77,7 +77,7 @@ func (a *Adapter) Create(
 ) (*poddomain.Pod, poddomain.Connector, error) {
 	// Basic implementation placeholder using aws-cli.
 	// Users can provide overrides like aws.region, aws.instance_type, aws.image_id.
-	
+
 	instanceType, _ := spec.Overrides["aws.instance_type"].(string)
 	if instanceType == "" {
 		if spec.CPU == 1 && spec.RAM <= 1 {
@@ -90,14 +90,14 @@ func (a *Adapter) Create(
 			instanceType = "t2.micro"
 		}
 	}
-	
+
 	imageID, _ := spec.Overrides["aws.image_id"].(string)
 	if imageID == "" {
 		imageID = spec.Image
 	}
 	if imageID == "" {
 		// Use a dummy image ID if not provided, though typically required.
-		imageID = "ami-xxxxxxxx" 
+		imageID = "ami-xxxxxxxx"
 	}
 
 	args := []string{

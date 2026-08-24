@@ -12,12 +12,12 @@ import (
 // config upsert, dotfile sync, port-forwarding, tmux,
 // and the final interactive SSH session.
 type DefaultClient struct {
-	Runner  Runner
-	Config  *ConfigManager
-	Dots    *DotfileSyncer
-	Tmux    *TmuxManager
-	Ports   *PortChecker
-	Logger  *log.Logger
+	Runner Runner
+	Config *ConfigManager
+	Dots   *DotfileSyncer
+	Tmux   *TmuxManager
+	Ports  *PortChecker
+	Logger *log.Logger
 }
 
 // NewDefaultClient creates a fully wired client.

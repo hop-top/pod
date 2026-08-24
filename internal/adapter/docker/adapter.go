@@ -99,7 +99,7 @@ func Validate(spec *poddomain.PodSpec) error {
 	}
 	if img == "" {
 		return fmt.Errorf(
-			"docker: docker.image is required "+
+			"docker: docker.image is required " +
 				"(set spec.Image or docker.image)",
 		)
 	}
@@ -165,11 +165,11 @@ func (a *Adapter) Create(
 
 	now := time.Now().UTC()
 	pod := &poddomain.Pod{
-		ID:     containerID,
-		Name:   podName,
-		Spec:   spec,
-		Status: poddomain.StatusRunning,
-		Active: true,
+		ID:        containerID,
+		Name:      podName,
+		Spec:      spec,
+		Status:    poddomain.StatusRunning,
+		Active:    true,
 		CreatedAt: now,
 		UpdatedAt: now,
 		Metadata: map[string]string{

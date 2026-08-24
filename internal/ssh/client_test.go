@@ -47,7 +47,7 @@ func TestDefaultClient_Connect_Basic(t *testing.T) {
 	opts := ConnectOptions{
 		Port:         22,
 		SyncDotfiles: false,
-		TmuxPrefix:  "",
+		TmuxPrefix:   "",
 	}
 
 	err := client.Connect(
@@ -121,7 +121,7 @@ func TestDefaultClient_Connect_WithTmux(t *testing.T) {
 	opts := ConnectOptions{
 		Port:         22,
 		SyncDotfiles: false,
-		TmuxPrefix:  "pod-",
+		TmuxPrefix:   "pod-",
 	}
 
 	err := client.Connect(

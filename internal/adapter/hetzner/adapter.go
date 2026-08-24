@@ -77,12 +77,12 @@ func (a *Adapter) Create(
 ) (*poddomain.Pod, poddomain.Connector, error) {
 	// Basic implementation placeholder using hcloud.
 	// Users can provide overrides like hetzner.location, hetzner.type, hetzner.image.
-	
+
 	location, _ := spec.Overrides["hetzner.location"].(string)
 	if location == "" {
 		location = "fsn1"
 	}
-	
+
 	serverType, _ := spec.Overrides["hetzner.type"].(string)
 	if serverType == "" {
 		if spec.CPU == 1 && spec.RAM <= 2 {
@@ -93,7 +93,7 @@ func (a *Adapter) Create(
 			serverType = "cx11"
 		}
 	}
-	
+
 	image, _ := spec.Overrides["hetzner.image"].(string)
 	if image == "" {
 		image = spec.Image
@@ -108,7 +108,7 @@ func (a *Adapter) Create(
 	}
 
 	args := []string{
-		"server", "create", 
+		"server", "create",
 		"--name", name,
 		"--location", location,
 		"--type", serverType,
@@ -178,5 +178,5 @@ func (a *Adapter) Connect(ctx context.Context, id string) (poddomain.Connector, 
 
 func parseServerID(stdout string) string {
 	// Implementation to extract ID from hcloud output.
-	return "" 
+	return ""
 }

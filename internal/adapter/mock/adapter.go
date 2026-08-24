@@ -16,11 +16,11 @@ var _ poddomain.Adapter = (*Adapter)(nil)
 
 // Adapter is an in-memory adapter for testing and demos.
 type Adapter struct {
-	mu     sync.RWMutex
-	pods   map[string]*poddomain.Pod
-	seq    int
-	namer  poddomain.NamerFunc
-	sm     *domain.StateMachine
+	mu    sync.RWMutex
+	pods  map[string]*poddomain.Pod
+	seq   int
+	namer poddomain.NamerFunc
+	sm    *domain.StateMachine
 }
 
 // New creates a mock adapter. namer may be nil (counter-based

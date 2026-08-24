@@ -6,8 +6,8 @@ func TestRegistry_ResolveKnownModels(t *testing.T) {
 	reg := NewRegistry()
 
 	tests := []struct {
-		modelID  string
-		wantID   string
+		modelID   string
+		wantID    string
 		wantMatch bool
 	}{
 		{

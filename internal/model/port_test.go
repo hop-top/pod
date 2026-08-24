@@ -23,9 +23,9 @@ func TestPortAllocator_Sequential(t *testing.T) {
 
 func TestPortAllocator_GapReuse(t *testing.T) {
 	a := NewPortAllocator()
-	a.Assign("inst-1") // 8741
+	a.Assign("inst-1")       // 8741
 	p2 := a.Assign("inst-2") // 8742
-	a.Assign("inst-3") // 8743
+	a.Assign("inst-3")       // 8743
 
 	a.Free(p2) // free 8742
 

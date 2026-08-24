@@ -12,7 +12,7 @@ import (
 
 // Resolver locates the target pod and model for a launch.
 type Resolver struct {
-	Repo    domain.PodRepository
+	Repo     domain.PodRepository
 	ModelSvc ModelLister
 }
 

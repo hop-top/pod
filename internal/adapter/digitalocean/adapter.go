@@ -77,12 +77,12 @@ func (a *Adapter) Create(
 ) (*poddomain.Pod, poddomain.Connector, error) {
 	// Basic implementation placeholder using doctl.
 	// Users can provide overrides like do.region, do.size, do.image.
-	
+
 	region, _ := spec.Overrides["do.region"].(string)
 	if region == "" {
 		region = "nyc1"
 	}
-	
+
 	size, _ := spec.Overrides["do.size"].(string)
 	if size == "" {
 		if spec.CPU > 0 && spec.RAM > 0 {
@@ -92,7 +92,7 @@ func (a *Adapter) Create(
 			size = "s-1vcpu-1gb"
 		}
 	}
-	
+
 	image, _ := spec.Overrides["do.image"].(string)
 	if image == "" {
 		image = spec.Image
@@ -177,5 +177,5 @@ func (a *Adapter) Connect(ctx context.Context, id string) (poddomain.Connector, 
 
 func parseDropletID(stdout string) string {
 	// Implementation to extract ID from doctl output table or JSON.
-	return "" 
+	return ""
 }

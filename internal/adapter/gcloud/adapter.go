@@ -77,12 +77,12 @@ func (a *Adapter) Create(
 ) (*poddomain.Pod, poddomain.Connector, error) {
 	// Basic implementation placeholder using gcloud.
 	// Users can provide overrides like gcp.project, gcp.zone, gcp.machine_type.
-	
+
 	zone, _ := spec.Overrides["gcp.zone"].(string)
 	if zone == "" {
 		zone = "us-central1-a"
 	}
-	
+
 	machineType, _ := spec.Overrides["gcp.machine_type"].(string)
 	if machineType == "" {
 		if spec.CPU > 0 && spec.RAM > 0 {
@@ -92,7 +92,7 @@ func (a *Adapter) Create(
 			machineType = "n1-standard-1"
 		}
 	}
-	
+
 	image, _ := spec.Overrides["gcp.image"].(string)
 	if image == "" {
 		image = spec.Image
