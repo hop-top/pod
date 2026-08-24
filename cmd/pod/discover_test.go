@@ -12,6 +12,7 @@ import (
 	"hop.top/pod/internal/adapter/hetzner"
 	"hop.top/pod/internal/adapter/mock"
 	"hop.top/pod/internal/adapter/runloop"
+	"hop.top/pod/internal/adapter/runpod"
 	"hop.top/pod/internal/adapter/skypilot"
 	spritesadapter "hop.top/pod/internal/adapter/sprites"
 	"hop.top/pod/internal/adapter/sshonly"
@@ -115,6 +116,24 @@ func TestConstructAdaptersAsDiscoverDoes(t *testing.T) {
 		}
 		if got := a.Provider(); got != domain.ProviderSprites {
 			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderSprites)
+		}
+	})
+
+	// runpod chains the same two error-returning constructors as
+	// e2b and is discovered the same way (env var, no binary):
+	// mirror the discovery shape with a dummy key and assert the
+	// chain cannot fail on it.
+	t.Run("runpod", func(t *testing.T) {
+		client, err := runpod.NewHTTPClient("dummy-key")
+		if err != nil {
+			t.Fatalf("runpod.NewHTTPClient: %v", err)
+		}
+		a, err := runpod.New(client)
+		if err != nil {
+			t.Fatalf("runpod.New: %v", err)
+		}
+		if got := a.Provider(); got != domain.ProviderRunpod {
+			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderRunpod)
 		}
 	})
 
@@ -299,6 +318,39 @@ func TestDiscoverAdaptersSpritesFollowsToken(t *testing.T) {
 		t.Setenv("SPRITE_TOKEN", "")
 		if registered() {
 			t.Error("discoverAdapters() registered sprites without SPRITE_TOKEN")
+		}
+	})
+}
+
+// TestDiscoverAdaptersRunpodFollowsAPIKey pins the outcome for
+// runpod exactly as the e2b test above does: RUNPOD_API_KEY set
+// means the adapter is in the registry, unset means it is not.
+// The env var is the whole discovery condition — no binary to
+// probe — so this is the seam where a silently dropped
+// constructor error would make `pod create --provider runpod`
+// fail with "no adapter for provider" while the key is
+// demonstrably present.
+func TestDiscoverAdaptersRunpodFollowsAPIKey(t *testing.T) {
+	registered := func() bool {
+		for _, a := range discoverAdapters() {
+			if a.Provider() == domain.ProviderRunpod {
+				return true
+			}
+		}
+		return false
+	}
+
+	t.Run("key set registers runpod", func(t *testing.T) {
+		t.Setenv("RUNPOD_API_KEY", "dummy-key")
+		if !registered() {
+			t.Error("discoverAdapters() omitted runpod with RUNPOD_API_KEY set")
+		}
+	})
+
+	t.Run("key unset omits runpod", func(t *testing.T) {
+		t.Setenv("RUNPOD_API_KEY", "")
+		if registered() {
+			t.Error("discoverAdapters() registered runpod without RUNPOD_API_KEY")
 		}
 	})
 }

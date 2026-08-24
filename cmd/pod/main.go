@@ -20,6 +20,7 @@ import (
 	"hop.top/pod/internal/adapter/hetzner"
 	"hop.top/pod/internal/adapter/mock"
 	"hop.top/pod/internal/adapter/runloop"
+	"hop.top/pod/internal/adapter/runpod"
 	"hop.top/pod/internal/adapter/skypilot"
 	spritesadapter "hop.top/pod/internal/adapter/sprites"
 	"hop.top/pod/internal/adapter/sshonly"
@@ -168,6 +169,18 @@ func discoverAdapters() []domain.Adapter {
 		if client, err := spritesadapter.NewSDKClient(token); err == nil {
 			if spritesAdapter, err := spritesadapter.New(client); err == nil {
 				adapters = append(adapters, spritesAdapter)
+			}
+		}
+	}
+
+	// Runpod: available if RUNPOD_API_KEY is set — the same
+	// env-var-is-the-whole-condition shape as E2B (pure-Go HTTP
+	// client, no binary to probe), with constructor errors
+	// checked for the same reason.
+	if key := os.Getenv("RUNPOD_API_KEY"); key != "" {
+		if client, err := runpod.NewHTTPClient(key); err == nil {
+			if rpAdapter, err := runpod.New(client); err == nil {
+				adapters = append(adapters, rpAdapter)
 			}
 		}
 	}

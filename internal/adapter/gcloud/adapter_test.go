@@ -193,3 +193,99 @@ func TestConnect_ErrorsNotNilNil(t *testing.T) {
 		t.Errorf("error %q should say the connector is not implemented", err)
 	}
 }
+
+// requireProjectOnAllCalls asserts every recorded gcloud
+// invocation (zone lookup AND mutation) carries --project.
+func requireProjectOnAllCalls(
+	t *testing.T, r *fakeRunner, wantCalls int, project string,
+) {
+	t.Helper()
+	if len(r.calls) != wantCalls {
+		t.Fatalf("calls = %d, want %d", len(r.calls), wantCalls)
+	}
+	for i := range r.calls {
+		if !strings.Contains(joined(r, i), "--project "+project) {
+			t.Errorf("call %d missing --project %s:\n  %s",
+				i, project, joined(r, i))
+		}
+	}
+}
+
+// Create honors overrides["gcp.project"]; the mutation verbs used
+// to drop it, silently targeting gcloud's ambient configured
+// project (measured live: after switching the ambient project,
+// stop could not find the instance). Callers attach the pod's
+// spec overrides to ctx via poddomain.WithOverrides; every gcloud
+// invocation — the zone lookup included, since the lookup itself
+// is project-scoped — must carry --project when the override is
+// present.
+func TestMutations_ThreadProjectOverride(t *testing.T) {
+	ctx := poddomain.WithOverrides(context.Background(), map[string]any{
+		"gcp.project": "proj-x",
+	})
+
+	t.Run("destroy", func(t *testing.T) {
+		r := &fakeRunner{results: []fakeResult{{stdout: "us-central1-a\n"}}}
+		a := New(WithRunner(r))
+		if err := a.Destroy(ctx, "vm-1", poddomain.DestroyOpts{}); err != nil {
+			t.Fatalf("Destroy: %v", err)
+		}
+		requireProjectOnAllCalls(t, r, 2, "proj-x")
+	})
+
+	t.Run("start", func(t *testing.T) {
+		r := &fakeRunner{results: []fakeResult{{stdout: "us-central1-a\n"}}}
+		a := New(WithRunner(r))
+		if _, err := a.Start(ctx, "vm-1"); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		requireProjectOnAllCalls(t, r, 2, "proj-x")
+	})
+
+	t.Run("stop", func(t *testing.T) {
+		r := &fakeRunner{results: []fakeResult{{stdout: "us-central1-a\n"}}}
+		a := New(WithRunner(r))
+		if err := a.Stop(ctx, "vm-1"); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		requireProjectOnAllCalls(t, r, 2, "proj-x")
+	})
+}
+
+// Without a gcp.project override the flag must stay absent —
+// gcloud then falls back to its ambient configured project,
+// matching Create's behavior when the spec omits the override.
+func TestMutations_NoProjectFlagWithoutOverride(t *testing.T) {
+	ctxs := map[string]context.Context{
+		"plain ctx": context.Background(),
+		"overrides without gcp.project": poddomain.WithOverrides(
+			context.Background(), map[string]any{"gcp.zone": "z"}),
+		"non-string gcp.project": poddomain.WithOverrides(
+			context.Background(), map[string]any{"gcp.project": 7}),
+	}
+	for name, ctx := range ctxs {
+		t.Run(name, func(t *testing.T) {
+			r := &fakeRunner{results: []fakeResult{
+				{stdout: "us-central1-a\n"}, {},
+				{stdout: "us-central1-a\n"}, {},
+				{stdout: "us-central1-a\n"}, {},
+			}}
+			a := New(WithRunner(r))
+			if err := a.Destroy(ctx, "vm-1", poddomain.DestroyOpts{}); err != nil {
+				t.Fatalf("Destroy: %v", err)
+			}
+			if _, err := a.Start(ctx, "vm-1"); err != nil {
+				t.Fatalf("Start: %v", err)
+			}
+			if err := a.Stop(ctx, "vm-1"); err != nil {
+				t.Fatalf("Stop: %v", err)
+			}
+			for i := range r.calls {
+				if strings.Contains(joined(r, i), "--project") {
+					t.Errorf("call %d unexpectedly carries --project:\n  %s",
+						i, joined(r, i))
+				}
+			}
+		})
+	}
+}

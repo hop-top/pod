@@ -13,7 +13,8 @@ func addSpecFlags(cmd *cobra.Command) {
 	cmd.Flags().String("name", "",
 		"Pod name (overrides spec file)")
 	cmd.Flags().String("provider", "",
-		"Compute provider (skypilot, ssh, mock, daytona, e2b)")
+		"Compute provider (skypilot, ssh, mock, daytona, "+
+			"e2b, runpod)")
 	cmd.Flags().String("image", "",
 		"Container image")
 	cmd.Flags().Int("cpu", 0,
@@ -33,7 +34,8 @@ func addSpecFlags(cmd *cobra.Command) {
 // addDestroyFlags registers destroy-specific flags.
 func addDestroyFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool("force", false,
-		"Force destroy without confirmation")
+		"Skip the interactive confirmation prompt "+
+			"(non-interactive runs require --confirm=yes instead)")
 	cmd.Flags().Bool("keep-storage", false,
 		"Preserve attached storage volumes")
 }

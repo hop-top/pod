@@ -60,6 +60,7 @@ const (
 	ProviderAWS
 	ProviderRunloop
 	ProviderSprites
+	ProviderRunpod
 )
 
 var podProviderNames = [...]string{
@@ -75,6 +76,7 @@ var podProviderNames = [...]string{
 	"aws",
 	"runloop",
 	"sprites",
+	"runpod",
 }
 
 func (p PodProvider) String() string {
