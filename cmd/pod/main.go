@@ -19,6 +19,7 @@ import (
 	"hop.top/pod/internal/adapter/gcloud"
 	"hop.top/pod/internal/adapter/hetzner"
 	"hop.top/pod/internal/adapter/mock"
+	modaladapter "hop.top/pod/internal/adapter/modal"
 	"hop.top/pod/internal/adapter/runloop"
 	"hop.top/pod/internal/adapter/runpod"
 	"hop.top/pod/internal/adapter/skypilot"
@@ -181,6 +182,21 @@ func discoverAdapters() []domain.Adapter {
 		if client, err := runpod.NewHTTPClient(key); err == nil {
 			if rpAdapter, err := runpod.New(client); err == nil {
 				adapters = append(adapters, rpAdapter)
+			}
+		}
+	}
+
+	// Modal: available if credentials are configured (the
+	// MODAL_TOKEN_ID/MODAL_TOKEN_SECRET pair or ~/.modal.toml).
+	// There is no binary to probe -- the SDK is compiled in --
+	// so the credential check is the whole discovery condition.
+	// Errors are checked the same way e2b's are above: dropping
+	// an adapter silently is how ssh went missing, and the
+	// discover tests pin this exact shape.
+	if modaladapter.CredentialsConfigured() {
+		if client, err := modaladapter.NewSDKClient(); err == nil {
+			if adapter, err := modaladapter.New(client); err == nil {
+				adapters = append(adapters, adapter)
 			}
 		}
 	}

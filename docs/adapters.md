@@ -271,6 +271,77 @@ that gap dies.
 Runloop's own tunnels product exposes public URLs only, which
 no-public-ports forbids; pod never uses it.
 
+## Modal
+
+Ephemeral CPU/GPU sandboxes on [modal.com](https://modal.com),
+driven through the official Go SDK's gRPC control plane —
+nothing to install, only credentials to configure.
+
+### Setup
+
+```bash
+pip install modal
+modal token new        # writes ~/.modal.toml
+```
+
+Or set the token pair directly:
+
+```bash
+export MODAL_TOKEN_ID=ak-...
+export MODAL_TOKEN_SECRET=as-...
+```
+
+The adapter is discovered when either the env-var pair or
+`~/.modal.toml` is present.
+
+### Usage
+
+```bash
+pod create --provider modal --name sandbox-1
+pod create --provider modal --gpu T4 --name gpu-rig
+```
+
+### Configuration
+
+```yaml
+provider: modal
+name: sandbox-1
+overrides:
+  modal.app: "pod"             # Modal App to create under
+  modal.timeout: "1h"          # max lifetime (default 1h)
+  modal.idle_timeout: "10m"    # idle kill switch (default 10m)
+  modal.unencrypted_ports: "6080"   # see warning below
+```
+
+Modal bills per second, so the lifetime defaults are short on
+purpose: an orphaned sandbox self-terminates server-side after
+`modal.idle_timeout` without activity and at `modal.timeout` no
+matter what.
+
+### Lifecycle
+
+Sandboxes cannot be paused or resumed. `pod stop` and
+`pod start` refuse with the real story: the sandbox keeps
+running (and billing) until destroyed or timed out. Use
+`pod destroy`.
+
+### Port forwarding — public tunnels
+
+`pod` forwards to a Modal sandbox by relaying a loopback-bound
+local port onto a Modal tunnel. The relay's local end binds
+`127.0.0.1` only, but the tunnel's far end is a **public,
+unauthenticated internet endpoint** (`*.modal.host`) for the
+sandbox's whole lifetime — Modal performs no authentication on
+unencrypted tunnels, and anyone who learns the host:port can
+connect.
+
+Because of that, tunnel ports are strictly opt-in: a port is
+only exposed when listed in `modal.unencrypted_ports` at create
+time, and forwarding to an undeclared port fails with that
+remedy. Whatever listens on a declared port must carry its own
+authentication, or be something you accept exposing. Declaring
+a port is that acknowledgement.
+
 ## Candidates
 
 The following adapters require no design changes to
@@ -304,6 +375,7 @@ view needs a shell to attach tmux over, so its gate is a non-nil
 | Docker   | Image-dependent (needs X11 libs)  | Unsupported (no SSH) |
 | E2B      | Unsupported (ephemeral) — errors  | Full             |
 | Runloop  | Full (ssh -L, measured)           | Config written; see below |
+| Modal    | Opt-in (public tunnel; declared ports) | Unsupported (no SSH) |
 | Mock     | Simulated                         | Simulated        |
 
 Docker forwards through socat and carries no SSH transport, so it
@@ -322,6 +394,15 @@ terminal entry carries a caveat: the connector returns a real
 `SSHConfig`, but the session only connects through the
 ProxyCommand in the written `.conf` snippet, which `pod ssh`'s
 managed config does not thread yet.
+
+Modal forwards through a loopback relay onto Modal's tunnel
+infrastructure and carries no SSH transport, so like docker it
+serves the GUI view and refuses the terminal one. The catch is
+where the tunnel terminates: Modal's endpoint is public and
+unauthenticated, so the GUI view requires declaring the noVNC
+port in `modal.unencrypted_ports` at create time — an explicit
+acknowledgement of that exposure. Undeclared ports refuse to
+forward. See [Modal — port forwarding](#port-forwarding--public-tunnels).
 
 An adapter opts into the GUI view by implementing
 `domain.PortForwarder` and returning true. Silence means

@@ -60,6 +60,16 @@ var adapterInstallInfo = map[string]struct {
 			"Get a key at https://www.console.runpod.io/" +
 			"user/settings",
 	},
+	"modal": {
+		// SDK-based (gRPC): nothing to install, only
+		// credentials to configure.
+		EnvVar: "MODAL_TOKEN_ID",
+		Setup: "Nothing to install; the Modal SDK is " +
+			"built into pod.\nAuthenticate with " +
+			"`pip install modal && modal token new` " +
+			"(writes ~/.modal.toml), or set " +
+			"MODAL_TOKEN_ID and MODAL_TOKEN_SECRET.",
+	},
 	"docker": {
 		Binary:  "docker",
 		Install: []string{},
