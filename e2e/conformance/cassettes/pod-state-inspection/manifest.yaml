@@ -1,9 +1,9 @@
 schema_version: "1"
 binary: pod
-binary_version: 6ddce8c
+binary_version: 7a5e591
 recorder: xrr
 recorder_version: 0.1.0-alpha.3
-recorded_at: 2026-08-21T05:07:33Z
+recorded_at: 2026-08-24T01:50:24Z
 scenario_id: pod/pod-state-inspection
 scenario_version: 1.0.0
 story_ref:

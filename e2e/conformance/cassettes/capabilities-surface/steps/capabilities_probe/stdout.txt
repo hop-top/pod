@@ -117,7 +117,7 @@
         {
           "name": "provider",
           "type": "string",
-          "description": "Compute provider (skypilot, ssh, mock, daytona, e2b)"
+          "description": "Compute provider (skypilot, ssh, mock, daytona, e2b, docker, digitalocean, hetzner, gcp, aws, runloop, sprites, runpod, modal)"
         },
         {
           "name": "ram",
@@ -138,7 +138,7 @@
         {
           "name": "force",
           "type": "bool",
-          "description": "Force destroy without confirmation",
+          "description": "Skip the interactive confirmation prompt (non-interactive runs require --confirm=yes instead)",
           "default": "false"
         },
         {
