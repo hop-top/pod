@@ -300,8 +300,8 @@ export SPRITE_TOKEN=your-token-here
 ```
 
 The adapter is registered only when the variable is non-empty.
-There is no `pod adapter install sprites` entry; nothing needs
-installing.
+`pod adapter install sprites` installs nothing; it reports which
+credential to set.
 
 ### Usage
 
@@ -644,8 +644,6 @@ pod adapter install e2b
 
 Built-in adapters (`mock`, `ssh`) always show as available.
 
-`runloop`, `runpod`, and `modal` install nothing -- their
-clients ship inside pod, so `pod adapter install <name>` only
-tells you which credential to set. `sprites` has no
-`pod adapter` entry at all; set `SPRITE_TOKEN` and it appears
-in `pod create --provider sprites`.
+`runloop`, `runpod`, `modal`, and `sprites` install nothing --
+their clients ship inside pod, so `pod adapter install <name>`
+only tells you which credential to set.

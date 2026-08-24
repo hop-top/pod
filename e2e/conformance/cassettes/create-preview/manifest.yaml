@@ -1,9 +1,9 @@
 schema_version: "1"
 binary: pod
-binary_version: 7a5e591
+binary_version: fac1942
 recorder: xrr
 recorder_version: 0.1.0-alpha.3
-recorded_at: 2026-08-24T01:50:24Z
+recorded_at: 2026-08-24T01:53:44Z
 scenario_id: pod/create-preview
 scenario_version: 1.0.0
 story_ref:

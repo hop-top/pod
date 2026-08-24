@@ -60,6 +60,14 @@ var adapterInstallInfo = map[string]struct {
 			"Get a key at https://www.console.runpod.io/" +
 			"user/settings",
 	},
+	"sprites": {
+		// Pure-Go SDK built into pod: nothing to
+		// install, only the token to configure.
+		EnvVar: "SPRITE_TOKEN",
+		Setup: "Nothing to install; the Sprites client is " +
+			"built into pod.\nSet SPRITE_TOKEN. " +
+			"Get a token at https://sprites.dev",
+	},
 	"modal": {
 		// SDK-based (gRPC): nothing to install, only
 		// credentials to configure.
