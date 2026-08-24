@@ -13,6 +13,7 @@ import (
 	"hop.top/pod/internal/adapter/mock"
 	"hop.top/pod/internal/adapter/runloop"
 	"hop.top/pod/internal/adapter/skypilot"
+	spritesadapter "hop.top/pod/internal/adapter/sprites"
 	"hop.top/pod/internal/adapter/sshonly"
 	"hop.top/pod/internal/domain"
 )
@@ -95,6 +96,25 @@ func TestConstructAdaptersAsDiscoverDoes(t *testing.T) {
 		}
 		if got := a.Provider(); got != domain.ProviderRunloop {
 			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderRunloop)
+		}
+	})
+
+	// sprites chains two error-returning constructors the same way
+	// e2b does: NewSDKClient rejects an empty token and New rejects
+	// a nil client. discoverAdapters only reaches them with a
+	// non-empty token, so mirror that with a dummy one and assert
+	// the chain cannot fail on the shape discovery actually uses.
+	t.Run("sprites", func(t *testing.T) {
+		client, err := spritesadapter.NewSDKClient("dummy-token")
+		if err != nil {
+			t.Fatalf("sprites.NewSDKClient: %v", err)
+		}
+		a, err := spritesadapter.New(client)
+		if err != nil {
+			t.Fatalf("sprites.New: %v", err)
+		}
+		if got := a.Provider(); got != domain.ProviderSprites {
+			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderSprites)
 		}
 	})
 
@@ -244,6 +264,41 @@ func TestDiscoverAdaptersRunloopFollowsAPIKey(t *testing.T) {
 		t.Setenv("RUNLOOP_API_KEY", "")
 		if registered() {
 			t.Error("discoverAdapters() registered runloop without RUNLOOP_API_KEY")
+		}
+	})
+}
+
+// TestDiscoverAdaptersSpritesFollowsToken pins the outcome for
+// sprites exactly as the e2b test above does: SPRITE_TOKEN set
+// means the adapter is in the registry, unset means it is not.
+// The env var is the whole discovery condition — there is no
+// binary to probe — so this is the seam where a silently dropped
+// constructor error would make `pod create --provider sprites`
+// fail with "no adapter for provider" while the token is
+// demonstrably present.
+func TestDiscoverAdaptersSpritesFollowsToken(t *testing.T) {
+	registered := func() bool {
+		for _, a := range discoverAdapters() {
+			if a.Provider() == domain.ProviderSprites {
+				return true
+			}
+		}
+		return false
+	}
+
+	t.Run("token set registers sprites", func(t *testing.T) {
+		t.Setenv("SPRITE_TOKEN", "dummy-token")
+		if !registered() {
+			t.Error("discoverAdapters() omitted sprites with SPRITE_TOKEN set")
+		}
+	})
+
+	t.Run("token unset omits sprites", func(t *testing.T) {
+		// t.Setenv restores the original value afterwards; empty
+		// is what discoverAdapters treats as unset.
+		t.Setenv("SPRITE_TOKEN", "")
+		if registered() {
+			t.Error("discoverAdapters() registered sprites without SPRITE_TOKEN")
 		}
 	})
 }
