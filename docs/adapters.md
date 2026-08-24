@@ -11,7 +11,10 @@ CLI --> PodService --> Adapter
                         +-- Mock       (testing/demo)
                         +-- Daytona    (persistent dev envs)
                         +-- E2B        (ephemeral sandboxes)
-                        +-- Runloop    (VM devboxes)
+                        +-- Runloop    (suspendable devboxes)
+                        +-- Sprites    (Fly.io CPU microVMs)
+                        +-- Runpod     (GPU pods)
+                        +-- Modal      (per-second sandboxes)
 ```
 
 ## SkyPilot
@@ -195,9 +198,8 @@ across `stop`/`start` cycles. Use for:
 
 ## Runloop
 
-VM devboxes with real suspend/resume, via Runloop's REST API.
-The client is pure Go, hand-written against Runloop's published
-OpenAPI spec -- nothing to install.
+Devboxes with real suspend/resume, via Runloop's REST API. The
+client is pure Go and built into pod -- nothing to install.
 
 ### Setup
 
@@ -208,6 +210,8 @@ Get an API key at
 export RUNLOOP_API_KEY=your-key-here
 ```
 
+The adapter is registered only when the variable is non-empty.
+
 ### Usage
 
 ```bash
@@ -216,66 +220,245 @@ pod create --provider runloop --name devbox-1
 
 ### Override keys
 
-| Key                     | Type   | Default | Description                  |
-|-------------------------|--------|---------|------------------------------|
-| `runloop.blueprint`     | string | none    | Blueprint name for the image |
-| `runloop.keep_alive`    | string | `1h`    | Devbox lifetime (max `48h`)  |
-| `runloop.resource_size` | string | `SMALL` | Preset size (see below)      |
+| Key                     | Type   | Default  | Description               |
+|-------------------------|--------|----------|---------------------------|
+| `runloop.blueprint`     | string | none     | Blueprint name            |
+| `runloop.keep_alive`    | string | server   | Devbox lifetime (max 48h) |
+| `runloop.resource_size` | string | server   | Preset size (see below)   |
 
-Sizes: `X_SMALL` (0.5 vCPU / 1 GiB) through `XX_LARGE`
-(8 vCPU / 32 GiB). The default `SMALL` is 1 vCPU / 2 GiB.
+`runloop.resource_size` takes one of `X_SMALL`, `SMALL`,
+`MEDIUM`, `LARGE`, `X_LARGE`, `XX_LARGE`. `CUSTOM_SIZE` is
+rejected: the adapter does not thread the custom CPU/memory
+fields it needs. Unknown `runloop.*` keys are rejected too.
+
+Unset keys are omitted from the create call, so Runloop's own
+defaults apply (server-side keep-alive is 1 hour).
 
 ### Lifetime
 
-Devboxes shut themselves down after `runloop.keep_alive`
-(Runloop's server-side default is 1 hour; ceiling 48 hours).
-Suspended devboxes stop consuming the window. Thread a longer
-lifetime through the override, or construct the adapter with
-`WithKeepAlive`.
+Devboxes shut down when `runloop.keep_alive` elapses; the
+documented ceiling is 48 hours. Suspended devboxes stop
+consuming the window.
 
 ### Suspend and resume
 
 `pod stop` suspends the devbox: the disk is snapshotted and
-compute released. `pod start` resumes from that snapshot. The
-snapshot is disk-only -- in-memory state and running processes
-do not survive; daemons restart on resume.
+compute released. `pod start` resumes it and waits for running.
+The snapshot is disk-only -- in-memory state and running
+daemons are lost.
+
+### Exec
+
+Commands run through the API's async execution endpoint, polled
+to completion, bounded at 15 minutes. A command that leaves
+background children never reports completed, so daemon starts
+surface as timeouts rather than hangs.
 
 ### SSH access
 
-Each devbox has a per-devbox SSH key pair. The adapter fetches
-it on connect and writes two files under
-`~/.runloop/ssh_keys/` (shared with Runloop's own CLI):
+Each devbox has its own key pair. The adapter fetches it on
+connect and writes two files under `~/.runloop/ssh_keys/`
+(shared with Runloop's own CLI):
 
 - `<devbox-id>.pem` -- the private key
 - `<devbox-id>.conf` -- a ready-to-use `ssh_config` snippet
 
-Runloop SSH rides a TLS ProxyCommand to their gateway, which
-pod's SSH config plumbing does not carry yet; the snippet is
-the working form (the host is the long per-devbox name from the
-snippet, not the devbox id):
+Runloop SSH is unreachable without a TLS ProxyCommand to their
+gateway, and the SSH config pod passes around carries no
+ProxyCommand field. The snippet is the working form:
 
 ```bash
 ssh -F ~/.runloop/ssh_keys/<devbox-id>.conf <host-from-snippet>
 ```
 
+Key materialization is best-effort. Exec and file transfer ride
+the HTTP API and still work when it fails; only SSH-dependent
+paths go dark.
+
 ### Port forwarding
 
-Supported, and measured: `ssh -L` through Runloop's TLS
-ProxyCommand carries traffic to a local loopback port (verified
-live 2026-08-22). `Forward` opens exactly that tunnel, binding
-the local end to 127.0.0.1 explicitly, after first confirming
-one SSH handshake -- the gateway registers fresh devboxes a few
-seconds after they report running, and a tunnel opened into
-that gap dies.
+Supported. `ssh -L` through the TLS ProxyCommand was measured
+carrying traffic to a local loopback port on 2026-08-22.
+Forward confirms one SSH handshake first: the gateway registers
+a devbox 1-7 seconds after it reports running, and a tunnel
+opened into that gap dies immediately.
 
 Runloop's own tunnels product exposes public URLs only, which
 no-public-ports forbids; pod never uses it.
 
+## Sprites
+
+Fly.io Sprites -- CPU-only microVMs on a managed Ubuntu
+environment, addressed by name, via the official Go SDK.
+
+### Setup
+
+Set the token the Sprites CLI and SDK already use:
+
+```bash
+export SPRITE_TOKEN=your-token-here
+```
+
+The adapter is registered only when the variable is non-empty.
+There is no `pod adapter install sprites` entry; nothing needs
+installing.
+
+### Usage
+
+```bash
+pod create --provider sprites --name sprite-1
+```
+
+### Override keys
+
+| Key              | Type   | Default | Description       |
+|------------------|--------|---------|-------------------|
+| `sprites.region` | string | none    | Placement region  |
+
+Unknown `sprites.*` keys are rejected.
+
+### Unsupported spec fields
+
+Create refuses rather than silently dropping what the platform
+cannot honor:
+
+- `gpu` / `gpu-count` -- sprites are a CPU-only tier
+- `image` -- sprites run a managed Ubuntu environment
+- env vars -- the SDK create call carries none; set them per
+  command instead
+- storage mounts -- sprite disk persists on its own
+
+`cpu`, `ram`, and `disk` are passed through.
+
+### Suspend and resume
+
+`pod stop` is advisory: the API has no suspend verb. Sprites
+suspend themselves on idle -- memory-frozen "warm" after ~30s,
+fully "cold" after longer -- and compute billing stops with
+them. Neither mode is selectable. Stop still fetches the sprite
+so a bad name fails loudly.
+
+`pod start` has no resume verb either; any request wakes the
+sprite, so Start runs a no-op command through the exec channel
+and waits for an answer (bounded at 90s).
+
+### Transport
+
+Not SSH-capable: exec, file transfer, and port forwarding all
+ride the SDK's WebSocket and REST endpoints, and `SSHConfig`
+returns nil. Port forwarding is supported and binds the local
+end to loopback.
+
+### SDK bug worked around
+
+sprites-go v0.1.0's pooled control-channel protocol has drifted
+from the live server: filesystem and proxy operations on it are
+never answered and block forever. The adapter disables that
+channel and uses the dedicated per-operation endpoints instead.
+Every call is also raced against a deadline, so a ctx-ignoring
+SDK regression returns an error naming the operation and sprite
+rather than wedging the CLI.
+
+## Runpod
+
+GPU (and CPU) pods via Runpod's v2 REST API. The client is pure
+Go and built into pod -- nothing to install.
+
+### Setup
+
+Get an API key at
+[console.runpod.io](https://www.console.runpod.io/user/settings)
+and set it:
+
+```bash
+export RUNPOD_API_KEY=your-key-here
+```
+
+The adapter is registered only when the variable is non-empty.
+
+### Usage
+
+```bash
+pod create --provider runpod \
+  --gpu "NVIDIA GeForce RTX 4090" --image runpod/pytorch
+```
+
+A create needs a compute request -- a GPU type, or
+`runpod.cpu_flavor` for a CPU pod, but never both -- and an
+image or `runpod.template`. Each is enforced before the call,
+because a created GPU pod bills immediately.
+
+### Override keys
+
+| Key                   | Type   | Default | Description                    |
+|-----------------------|--------|---------|--------------------------------|
+| `runpod.cloud`        | string | none    | `secure` or `community` tier   |
+| `runpod.cpu_flavor`   | string | none    | CPU flavor ID; makes it a CPU pod |
+| `runpod.template`     | string | none    | Runpod template ID             |
+| `runpod.data_center`  | string | none    | Data center ID, e.g. `EU-RO-1` |
+| `runpod.volume_gb`    | int    | none    | Volume disk, min `10`          |
+| `runpod.ports`        | string | none    | Extra ports, `8888/http,8080/tcp` |
+| `runpod.ssh_key`      | string | `~/.ssh/id_ed25519` | Private key to inject |
+| `runpod.boot_timeout` | string | `10m`   | How long Create waits for RUNNING |
+
+Unknown `runpod.*` keys are rejected. CPU pods take a
+power-of-two vCPU count (default 2). `runpod.volume_gb` mounts
+at `/workspace`. The adapter always requests `22/tcp`; entries
+in `runpod.ports` are added to it.
+
+### SSH key injection
+
+The `.pub` sibling of the resolved private key is injected as
+both `PUBLIC_KEY` and `SSH_PUBLIC_KEY`. An explicit
+`runpod.ssh_key` whose `.pub` is missing is an error; the
+implicit default is allowed to be absent, in which case the pod
+falls back to the account's registered keys.
+
+### Transport
+
+Runpod's v2 API exposes no exec, file-transfer, or tunnel
+endpoint, so everything rides `ssh(1)`/`scp(1)` against the
+endpoints the API reports:
+
+- **direct** -- the pod's own sshd via its `22/tcp` mapping.
+  Exec, upload, download, and forward all require it. It needs
+  a running pod and a machine with a public IP; stopped pods
+  have none.
+- **proxy** -- Runpod's SSH gateway carries an interactive shell
+  only (no SCP, SFTP, or port forwarding), so it backs
+  `pod ssh` as a fallback and nothing else.
+
+Host key checking is off: a fresh pod means a fresh sshd key.
+
+### Port forwarding not yet measured
+
+`Forward` is implemented as `ssh -L` against the direct
+endpoint, but the connector reports `CanForward() == false` and
+`--computer-use` refuses on this provider. As of 2026-08-22 no
+live pod has carried an `ssh -L` tunnel through this adapter --
+it was built without credentials -- so the capability stays
+undeclared rather than minting a URL onto an unproven tunnel.
+Treat Runpod port forwarding as unverified.
+
+### Stop wipes the container disk
+
+`pod stop` releases compute and preserves the volume disk; the
+pod moves to EXITED and bills at the storage-only rate. Two
+documented caveats:
+
+- the container disk is **wiped** on stop -- only data under
+  `/workspace` survives
+- `pod start` resumes onto the same host, so a GPU pod can come
+  back with **zero GPUs** if the host's GPUs were rented out
+  meanwhile. It is still running and billing; Start refuses to
+  call that success and says to fetch data, then stop or
+  terminate.
+
 ## Modal
 
-Ephemeral CPU/GPU sandboxes on [modal.com](https://modal.com),
-driven through the official Go SDK's gRPC control plane —
-nothing to install, only credentials to configure.
+Ephemeral CPU/GPU sandboxes on [modal.com](https://modal.com)
+via the official Go SDK's gRPC control plane -- nothing to
+install, only credentials to configure.
 
 ### Setup
 
@@ -291,7 +474,7 @@ export MODAL_TOKEN_ID=ak-...
 export MODAL_TOKEN_SECRET=as-...
 ```
 
-The adapter is discovered when either the env-var pair or
+The adapter is registered when either the env-var pair or
 `~/.modal.toml` is present.
 
 ### Usage
@@ -301,46 +484,50 @@ pod create --provider modal --name sandbox-1
 pod create --provider modal --gpu T4 --name gpu-rig
 ```
 
-### Configuration
+The default image is `debian:bookworm-slim`; `--image`
+replaces it.
 
-```yaml
-provider: modal
-name: sandbox-1
-overrides:
-  modal.app: "pod"             # Modal App to create under
-  modal.timeout: "1h"          # max lifetime (default 1h)
-  modal.idle_timeout: "10m"    # idle kill switch (default 10m)
-  modal.unencrypted_ports: "6080"   # see warning below
-```
+### Override keys
 
-Modal bills per second, so the lifetime defaults are short on
-purpose: an orphaned sandbox self-terminates server-side after
-`modal.idle_timeout` without activity and at `modal.timeout` no
-matter what.
+| Key                       | Type   | Default | Description               |
+|---------------------------|--------|---------|---------------------------|
+| `modal.app`               | string | `pod`   | Modal App to create under |
+| `modal.timeout`           | string | `1h`    | Max sandbox lifetime      |
+| `modal.idle_timeout`      | string | `10m`   | Idle termination window   |
+| `modal.unencrypted_ports` | string | none    | Public tunnel ports, `6080,8888` |
 
-### Lifecycle
+Unknown `modal.*` keys are rejected, and both durations must be
+positive -- they are what makes an orphaned sandbox
+self-terminate. Modal bills per second, so the defaults are
+short on purpose.
+
+### No stop or start
 
 Sandboxes cannot be paused or resumed. `pod stop` and
-`pod start` refuse with the real story: the sandbox keeps
-running (and billing) until destroyed or timed out. Use
-`pod destroy`.
+`pod start` return errors rather than pretending: a nil stop
+would mark the pod stopped locally while it kept running -- and
+billing -- remotely. Use `pod destroy`.
 
-### Port forwarding — public tunnels
+### Transport
 
-`pod` forwards to a Modal sandbox by relaying a loopback-bound
-local port onto a Modal tunnel. The relay's local end binds
-`127.0.0.1` only, but the tunnel's far end is a **public,
-unauthenticated internet endpoint** (`*.modal.host`) for the
-sandbox's whole lifetime — Modal performs no authentication on
-unencrypted tunnels, and anyone who learns the host:port can
-connect.
+Not SSH-capable: exec and file transfer ride the SDK, and
+`SSHConfig` returns nil.
 
-Because of that, tunnel ports are strictly opt-in: a port is
-only exposed when listed in `modal.unencrypted_ports` at create
-time, and forwarding to an undeclared port fails with that
-remedy. Whatever listens on a declared port must carry its own
-authentication, or be something you accept exposing. Declaring
-a port is that acknowledgement.
+### Port forwarding is a public tunnel
+
+Forwarding relays a loopback-bound local port onto a Modal
+tunnel. The local end binds `127.0.0.1` only, but the far end
+is a **public, unauthenticated internet endpoint**
+(`*.modal.host`) for the sandbox's whole lifetime. The loopback
+bind protects the local end only; it cannot retract the remote
+exposure.
+
+Exposure is therefore strictly opt-in. A port is tunnelled only
+when listed in `modal.unencrypted_ports` at create time, and
+forwarding an undeclared port fails before any local listener
+opens. Whatever listens on a declared port must carry its own
+authentication. A `--computer-use` spec with no declared port
+is refused at create time for the same reason.
 
 ## Candidates
 
@@ -375,6 +562,8 @@ view needs a shell to attach tmux over, so its gate is a non-nil
 | Docker   | Image-dependent (needs X11 libs)  | Unsupported (no SSH) |
 | E2B      | Unsupported (ephemeral) — errors  | Full             |
 | Runloop  | Full (ssh -L, measured)           | Config written; see below |
+| Sprites  | Full (SDK proxy, not SSH)         | Unsupported (no SSH) |
+| Runpod   | Unsupported (not yet measured) — errors | Full (direct endpoint) |
 | Modal    | Opt-in (public tunnel; declared ports) | Unsupported (no SSH) |
 | Mock     | Simulated                         | Simulated        |
 
@@ -394,6 +583,17 @@ terminal entry carries a caveat: the connector returns a real
 `SSHConfig`, but the session only connects through the
 ProxyCommand in the written `.conf` snippet, which `pod ssh`'s
 managed config does not thread yet.
+
+Sprites forwards over the SDK's own proxy endpoint rather than
+SSH, so it serves the GUI view and refuses the terminal one.
+
+Runpod is the inverse: its direct endpoint carries a real shell,
+so the terminal view works, but `CanForward` reports false and
+`--computer-use` is refused at create time. `Forward` is
+implemented as `ssh -L`, yet no live pod has ever carried that
+tunnel through this adapter, so the capability stays undeclared
+rather than minting a URL onto an unproven tunnel. See
+[Runpod — port forwarding not yet measured](#port-forwarding-not-yet-measured).
 
 Modal forwards through a loopback relay onto Modal's tunnel
 infrastructure and carries no SSH transport, so like docker it
@@ -443,3 +643,9 @@ pod adapter install e2b
 ```
 
 Built-in adapters (`mock`, `ssh`) always show as available.
+
+`runloop`, `runpod`, and `modal` install nothing -- their
+clients ship inside pod, so `pod adapter install <name>` only
+tells you which credential to set. `sprites` has no
+`pod adapter` entry at all; set `SPRITE_TOKEN` and it appears
+in `pod create --provider sprites`.
