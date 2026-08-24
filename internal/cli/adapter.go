@@ -65,8 +65,10 @@ var adapterInstallInfo = map[string]struct {
 		// install, only the token to configure.
 		EnvVar: "SPRITE_TOKEN",
 		Setup: "Nothing to install; the Sprites client is " +
-			"built into pod.\nSet SPRITE_TOKEN. " +
-			"Get a token at https://sprites.dev",
+			"built into pod.\nSprites authenticates through " +
+			"your Fly.io account: run `sprite org auth`, " +
+			"then set SPRITE_TOKEN.\nSee " +
+			"https://docs.sprites.dev/cli/authentication/",
 	},
 	"modal": {
 		// SDK-based (gRPC): nothing to install, only

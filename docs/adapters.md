@@ -293,7 +293,9 @@ environment, addressed by name, via the official Go SDK.
 
 ### Setup
 
-Set the token the Sprites CLI and SDK already use:
+Sprites authenticates through your Fly.io account. Run
+`sprite org auth` to sign in, then set the token the Sprites
+CLI and SDK already use:
 
 ```bash
 export SPRITE_TOKEN=your-token-here
