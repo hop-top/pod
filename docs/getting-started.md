@@ -148,13 +148,16 @@ pod start my-pod        # resume it
 
 ## Cleanup
 
-Destroy a pod and release its resources:
+Destroy a pod and release its resources. On a terminal this
+prompts for confirmation; in scripts and other non-TTY contexts
+it refuses unless confirmation is granted up front:
 
 ```bash
 pod destroy my-pod
 ```
 
-Force destroy (no confirmation):
+Force destroy (no confirmation; implies the global
+`--confirm=yes`, so it also works non-interactively):
 
 ```bash
 pod destroy my-pod --force
