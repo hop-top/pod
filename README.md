@@ -38,7 +38,12 @@ CLI ──→ PodService (domain.Service[Pod]) ──→ Adapter
  │                                            ├─ DigitalOcean
  │                                            ├─ Hetzner
  │                                            ├─ GCP (gcloud)
- │                                            └─ AWS (aws-cli)
+ │                                            ├─ AWS (aws-cli)
+ │                                            ├─ Runloop
+ │                                            ├─ Sprites
+ │                                            ├─ Runpod
+ │                                            ├─ Modal
+ │                                            └─ exe.dev
 ```
 
  ├─ ssh/         client, config, dotfiles, tmux, ports
@@ -71,6 +76,11 @@ bus hooks. Pod is the first consumer; tlc and aps follow.
 | Hetzner | CLI (hcloud) | Cloud server lifecycle | v1 |
 | GCP | CLI (gcloud) | Compute Engine instances | v1 |
 | AWS | CLI (aws) | EC2 instance management | v1 |
+| Runloop | HTTP API | Suspendable devboxes | v1 |
+| Sprites | REST + Go SDK | Fly.io-backed agent sandboxes | v1 |
+| Runpod | HTTP API | GPU cloud pods | v1 |
+| Modal | Go SDK (gRPC) | Serverless sandboxes | v1 |
+| exe.dev | HTTP + SSH | Persistent agent VMs | v1 |
 
 Candidates (no design changes needed): Codespaces, Gitpod,
 Lambda Cloud, Fly Machines.

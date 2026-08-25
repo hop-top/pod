@@ -215,7 +215,7 @@ spec file values.
 
 ```yaml
 # Required
-provider: skypilot    # skypilot | ssh | mock | daytona | e2b
+provider: skypilot    # any registered provider — see the list below
 
 # Optional
 name: my-pod
@@ -263,7 +263,9 @@ pod create -f pod.yaml --dry-run
   be empty
 - `gpus.count` must be positive when set
 - Provider must be one of: `skypilot`, `ssh`, `mock`,
-  `daytona`, `e2b`
+  `daytona`, `e2b`, `docker`, `digitalocean`, `hetzner`,
+  `gcp`, `aws`, `runloop`, `sprites`, `runpod`, `modal`,
+  `exedev`
 
 ## adapter.auto-install (planned)
 
