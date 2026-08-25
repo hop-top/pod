@@ -13,29 +13,9 @@ import (
 	"strings"
 	"testing"
 
+	"hop.top/pod/internal/adapter/meta"
 	poddomain "hop.top/pod/internal/domain"
 )
-
-// display maps enum slug to the display name docs use. A new
-// provider fails TestDisplayMapComplete until added here, which
-// cascades the new name into every surface check below.
-var display = map[string]string{
-	"aws":          "AWS",
-	"daytona":      "Daytona",
-	"digitalocean": "DigitalOcean",
-	"docker":       "Docker",
-	"e2b":          "E2B",
-	"exedev":       "exe.dev",
-	"gcp":          "GCP",
-	"hetzner":      "Hetzner",
-	"mock":         "Mock",
-	"modal":        "Modal",
-	"runloop":      "Runloop",
-	"runpod":       "Runpod",
-	"skypilot":     "SkyPilot",
-	"sprites":      "Sprites",
-	"ssh":          "SSH-only",
-}
 
 // Shrink-only allowlists: surfaces that do not yet cover every
 // provider. Removing coverage re-adds a name here loudly; adding
@@ -138,25 +118,20 @@ func assertSet(t *testing.T, surface string, got, want, missing []string) {
 	}
 }
 
+// displays derives display names from internal/adapter/meta —
+// the same table the cog-generated surfaces render from, so
+// completeness is asserted once, in that package's tests.
 func displays(t *testing.T) []string {
 	t.Helper()
 	var out []string
 	for _, s := range enumSlugs(t) {
-		out = append(out, display[s])
+		d := meta.Display(s)
+		if d == "" {
+			t.Fatalf("meta has no display name for enum slug %q", s)
+		}
+		out = append(out, d)
 	}
 	return out
-}
-
-func TestDisplayMapComplete(t *testing.T) {
-	slugs := enumSlugs(t)
-	if len(slugs) != len(display) {
-		t.Errorf("display map has %d entries, enum has %d", len(display), len(slugs))
-	}
-	for _, s := range slugs {
-		if display[s] == "" {
-			t.Errorf("display map missing enum slug %q", s)
-		}
-	}
 }
 
 func TestReadmeDiagram(t *testing.T) {
@@ -202,20 +177,17 @@ func TestConfigurationProviderList(t *testing.T) {
 
 func TestCLIReferenceProviderRow(t *testing.T) {
 	txt := readDoc(t, "docs/pod/cli-reference.md")
-	var row string
-	for _, l := range strings.Split(txt, "\n") {
-		if strings.Contains(l, "`--provider`") {
-			row = l
-			break
-		}
+	i := strings.Index(txt, "Providers:")
+	if i < 0 {
+		t.Fatal("cli-reference.md: generated 'Providers:' paragraph not found")
 	}
-	if row == "" {
-		t.Fatal("cli-reference.md: --provider row not found")
+	seg := txt[i:]
+	if j := strings.Index(seg, "<!-- [[[end]]]"); j > 0 {
+		seg = seg[:j]
 	}
-	got := backticked(row)
-	got = got[1:] // drop the flag name itself
-	assertSet(t, "cli-reference --provider row", got, enumSlugs(t), nil)
-	assertAlphabetical(t, "cli-reference --provider row", got)
+	got := backticked(seg)
+	assertSet(t, "cli-reference providers line", got, enumSlugs(t), nil)
+	assertAlphabetical(t, "cli-reference providers line", got)
 }
 
 func TestAdaptersDocSections(t *testing.T) {
