@@ -26,12 +26,14 @@ pod exec scraper-01 -- "curl -fsSL https://deb.nodesource.com/setup_20.x | sudo 
 ## 3. Running `ibr` (Intent Browser Runtime)
 
 ### Global Installation
+
 ```bash
 pod exec scraper-01 -- "npm install -g @hop/ibr"
 pod exec scraper-01 -- "ibr browser pull chromium stable"
 ```
 
 ### Running a Remote Job
+
 Pass your natural language intent directly to the pod:
 
 ```bash
@@ -41,6 +43,7 @@ instructions:
 ```
 
 ### Hybrid Local-Remote Workflow
+
 If you have a local model served on the pod, you can launch a local `ibr` instance
 attached to the remote pod's reasoning endpoint:
 
@@ -55,11 +58,13 @@ pod launch ibr --pod scraper-01 -- "url: https://example.com instructions: - ext
 ## 4. Other Scrapers (Crawlee / Playwright)
 
 ### Installation
+
 ```bash
 pod exec scraper-01 -- "mkdir my-scraper && cd my-scraper && npm init -y && npm install crawlee playwright"
 ```
 
 ### Execution
+
 ```bash
 pod exec scraper-01 -- "cd my-scraper && node index.js"
 ```

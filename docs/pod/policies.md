@@ -127,7 +127,7 @@ The CEL `when` expression sees five bindings (see ADR-0008 §4):
 | `principal.id` | string | From `KIT_POLICY_ROLE` env or `$USER` (kit's `DefaultPrincipalResolver`) |
 | `principal.role` | string | From `KIT_POLICY_ROLE` env var. Empty when unset |
 | `principal.source` | string | `env` \| `none` |
-| `context.note` | string | Value passed via `--note|-n` on `create` / `destroy` / `stop` / `start` |
+| `context.note` | string | Value passed via `--note\|-n` on `create` / `destroy` / `stop` / `start` |
 
 ### Resource fields
 

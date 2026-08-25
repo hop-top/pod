@@ -4,8 +4,9 @@ no_progress = true
 cache = true
 max_cache_age = "1d"
 
-# Anchors in markdown files
-include_fragments = true
+# Anchors in markdown files (lychee >= 0.24 takes an enum:
+# none | anchor-only | text-only | full)
+include_fragments = "anchor-only"
 
 # Accept 429 (rate-limited) as ok — retry handles it
 accept = [200, 429]
@@ -16,5 +17,8 @@ retry_wait_time = 5
 exclude = [
   "^https://hop.top",
   "^https://github.com/.*/compare/",
+  # Private repo: unauthenticated checks 404
+  "^https://github.com/hop-top/pod/",
+  "^https://raw.githubusercontent.com/hop-top/pod/",
 ]
 

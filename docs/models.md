@@ -66,7 +66,7 @@ Pod validates hardware before launching. If the pod's GPU
 spec doesn't meet the template's minimum, you get a clear
 error:
 
-```
+```text
 hardware error: need 2 GPU(s) with 80 GB VRAM each,
 pod has 1x A10 (24 GB)
 ```
@@ -77,7 +77,7 @@ Pod tracks GPU memory allocation across all model instances
 on a pod. If total allocated memory would exceed 100%, the
 serve request is rejected:
 
-```
+```text
 hardware error: memory overcommit — 60% allocated +
 50% requested = 110% (max 100%)
 ```

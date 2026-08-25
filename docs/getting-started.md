@@ -38,7 +38,7 @@ pod adapter list
 
 Output:
 
-```
+```text
 mock       built-in
 ssh        built-in
 skypilot   not installed
@@ -204,7 +204,7 @@ pod create -f pod.yaml
 ```
 
 CLI flags override spec file values. See
-[configuration.md](configuration.md#pod-yaml-spec-file) for
+[configuration.md](configuration.md#podyaml-spec-file) for
 the full spec format.
 
 ## Command aliases
