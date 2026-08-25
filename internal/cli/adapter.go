@@ -70,6 +70,16 @@ var adapterInstallInfo = map[string]struct {
 			"then set SPRITE_TOKEN.\nSee " +
 			"https://docs.sprites.dev/cli/authentication/",
 	},
+	"exedev": {
+		// Pure-Go HTTP client built into pod: nothing to
+		// install, only the API key to configure.
+		EnvVar: "EXE_DEV_API_KEY",
+		Setup: "Nothing to install; the exe.dev client is " +
+			"built into pod.\nMint a scoped token with " +
+			"`ssh exe.dev ssh-key generate-api-key " +
+			"--label=pod --cmds=new,ls,rm,restart,whoami " +
+			"--exp=never`, then set EXE_DEV_API_KEY.",
+	},
 	"modal": {
 		// SDK-based (gRPC): nothing to install, only
 		// credentials to configure.
