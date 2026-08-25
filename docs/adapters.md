@@ -15,6 +15,7 @@ CLI --> PodService --> Adapter
                         +-- Sprites    (Fly.io CPU microVMs)
                         +-- Runpod     (GPU pods)
                         +-- Modal      (per-second sandboxes)
+                        +-- exe.dev    (persistent Linux VMs)
 ```
 
 ## SkyPilot
@@ -531,6 +532,89 @@ opens. Whatever listens on a declared port must carry its own
 authentication. A `--computer-use` spec with no declared port
 is refused at create time for the same reason.
 
+## exe.dev
+
+Persistent Linux VMs on [exe.dev](https://exe.dev) -- SSH-first
+and agent-native. The control plane is one HTTPS endpoint
+(`POST https://exe.dev/exec`, Bearer token, the command as the
+request body); the data plane is direct SSH to
+`exedev@<name>.exe.xyz:22`, authenticated by the account's SSH
+keys. The client is pure Go and built into pod -- nothing to
+install.
+
+### Setup
+
+Mint a scoped API token once -- signed by the account SSH key,
+limited to the commands the adapter uses:
+
+```bash
+ssh exe.dev ssh-key generate-api-key --label=pod \
+  --cmds=new,ls,rm,restart,whoami --exp=never
+```
+
+Set the token it prints:
+
+```bash
+export EXE_DEV_API_KEY=exe1.your-token-here
+```
+
+The adapter is registered only when the variable is non-empty.
+
+### Usage
+
+```bash
+pod create --provider exedev --name my-vm
+```
+
+`name`, `cpu`, `ram`, `disk`, `image`, env vars, and tags all
+pass through to the create call. Unset fields are omitted so
+exe.dev's own defaults apply: 2 CPUs, 8GB memory, 25GB disk,
+and the `boldsoftware/exeuntu` image (Ubuntu 24.04).
+
+### Override keys
+
+| Key                   | Type   | Default | Description                |
+|-----------------------|--------|---------|----------------------------|
+| `exedev.setup_script` | string | none    | `--setup-script` on create |
+| `exedev.comment`      | string | none    | `--comment` on create      |
+
+Unknown `exedev.*` keys are rejected. Both values are bounded by
+upstream limits, enforced before the call: 10KiB for
+`exedev.setup_script`, 200 bytes for `exedev.comment`.
+
+### Unsupported spec fields
+
+Create refuses rather than silently dropping what the platform
+cannot honor:
+
+- `region` -- account-level on exe.dev; run
+  `ssh exe.dev set-region` and leave region unset
+- `gpu` / `gpu-count` -- exe.dev has no GPU surface
+- storage mounts -- not supported
+
+### Always-on
+
+exe.dev has no stop verb; VMs run until destroyed. `pod stop` is
+advisory (returns nil without a network call), and `pod start` is
+an existence check: the VM is looked up in the account's list and
+its connector returned, or not-found when absent.
+
+`pod destroy --force` is idempotent for a VM that is already gone
+upstream: the failed remove is forgiven once the listing confirms
+absence. Without `--force`, a missing VM is an error.
+
+### Names are the identity
+
+exe.dev has no separate VM ID; the name is the identity
+primitive, and pod stores `vm_name` as the pod ID. Renaming a VM
+upstream breaks the linkage -- the same exposure as docker
+container names.
+
+### Host keys
+
+Host key checking is off: a fresh VM means a fresh hostname and a
+fresh sshd key, the same trade the runpod adapter documents.
+
 ## Candidates
 
 The following adapters require no design changes to
@@ -567,6 +651,7 @@ view needs a shell to attach tmux over, so its gate is a non-nil
 | Sprites  | Full (SDK proxy, not SSH)         | Unsupported (no SSH) |
 | Runpod   | Unsupported (not yet measured) — errors | Full (direct endpoint) |
 | Modal    | Opt-in (public tunnel; declared ports) | Unsupported (no SSH) |
+| exe.dev  | Full (ssh -L, measured)           | Full             |
 | Mock     | Simulated                         | Simulated        |
 
 Docker forwards through socat and carries no SSH transport, so it
@@ -604,7 +689,17 @@ where the tunnel terminates: Modal's endpoint is public and
 unauthenticated, so the GUI view requires declaring the noVNC
 port in `modal.unencrypted_ports` at create time — an explicit
 acknowledgement of that exposure. Undeclared ports refuse to
-forward. See [Modal — port forwarding](#port-forwarding--public-tunnels).
+forward. See [Modal — port forwarding](#port-forwarding-is-a-public-tunnel).
+
+exe.dev serves both views over its direct SSH channel: a real
+`SSHConfig` carries the terminal view, and `ssh -L` carries the
+GUI one (measured live 2026-08-24 — HTTP 200 through the tunnel
+to a server on the VM). The display stack is not preinstalled in
+exeuntu, so its GUI entry carries docker's split: the adapter
+guarantees the forward, not the packages — `exedev.setup_script`
+is the install hook. exe.dev's built-in `https_url` proxy is
+never used for the viewer: it is internet-reachable when shared,
+the same property that disqualified E2B's hosted view.
 
 An adapter opts into the GUI view by implementing
 `domain.PortForwarder` and returning true. Silence means
