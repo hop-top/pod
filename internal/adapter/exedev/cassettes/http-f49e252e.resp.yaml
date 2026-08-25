@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: f49e252e
+recorded_at: "2026-08-25T15:05:06Z"
+payload:
+    status: 200
+    body: |
+        {"deleted":["pod-xrr-cassette"],"failed":[]}

@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: e8175f37
+recorded_at: "2026-08-25T15:05:05Z"
+payload:
+    method: POST
+    url: https://exe.dev/exec
+    body: new --name pod-xrr-cassette --json

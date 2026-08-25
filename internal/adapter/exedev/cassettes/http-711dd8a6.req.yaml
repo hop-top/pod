@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: 711dd8a6
+recorded_at: "2026-08-25T15:05:05Z"
+payload:
+    method: POST
+    url: https://exe.dev/exec
+    body: ls --json

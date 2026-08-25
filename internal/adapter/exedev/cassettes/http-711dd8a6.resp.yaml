@@ -1,0 +1,7 @@
+xrr: "1"
+adapter: http
+fingerprint: 711dd8a6
+recorded_at: "2026-08-25T15:05:05Z"
+payload:
+    status: 200
+    body: "{\"vms\":[{\"access\":{\"admin\":true,\"shell\":true,\"web\":true},\"allocated_cpus\":2,\"created_at\":\"2026-08-25T15:05:04Z\",\"disk_capacity_bytes\":26843545600,\"dns_name\":\"pod-xrr-cassette.exe.xyz\",\"domains\":[],\"email_receive_enabled\":false,\"emoji\":\"\U0001F399️\",\"has_creation_log\":false,\"https_url\":\"https://pod-xrr-cassette.exe.xyz\",\"image\":\"boldsoftware/exeuntu\",\"is_team_shared\":false,\"memory_capacity_bytes\":8589934592,\"proxy_port\":8000,\"proxy_share\":\"private\",\"region\":\"dal\",\"region_display\":\"Dallas, USA\",\"route_known\":true,\"share_link_count\":0,\"share_links\":[],\"shared_emails\":[],\"shared_user_count\":0,\"sharing\":{\"group\":\"private\",\"named_user_count\":0,\"named_user_shares\":[],\"named_users\":[],\"public_proxy\":false,\"share_link_count\":0,\"share_links\":[],\"team_access\":false,\"team_shared\":false},\"shelley_url\":\"https://pod-xrr-cassette.shelley.exe.xyz\",\"ssh_command\":\"ssh pod-xrr-cassette.exe.xyz\",\"ssh_dest\":\"pod-xrr-cassette.exe.xyz\",\"ssh_host\":\"pod-xrr-cassette.exe.xyz\",\"status\":\"running\",\"terminal_url\":\"https://pod-xrr-cassette.xterm.exe.xyz\",\"total_share_count\":0,\"type\":\"dedicated\",\"updated_at\":\"2026-08-25T15:05:05Z\",\"vm_name\":\"pod-xrr-cassette\",\"vscode_url\":\"vscode://vscode-remote/ssh-remote+pod-xrr-cassette.exe.xyz/home/exedev?windowId=_blank\"}]}\n"

@@ -9,6 +9,7 @@ require (
 	github.com/superfly/sprites-go v0.1.0
 	gopkg.in/yaml.v3 v3.0.1
 	hop.top/kit v0.5.0-alpha.1
+	hop.top/xrr v0.1.0-alpha.4
 )
 
 require (
