@@ -62,6 +62,7 @@ const (
 	ProviderSprites
 	ProviderRunpod
 	ProviderModal
+	ProviderExeDev
 )
 
 var podProviderNames = [...]string{
@@ -79,6 +80,7 @@ var podProviderNames = [...]string{
 	"sprites",
 	"runpod",
 	"modal",
+	"exedev",
 }
 
 func (p PodProvider) String() string {
