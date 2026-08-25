@@ -18,6 +18,7 @@ import (
 	"hop.top/pod/internal/adapter/digitalocean"
 	dockeradapter "hop.top/pod/internal/adapter/docker"
 	"hop.top/pod/internal/adapter/e2b"
+	"hop.top/pod/internal/adapter/exedev"
 	"hop.top/pod/internal/adapter/gcloud"
 	"hop.top/pod/internal/adapter/hetzner"
 	"hop.top/pod/internal/adapter/mock"
@@ -217,6 +218,19 @@ func discoverAdapters() []domain.Adapter {
 		if client, err := modaladapter.NewSDKClient(); err == nil {
 			if adapter, err := modaladapter.New(client); err == nil {
 				adapters = append(adapters, adapter)
+			}
+		}
+	}
+
+	// exe.dev: available if EXE_DEV_API_KEY is set — a token minted
+	// with `ssh exe.dev ssh-key generate-api-key`. Same shape and
+	// same reasoning as e2b above: the env var is the whole
+	// discovery condition, constructor errors are checked rather
+	// than swallowed, and the discover tests pin the outcome.
+	if key := os.Getenv("EXE_DEV_API_KEY"); key != "" {
+		if client, err := exedev.NewHTTPClient(key); err == nil {
+			if exeAdapter, err := exedev.New(client); err == nil {
+				adapters = append(adapters, exeAdapter)
 			}
 		}
 	}

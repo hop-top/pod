@@ -10,6 +10,7 @@ import (
 	"hop.top/pod/internal/adapter/digitalocean"
 	dockeradapter "hop.top/pod/internal/adapter/docker"
 	"hop.top/pod/internal/adapter/e2b"
+	"hop.top/pod/internal/adapter/exedev"
 	"hop.top/pod/internal/adapter/gcloud"
 	"hop.top/pod/internal/adapter/hetzner"
 	"hop.top/pod/internal/adapter/mock"
@@ -160,6 +161,24 @@ func TestConstructAdaptersAsDiscoverDoes(t *testing.T) {
 		}
 		if got := a.Provider(); got != domain.ProviderModal {
 			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderModal)
+		}
+	})
+
+	// exedev chains the same two error-returning constructors as
+	// e2b and is discovered the same way (env var, no binary):
+	// mirror the discovery shape with a dummy token and assert the
+	// chain cannot fail on it.
+	t.Run("exedev", func(t *testing.T) {
+		client, err := exedev.NewHTTPClient("dummy-token")
+		if err != nil {
+			t.Fatalf("exedev.NewHTTPClient: %v", err)
+		}
+		a, err := exedev.New(client)
+		if err != nil {
+			t.Fatalf("exedev.New: %v", err)
+		}
+		if got := a.Provider(); got != domain.ProviderExeDev {
+			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderExeDev)
 		}
 	})
 
@@ -433,6 +452,41 @@ func TestDiscoverAdaptersModalFollowsCredentials(t *testing.T) {
 		t.Setenv("MODAL_TOKEN_SECRET", "")
 		if registered() {
 			t.Error("discoverAdapters() registered modal without credentials")
+		}
+	})
+}
+
+// TestDiscoverAdaptersExeDevFollowsAPIKey pins the outcome for
+// exedev exactly as the e2b test above does: EXE_DEV_API_KEY set
+// means the adapter is in the registry, unset means it is not.
+// The env var is the whole discovery condition — no binary to
+// probe — so this is the seam where a silently dropped
+// constructor error would make `pod create --provider exedev`
+// fail with "no adapter for provider" while the key is
+// demonstrably present.
+func TestDiscoverAdaptersExeDevFollowsAPIKey(t *testing.T) {
+	registered := func() bool {
+		for _, a := range discoverAdapters() {
+			if a.Provider() == domain.ProviderExeDev {
+				return true
+			}
+		}
+		return false
+	}
+
+	t.Run("key set registers exedev", func(t *testing.T) {
+		t.Setenv("EXE_DEV_API_KEY", "dummy-token")
+		if !registered() {
+			t.Error("discoverAdapters() omitted exedev with EXE_DEV_API_KEY set")
+		}
+	})
+
+	t.Run("key unset omits exedev", func(t *testing.T) {
+		// t.Setenv restores the original value afterwards; empty
+		// is what discoverAdapters treats as unset.
+		t.Setenv("EXE_DEV_API_KEY", "")
+		if registered() {
+			t.Error("discoverAdapters() registered exedev without EXE_DEV_API_KEY")
 		}
 	})
 }
