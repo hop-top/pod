@@ -18,116 +18,6 @@ CLI --> PodService --> Adapter
                         +-- exe.dev    (persistent Linux VMs)
 ```
 
-## SkyPilot
-
-Multi-cloud GPU orchestration. SkyPilot provisions VMs across
-AWS, GCP, Azure, Lambda, RunPod, and more.
-
-### Setup
-
-```bash
-pip install 'skypilot[all]'
-```
-
-Configure cloud credentials per SkyPilot docs (e.g.
-`aws configure`, `gcloud auth login`).
-
-Verify:
-
-```bash
-sky check
-```
-
-### Usage
-
-```bash
-pod create --provider skypilot --gpu H100 --gpu-count 2
-```
-
-SkyPilot handles spot/on-demand selection, region failover,
-and auto-shutdown. Pod shells out to the `sky` CLI.
-
-### Installing SkyPilot
-
-If `sky` is not in PATH, install manually before running
-`pod create`:
-
-```bash
-pip install "skypilot[aws]"   # or [gcp], [azure]
-sky check
-```
-
-## SSH-only
-
-Bring your own machine. No provisioning -- pod manages
-sessions on a box you already control.
-
-### Override keys
-
-SSH connection details are passed via `spec.overrides`:
-
-| Key        | Type   | Default   | Description          |
-|------------|--------|-----------|----------------------|
-| `ssh.host` | string | required  | Hostname or IP       |
-| `ssh.port` | int    | `22`      | SSH port             |
-| `ssh.user` | string | `root`    | Remote username      |
-| `ssh.key`  | string | `~/.ssh/id_rsa` | Private key path |
-
-### Usage with CLI
-
-```bash
-pod create --provider ssh --name my-gpu-box
-```
-
-Then provide overrides in a spec file:
-
-```yaml
-provider: ssh
-name: my-gpu-box
-overrides:
-  ssh.host: 10.0.1.50
-  ssh.port: 22
-  ssh.user: ubuntu
-  ssh.key: ~/.ssh/gpu-key
-```
-
-```bash
-pod create -f pod.yaml
-```
-
-### Usage notes
-
-- `start` verifies SSH reachability via ping
-- `stop` is advisory (no-op on remote side)
-- `destroy` removes pod from local store only; the machine
-  is not terminated
-
-## Mock
-
-In-memory adapter for testing, CI, and demos. No cloud
-credentials, no real resources.
-
-### Setup
-
-None. Built-in.
-
-### Usage
-
-```bash
-pod create --provider mock --gpu A100 --gpu-count 4
-```
-
-Mock creates pods instantly, assigns sequential IDs, and
-responds to all lifecycle operations (start, stop, destroy).
-Models can be "served" against mock pods to exercise the
-full workflow without GPU hardware.
-
-Useful for:
-
-- CI pipelines testing pod commands
-- Demos and walkthroughs
-- Developing against the pod CLI locally
-
 ## Daytona
 
 Persistent development environments with workspace templates.
@@ -196,6 +86,190 @@ across `stop`/`start` cycles. Use for:
 - One-off code execution
 - Isolated testing
 - Agent-driven tasks that need sandboxing
+
+## exe.dev
+
+Persistent Linux VMs on [exe.dev](https://exe.dev) -- SSH-first
+and agent-native. The control plane is one HTTPS endpoint
+(`POST https://exe.dev/exec`, Bearer token, the command as the
+request body); the data plane is direct SSH to
+`exedev@<name>.exe.xyz:22`, authenticated by the account's SSH
+keys. The client is pure Go and built into pod -- nothing to
+install.
+
+### Setup
+
+Mint a scoped API token once -- signed by the account SSH key,
+limited to the commands the adapter uses:
+
+```bash
+ssh exe.dev ssh-key generate-api-key --label=pod \
+  --cmds=new,ls,rm,restart,whoami --exp=never
+```
+
+Set the token it prints:
+
+```bash
+export EXE_DEV_API_KEY=exe1.your-token-here
+```
+
+The adapter is registered only when the variable is non-empty.
+
+### Usage
+
+```bash
+pod create --provider exedev --name my-vm
+```
+
+`name`, `cpu`, `ram`, `disk`, `image`, env vars, and tags all
+pass through to the create call. Unset fields are omitted so
+exe.dev's own defaults apply: 2 CPUs, 8GB memory, 25GB disk,
+and the `boldsoftware/exeuntu` image (Ubuntu 24.04).
+
+### Override keys
+
+| Key                   | Type   | Default | Description                |
+|-----------------------|--------|---------|----------------------------|
+| `exedev.setup_script` | string | none    | `--setup-script` on create |
+| `exedev.comment`      | string | none    | `--comment` on create      |
+
+Unknown `exedev.*` keys are rejected. Both values are bounded by
+upstream limits, enforced before the call: 10KiB for
+`exedev.setup_script`, 200 bytes for `exedev.comment`.
+
+### Unsupported spec fields
+
+Create refuses rather than silently dropping what the platform
+cannot honor:
+
+- `region` -- account-level on exe.dev; run
+  `ssh exe.dev set-region` and leave region unset
+- `gpu` / `gpu-count` -- exe.dev has no GPU surface
+- storage mounts -- not supported
+
+### Always-on
+
+exe.dev has no stop verb; VMs run until destroyed. `pod stop` is
+advisory (returns nil without a network call), and `pod start` is
+an existence check: the VM is looked up in the account's list and
+its connector returned, or not-found when absent.
+
+`pod destroy --force` is idempotent for a VM that is already gone
+upstream: the failed remove is forgiven once the listing confirms
+absence. Without `--force`, a missing VM is an error.
+
+### Names are the identity
+
+exe.dev has no separate VM ID; the name is the identity
+primitive, and pod stores `vm_name` as the pod ID. Renaming a VM
+upstream breaks the linkage -- the same exposure as docker
+container names.
+
+### Host keys
+
+Host key checking is off: a fresh VM means a fresh hostname and a
+fresh sshd key, the same trade the runpod adapter documents.
+
+## Mock
+
+In-memory adapter for testing, CI, and demos. No cloud
+credentials, no real resources.
+
+### Setup
+
+None. Built-in.
+
+### Usage
+
+```bash
+pod create --provider mock --gpu A100 --gpu-count 4
+```
+
+Mock creates pods instantly, assigns sequential IDs, and
+responds to all lifecycle operations (start, stop, destroy).
+Models can be "served" against mock pods to exercise the
+full workflow without GPU hardware.
+
+Useful for:
+
+- CI pipelines testing pod commands
+- Demos and walkthroughs
+- Developing against the pod CLI locally
+
+## Modal
+
+Ephemeral CPU/GPU sandboxes on [modal.com](https://modal.com)
+via the official Go SDK's gRPC control plane -- nothing to
+install, only credentials to configure.
+
+### Setup
+
+```bash
+pip install modal
+modal token new        # writes ~/.modal.toml
+```
+
+Or set the token pair directly:
+
+```bash
+export MODAL_TOKEN_ID=ak-...
+export MODAL_TOKEN_SECRET=as-...
+```
+
+The adapter is registered when either the env-var pair or
+`~/.modal.toml` is present.
+
+### Usage
+
+```bash
+pod create --provider modal --name sandbox-1
+pod create --provider modal --gpu T4 --name gpu-rig
+```
+
+The default image is `debian:bookworm-slim`; `--image`
+replaces it.
+
+### Override keys
+
+| Key                       | Type   | Default | Description               |
+|---------------------------|--------|---------|---------------------------|
+| `modal.app`               | string | `pod`   | Modal App to create under |
+| `modal.timeout`           | string | `1h`    | Max sandbox lifetime      |
+| `modal.idle_timeout`      | string | `10m`   | Idle termination window   |
+| `modal.unencrypted_ports` | string | none    | Public tunnel ports, `6080,8888` |
+
+Unknown `modal.*` keys are rejected, and both durations must be
+positive -- they are what makes an orphaned sandbox
+self-terminate. Modal bills per second, so the defaults are
+short on purpose.
+
+### No stop or start
+
+Sandboxes cannot be paused or resumed. `pod stop` and
+`pod start` return errors rather than pretending: a nil stop
+would mark the pod stopped locally while it kept running -- and
+billing -- remotely. Use `pod destroy`.
+
+### Transport
+
+Not SSH-capable: exec and file transfer ride the SDK, and
+`SSHConfig` returns nil.
+
+### Port forwarding is a public tunnel
+
+Forwarding relays a loopback-bound local port onto a Modal
+tunnel. The local end binds `127.0.0.1` only, but the far end
+is a **public, unauthenticated internet endpoint**
+(`*.modal.host`) for the sandbox's whole lifetime. The loopback
+bind protects the local end only; it cannot retract the remote
+exposure.
+
+Exposure is therefore strictly opt-in. A port is tunnelled only
+when listed in `modal.unencrypted_ports` at create time, and
+forwarding an undeclared port fails before any local listener
+opens. Whatever listens on a declared port must carry its own
+authentication. A `--computer-use` spec with no declared port
+is refused at create time for the same reason.
 
 ## Runloop
 
@@ -286,81 +360,6 @@ opened into that gap dies immediately.
 
 Runloop's own tunnels product exposes public URLs only, which
 no-public-ports forbids; pod never uses it.
-
-## Sprites
-
-Fly.io Sprites -- CPU-only microVMs on a managed Ubuntu
-environment, addressed by name, via the official Go SDK.
-
-### Setup
-
-Sprites authenticates through your Fly.io account. Run
-`sprite org auth` to sign in, then set the token the Sprites
-CLI and SDK already use:
-
-```bash
-export SPRITE_TOKEN=your-token-here
-```
-
-The adapter is registered only when the variable is non-empty.
-`pod adapter install sprites` installs nothing; it reports which
-credential to set.
-
-### Usage
-
-```bash
-pod create --provider sprites --name sprite-1
-```
-
-### Override keys
-
-| Key              | Type   | Default | Description       |
-|------------------|--------|---------|-------------------|
-| `sprites.region` | string | none    | Placement region  |
-
-Unknown `sprites.*` keys are rejected.
-
-### Unsupported spec fields
-
-Create refuses rather than silently dropping what the platform
-cannot honor:
-
-- `gpu` / `gpu-count` -- sprites are a CPU-only tier
-- `image` -- sprites run a managed Ubuntu environment
-- env vars -- the SDK create call carries none; set them per
-  command instead
-- storage mounts -- sprite disk persists on its own
-
-`cpu`, `ram`, and `disk` are passed through.
-
-### Suspend and resume
-
-`pod stop` is advisory: the API has no suspend verb. Sprites
-suspend themselves on idle -- memory-frozen "warm" after ~30s,
-fully "cold" after longer -- and compute billing stops with
-them. Neither mode is selectable. Stop still fetches the sprite
-so a bad name fails loudly.
-
-`pod start` has no resume verb either; any request wakes the
-sprite, so Start runs a no-op command through the exec channel
-and waits for an answer (bounded at 90s).
-
-### Transport
-
-Not SSH-capable: exec, file transfer, and port forwarding all
-ride the SDK's WebSocket and REST endpoints, and `SSHConfig`
-returns nil. Port forwarding is supported and binds the local
-end to loopback.
-
-### SDK bug worked around
-
-sprites-go v0.1.0's pooled control-channel protocol has drifted
-from the live server: filesystem and proxy operations on it are
-never answered and block forever. The adapter disables that
-channel and uses the dedicated per-operation endpoints instead.
-Every call is also raced against a deadline, so a ctx-ignoring
-SDK regression returns an error naming the operation and sprite
-rather than wedging the CLI.
 
 ## Runpod
 
@@ -457,163 +456,164 @@ documented caveats:
   call that success and says to fetch data, then stop or
   terminate.
 
-## Modal
+## SkyPilot
 
-Ephemeral CPU/GPU sandboxes on [modal.com](https://modal.com)
-via the official Go SDK's gRPC control plane -- nothing to
-install, only credentials to configure.
+Multi-cloud GPU orchestration. SkyPilot provisions VMs across
+AWS, GCP, Azure, Lambda, RunPod, and more.
 
 ### Setup
 
 ```bash
-pip install modal
-modal token new        # writes ~/.modal.toml
+pip install 'skypilot[all]'
 ```
 
-Or set the token pair directly:
+Configure cloud credentials per SkyPilot docs (e.g.
+`aws configure`, `gcloud auth login`).
+
+Verify:
 
 ```bash
-export MODAL_TOKEN_ID=ak-...
-export MODAL_TOKEN_SECRET=as-...
+sky check
 ```
-
-The adapter is registered when either the env-var pair or
-`~/.modal.toml` is present.
 
 ### Usage
 
 ```bash
-pod create --provider modal --name sandbox-1
-pod create --provider modal --gpu T4 --name gpu-rig
+pod create --provider skypilot --gpu H100 --gpu-count 2
 ```
 
-The default image is `debian:bookworm-slim`; `--image`
-replaces it.
+SkyPilot handles spot/on-demand selection, region failover,
+and auto-shutdown. Pod shells out to the `sky` CLI.
 
-### Override keys
+### Installing SkyPilot
 
-| Key                       | Type   | Default | Description               |
-|---------------------------|--------|---------|---------------------------|
-| `modal.app`               | string | `pod`   | Modal App to create under |
-| `modal.timeout`           | string | `1h`    | Max sandbox lifetime      |
-| `modal.idle_timeout`      | string | `10m`   | Idle termination window   |
-| `modal.unencrypted_ports` | string | none    | Public tunnel ports, `6080,8888` |
+If `sky` is not in PATH, install manually before running
+`pod create`:
 
-Unknown `modal.*` keys are rejected, and both durations must be
-positive -- they are what makes an orphaned sandbox
-self-terminate. Modal bills per second, so the defaults are
-short on purpose.
+```bash
+pip install "skypilot[aws]"   # or [gcp], [azure]
+sky check
+```
 
-### No stop or start
+## Sprites
 
-Sandboxes cannot be paused or resumed. `pod stop` and
-`pod start` return errors rather than pretending: a nil stop
-would mark the pod stopped locally while it kept running -- and
-billing -- remotely. Use `pod destroy`.
-
-### Transport
-
-Not SSH-capable: exec and file transfer ride the SDK, and
-`SSHConfig` returns nil.
-
-### Port forwarding is a public tunnel
-
-Forwarding relays a loopback-bound local port onto a Modal
-tunnel. The local end binds `127.0.0.1` only, but the far end
-is a **public, unauthenticated internet endpoint**
-(`*.modal.host`) for the sandbox's whole lifetime. The loopback
-bind protects the local end only; it cannot retract the remote
-exposure.
-
-Exposure is therefore strictly opt-in. A port is tunnelled only
-when listed in `modal.unencrypted_ports` at create time, and
-forwarding an undeclared port fails before any local listener
-opens. Whatever listens on a declared port must carry its own
-authentication. A `--computer-use` spec with no declared port
-is refused at create time for the same reason.
-
-## exe.dev
-
-Persistent Linux VMs on [exe.dev](https://exe.dev) -- SSH-first
-and agent-native. The control plane is one HTTPS endpoint
-(`POST https://exe.dev/exec`, Bearer token, the command as the
-request body); the data plane is direct SSH to
-`exedev@<name>.exe.xyz:22`, authenticated by the account's SSH
-keys. The client is pure Go and built into pod -- nothing to
-install.
+Fly.io Sprites -- CPU-only microVMs on a managed Ubuntu
+environment, addressed by name, via the official Go SDK.
 
 ### Setup
 
-Mint a scoped API token once -- signed by the account SSH key,
-limited to the commands the adapter uses:
+Sprites authenticates through your Fly.io account. Run
+`sprite org auth` to sign in, then set the token the Sprites
+CLI and SDK already use:
 
 ```bash
-ssh exe.dev ssh-key generate-api-key --label=pod \
-  --cmds=new,ls,rm,restart,whoami --exp=never
-```
-
-Set the token it prints:
-
-```bash
-export EXE_DEV_API_KEY=exe1.your-token-here
+export SPRITE_TOKEN=your-token-here
 ```
 
 The adapter is registered only when the variable is non-empty.
+`pod adapter install sprites` installs nothing; it reports which
+credential to set.
 
 ### Usage
 
 ```bash
-pod create --provider exedev --name my-vm
+pod create --provider sprites --name sprite-1
 ```
-
-`name`, `cpu`, `ram`, `disk`, `image`, env vars, and tags all
-pass through to the create call. Unset fields are omitted so
-exe.dev's own defaults apply: 2 CPUs, 8GB memory, 25GB disk,
-and the `boldsoftware/exeuntu` image (Ubuntu 24.04).
 
 ### Override keys
 
-| Key                   | Type   | Default | Description                |
-|-----------------------|--------|---------|----------------------------|
-| `exedev.setup_script` | string | none    | `--setup-script` on create |
-| `exedev.comment`      | string | none    | `--comment` on create      |
+| Key              | Type   | Default | Description       |
+|------------------|--------|---------|-------------------|
+| `sprites.region` | string | none    | Placement region  |
 
-Unknown `exedev.*` keys are rejected. Both values are bounded by
-upstream limits, enforced before the call: 10KiB for
-`exedev.setup_script`, 200 bytes for `exedev.comment`.
+Unknown `sprites.*` keys are rejected.
 
 ### Unsupported spec fields
 
 Create refuses rather than silently dropping what the platform
 cannot honor:
 
-- `region` -- account-level on exe.dev; run
-  `ssh exe.dev set-region` and leave region unset
-- `gpu` / `gpu-count` -- exe.dev has no GPU surface
-- storage mounts -- not supported
+- `gpu` / `gpu-count` -- sprites are a CPU-only tier
+- `image` -- sprites run a managed Ubuntu environment
+- env vars -- the SDK create call carries none; set them per
+  command instead
+- storage mounts -- sprite disk persists on its own
 
-### Always-on
+`cpu`, `ram`, and `disk` are passed through.
 
-exe.dev has no stop verb; VMs run until destroyed. `pod stop` is
-advisory (returns nil without a network call), and `pod start` is
-an existence check: the VM is looked up in the account's list and
-its connector returned, or not-found when absent.
+### Suspend and resume
 
-`pod destroy --force` is idempotent for a VM that is already gone
-upstream: the failed remove is forgiven once the listing confirms
-absence. Without `--force`, a missing VM is an error.
+`pod stop` is advisory: the API has no suspend verb. Sprites
+suspend themselves on idle -- memory-frozen "warm" after ~30s,
+fully "cold" after longer -- and compute billing stops with
+them. Neither mode is selectable. Stop still fetches the sprite
+so a bad name fails loudly.
 
-### Names are the identity
+`pod start` has no resume verb either; any request wakes the
+sprite, so Start runs a no-op command through the exec channel
+and waits for an answer (bounded at 90s).
 
-exe.dev has no separate VM ID; the name is the identity
-primitive, and pod stores `vm_name` as the pod ID. Renaming a VM
-upstream breaks the linkage -- the same exposure as docker
-container names.
+### Transport
 
-### Host keys
+Not SSH-capable: exec, file transfer, and port forwarding all
+ride the SDK's WebSocket and REST endpoints, and `SSHConfig`
+returns nil. Port forwarding is supported and binds the local
+end to loopback.
 
-Host key checking is off: a fresh VM means a fresh hostname and a
-fresh sshd key, the same trade the runpod adapter documents.
+### SDK bug worked around
+
+sprites-go v0.1.0's pooled control-channel protocol has drifted
+from the live server: filesystem and proxy operations on it are
+never answered and block forever. The adapter disables that
+channel and uses the dedicated per-operation endpoints instead.
+Every call is also raced against a deadline, so a ctx-ignoring
+SDK regression returns an error naming the operation and sprite
+rather than wedging the CLI.
+
+## SSH-only
+
+Bring your own machine. No provisioning -- pod manages
+sessions on a box you already control.
+
+### Override keys
+
+SSH connection details are passed via `spec.overrides`:
+
+| Key        | Type   | Default   | Description          |
+|------------|--------|-----------|----------------------|
+| `ssh.host` | string | required  | Hostname or IP       |
+| `ssh.port` | int    | `22`      | SSH port             |
+| `ssh.user` | string | `root`    | Remote username      |
+| `ssh.key`  | string | `~/.ssh/id_rsa` | Private key path |
+
+### Usage with CLI
+
+```bash
+pod create --provider ssh --name my-gpu-box
+```
+
+Then provide overrides in a spec file:
+
+```yaml
+provider: ssh
+name: my-gpu-box
+overrides:
+  ssh.host: 10.0.1.50
+  ssh.port: 22
+  ssh.user: ubuntu
+  ssh.key: ~/.ssh/gpu-key
+```
+
+```bash
+pod create -f pod.yaml
+```
+
+### Usage notes
+
+- `start` verifies SSH reachability via ping
+- `stop` is advisory (no-op on remote side)
+- `destroy` removes pod from local store only; the machine
+  is not terminated
 
 ## Candidates
 
@@ -642,17 +642,17 @@ view needs a shell to attach tmux over, so its gate is a non-nil
 
 | Adapter  | GUI display                       | Terminal view    |
 |----------|-----------------------------------|------------------|
-| SkyPilot | Full                              | Full             |
-| SSH-only | Full                              | Full             |
 | Daytona  | Full (persistent workspace)       | Full             |
 | Docker   | Image-dependent (needs X11 libs)  | Unsupported (no SSH) |
 | E2B      | Unsupported (ephemeral) — errors  | Full             |
-| Runloop  | Full (ssh -L, measured)           | Config written; see below |
-| Sprites  | Full (SDK proxy, not SSH)         | Unsupported (no SSH) |
-| Runpod   | Unsupported (not yet measured) — errors | Full (direct endpoint) |
-| Modal    | Opt-in (public tunnel; declared ports) | Unsupported (no SSH) |
 | exe.dev  | Full (ssh -L, measured)           | Full             |
 | Mock     | Simulated                         | Simulated        |
+| Modal    | Opt-in (public tunnel; declared ports) | Unsupported (no SSH) |
+| Runloop  | Full (ssh -L, measured)           | Config written; see below |
+| Runpod   | Unsupported (not yet measured) — errors | Full (direct endpoint) |
+| SkyPilot | Full                              | Full             |
+| Sprites  | Full (SDK proxy, not SSH)         | Unsupported (no SSH) |
+| SSH-only | Full                              | Full             |
 
 Docker forwards through socat and carries no SSH transport, so it
 serves the GUI view and refuses the terminal one. Its GUI entry

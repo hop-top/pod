@@ -27,7 +27,7 @@ Provision a new pod via the configured provider.
 |------|-------|---------|-------|
 | `--file` | `-f` | — | Path to a `pod.yaml` spec file |
 | `--name` | | — | Pod name (overrides spec file) |
-| `--provider` | | (registry default) | `skypilot`, `ssh`, `mock`, `daytona`, `e2b`, `docker`, `digitalocean`, `hetzner`, `gcp`, `aws`, `runloop`, `sprites`, `runpod`, `modal`, `exedev` |
+| `--provider` | | (registry default) | `aws`, `daytona`, `digitalocean`, `docker`, `e2b`, `exedev`, `gcp`, `hetzner`, `mock`, `modal`, `runloop`, `runpod`, `skypilot`, `sprites`, `ssh` |
 | `--image` | | — | Container image |
 | `--cpu` | | 0 | Number of vCPUs |
 | `--ram` | | 0 | RAM in GB |

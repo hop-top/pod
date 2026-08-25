@@ -29,21 +29,21 @@ shell-out, or instance lifetime.
 
 ```text
 CLI ──→ PodService (domain.Service[Pod]) ──→ Adapter
- │                                            ├─ SkyPilot
- │                                            ├─ SSH-only
- │                                            ├─ Mock
- │                                            ├─ Daytona
- │                                            ├─ E2B
- │                                            ├─ Docker
- │                                            ├─ DigitalOcean
- │                                            ├─ Hetzner
- │                                            ├─ GCP (gcloud)
  │                                            ├─ AWS (aws-cli)
- │                                            ├─ Runloop
- │                                            ├─ Sprites
- │                                            ├─ Runpod
+ │                                            ├─ Daytona
+ │                                            ├─ DigitalOcean
+ │                                            ├─ Docker
+ │                                            ├─ E2B
+ │                                            ├─ exe.dev
+ │                                            ├─ GCP (gcloud)
+ │                                            ├─ Hetzner
+ │                                            ├─ Mock
  │                                            ├─ Modal
- │                                            └─ exe.dev
+ │                                            ├─ Runloop
+ │                                            ├─ Runpod
+ │                                            ├─ SkyPilot
+ │                                            ├─ Sprites
+ │                                            └─ SSH-only
 ```
 
  ├─ ssh/         client, config, dotfiles, tmux, ports
@@ -66,21 +66,21 @@ bus hooks. Pod is the first consumer; tlc and aps follow.
 
 | Adapter | Transport | Purpose | Status |
 |---------|-----------|---------|--------|
-| SkyPilot | CLI shell-out | Multi-cloud GPU orchestration | v1 |
-| SSH-only | SSH | BYO machine | v1 |
-| Mock | In-memory | Testing, CI, demos | v1 |
-| Daytona | CLI shell-out | Persistent dev environments | v1 |
-| E2B | Go SDK / HTTP | Ephemeral sandboxed execution | v1 |
-| Docker | CLI shell-out | Local container lifecycle | v1 |
-| DigitalOcean | CLI (doctl) | Droplet provisioning | v1 |
-| Hetzner | CLI (hcloud) | Cloud server lifecycle | v1 |
-| GCP | CLI (gcloud) | Compute Engine instances | v1 |
 | AWS | CLI (aws) | EC2 instance management | v1 |
-| Runloop | HTTP API | Suspendable devboxes | v1 |
-| Sprites | REST + Go SDK | Fly.io-backed agent sandboxes | v1 |
-| Runpod | HTTP API | GPU cloud pods | v1 |
-| Modal | Go SDK (gRPC) | Serverless sandboxes | v1 |
+| Daytona | CLI shell-out | Persistent dev environments | v1 |
+| DigitalOcean | CLI (doctl) | Droplet provisioning | v1 |
+| Docker | CLI shell-out | Local container lifecycle | v1 |
+| E2B | Go SDK / HTTP | Ephemeral sandboxed execution | v1 |
 | exe.dev | HTTP + SSH | Persistent agent VMs | v1 |
+| GCP | CLI (gcloud) | Compute Engine instances | v1 |
+| Hetzner | CLI (hcloud) | Cloud server lifecycle | v1 |
+| Mock | In-memory | Testing, CI, demos | v1 |
+| Modal | Go SDK (gRPC) | Serverless sandboxes | v1 |
+| Runloop | HTTP API | Suspendable devboxes | v1 |
+| Runpod | HTTP API | GPU cloud pods | v1 |
+| SkyPilot | CLI shell-out | Multi-cloud GPU orchestration | v1 |
+| Sprites | REST + Go SDK | Fly.io-backed agent sandboxes | v1 |
+| SSH-only | SSH | BYO machine | v1 |
 
 Candidates (no design changes needed): Codespaces, Gitpod,
 Lambda Cloud, Fly Machines.

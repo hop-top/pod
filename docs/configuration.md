@@ -262,10 +262,9 @@ pod create -f pod.yaml --dry-run
 - `gpus.type` and `gpus.count` must both be set or both
   be empty
 - `gpus.count` must be positive when set
-- Provider must be one of: `skypilot`, `ssh`, `mock`,
-  `daytona`, `e2b`, `docker`, `digitalocean`, `hetzner`,
-  `gcp`, `aws`, `runloop`, `sprites`, `runpod`, `modal`,
-  `exedev`
+- Provider must be one of: `aws`, `daytona`, `digitalocean`,
+  `docker`, `e2b`, `exedev`, `gcp`, `hetzner`, `mock`,
+  `modal`, `runloop`, `runpod`, `skypilot`, `sprites`, `ssh`
 
 ## adapter.auto-install (planned)
 
