@@ -100,7 +100,16 @@ dev-docker: ## Report how to get Docker (docker adapter).
 
 # === Lint ===
 
-lint: lint-md lint-prose lint-links ## Run every linter.
+lint: lint-md lint-prose lint-links docs-check ## Run every linter.
+
+COG := uvx --from cogapp==3.6.0 cog
+COG_FILES := README.md $(DOCS_DIR)/configuration.md $(DOCS_DIR)/pod/cli-reference.md
+
+docs-gen: ## Regenerate provider lists in docs (cog markers).
+	$(COG) -r $(COG_FILES)
+
+docs-check: ## Fail when generated doc regions are stale.
+	$(COG) --check $(COG_FILES)
 
 lint-md: ## Lint markdown.
 	$(MARKDOWNLINT) "$(DOCS_DIR)/**/*.md" "*.md"

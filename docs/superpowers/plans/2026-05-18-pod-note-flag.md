@@ -556,5 +556,7 @@ Five commits total (Task 1, Task 3, Task 5, Task 7, plus tlc state outside repo)
 
 - **Spec coverage:** all acceptance criteria mapped to tasks. Bus-event-payload extension is explicitly out of scope per spec.
 - **Placeholders:** none — every code change shows full code.
-- **Type consistency:** `withNoteCtx`, `addNoteFlag`, `policy.ContextAttrsKey` referenced identically across tasks.
-- **Risk gates:** Task 1 has explicit stop-and-surface conditions for `go mod tidy` failure and API drift; Task 2 has stop-condition if test passes unexpectedly.
+- **Type consistency:** `withNoteCtx`, `addNoteFlag`, `policy.ContextAttrsKey`
+  referenced identically across tasks.
+- **Risk gates:** Task 1 has explicit stop-and-surface conditions for `go mod tidy`
+  failure and API drift; Task 2 has stop-condition if test passes unexpectedly.

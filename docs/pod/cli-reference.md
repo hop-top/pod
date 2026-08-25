@@ -27,7 +27,7 @@ Provision a new pod via the configured provider.
 |------|-------|---------|-------|
 | `--file` | `-f` | — | Path to a `pod.yaml` spec file |
 | `--name` | | — | Pod name (overrides spec file) |
-| `--provider` | | (registry default) | `aws`, `daytona`, `digitalocean`, `docker`, `e2b`, `exedev`, `gcp`, `hetzner`, `mock`, `modal`, `runloop`, `runpod`, `skypilot`, `sprites`, `ssh` |
+| `--provider` | | (registry default) | See the provider list below |
 | `--image` | | — | Container image |
 | `--cpu` | | 0 | Number of vCPUs |
 | `--ram` | | 0 | RAM in GB |
@@ -38,6 +38,17 @@ Provision a new pod via the configured provider.
 | `--tag` | | — | Repeatable. `--tag prod --tag training`. Visible to policy CEL via `resource.fields.Spec.Tags` |
 | `--dry-run` | | false | Print plan without provisioning |
 | `--note` | `-n` | — | Reason note (recorded for audit; future policies may require it) |
+
+<!-- [[[cog
+import subprocess
+cog.out(subprocess.check_output(
+    ["go", "run", "./internal/tools/providersmd", "cli-providers"],
+    text=True))
+]]] -->
+Providers: `aws`, `daytona`, `digitalocean`, `docker`, `e2b`, `exedev`,
+`gcp`, `hetzner`, `mock`, `modal`, `runloop`, `runpod`, `skypilot`,
+`sprites`, `ssh`.
+<!-- [[[end]]] -->
 
 ```bash
 pod create trainer-1 --provider skypilot --gpu H100 --gpu-count 8 \

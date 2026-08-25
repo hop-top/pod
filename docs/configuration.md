@@ -5,7 +5,7 @@ Use `pod config` commands to read and write settings.
 
 ## Config file location
 
-```
+```text
 ~/.config/pod/config.yaml
 ```
 
@@ -118,13 +118,13 @@ Dictionaries are stored in
 
 Install a dictionary from GitHub:
 
-```
+```text
 gh:owner/repo/path/to/dict.txt
 ```
 
 This resolves to:
 
-```
+```text
 https://raw.githubusercontent.com/owner/repo/main/path/to/dict.txt
 ```
 
@@ -262,9 +262,16 @@ pod create -f pod.yaml --dry-run
 - `gpus.type` and `gpus.count` must both be set or both
   be empty
 - `gpus.count` must be positive when set
-- Provider must be one of: `aws`, `daytona`, `digitalocean`,
-  `docker`, `e2b`, `exedev`, `gcp`, `hetzner`, `mock`,
-  `modal`, `runloop`, `runpod`, `skypilot`, `sprites`, `ssh`
+<!-- [[[cog
+import subprocess
+cog.out(subprocess.check_output(
+    ["go", "run", "./internal/tools/providersmd", "config-list"],
+    text=True))
+]]] -->
+- Provider must be one of: `aws`, `daytona`, `digitalocean`, `docker`,
+  `e2b`, `exedev`, `gcp`, `hetzner`, `mock`, `modal`, `runloop`,
+  `runpod`, `skypilot`, `sprites`, `ssh`
+<!-- [[[end]]] -->
 
 ## adapter.auto-install (planned)
 

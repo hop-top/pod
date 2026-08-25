@@ -27,6 +27,12 @@ the **how** (provisioning). The adapter interface is "give me
 a machine I can connect to." No assumption of GPU, CLI
 shell-out, or instance lifetime.
 
+<!-- [[[cog
+import subprocess
+cog.out(subprocess.check_output(
+    ["go", "run", "./internal/tools/providersmd", "diagram"],
+    text=True))
+]]] -->
 ```text
 CLI ──→ PodService (domain.Service[Pod]) ──→ Adapter
  │                                            ├─ AWS (aws-cli)
@@ -45,7 +51,9 @@ CLI ──→ PodService (domain.Service[Pod]) ──→ Adapter
  │                                            ├─ Sprites
  │                                            └─ SSH-only
 ```
+<!-- [[[end]]] -->
 
+```text
  ├─ ssh/         client, config, dotfiles, tmux, ports
  │   └─ sshtest/ exported test fakes
  ├─ sync/        file push/pull/watch
@@ -64,6 +72,12 @@ bus hooks. Pod is the first consumer; tlc and aps follow.
 
 ## Adapters
 
+<!-- [[[cog
+import subprocess
+cog.out(subprocess.check_output(
+    ["go", "run", "./internal/tools/providersmd", "table"],
+    text=True))
+]]] -->
 | Adapter | Transport | Purpose | Status |
 |---------|-----------|---------|--------|
 | AWS | CLI (aws) | EC2 instance management | v1 |
@@ -81,6 +95,7 @@ bus hooks. Pod is the first consumer; tlc and aps follow.
 | SkyPilot | CLI shell-out | Multi-cloud GPU orchestration | v1 |
 | Sprites | REST + Go SDK | Fly.io-backed agent sandboxes | v1 |
 | SSH-only | SSH | BYO machine | v1 |
+<!-- [[[end]]] -->
 
 Candidates (no design changes needed): Codespaces, Gitpod,
 Lambda Cloud, Fly Machines.

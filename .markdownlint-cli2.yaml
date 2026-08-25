@@ -39,3 +39,5 @@ config:
 ignores:
   - "node_modules/**"
   - ".xray/**"
+  - ".xray_*.md"
+  - "docs/superpowers/**"
