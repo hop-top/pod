@@ -115,7 +115,10 @@ func TestConnExecArgs(t *testing.T) {
 		t.Errorf("command = %q, want ssh", f.lastName)
 	}
 	want := []string{
-		"-p", "22", "exedev@myvm.exe.xyz", "uname -a",
+		"-p", "22",
+		"-o", "StrictHostKeyChecking=no",
+		"-o", "UserKnownHostsFile=/dev/null",
+		"exedev@myvm.exe.xyz", "uname -a",
 	}
 	if got := strings.Join(f.lastArgs, " "); got !=
 		strings.Join(want, " ") {
@@ -203,6 +206,8 @@ func TestConnForwardArgs(t *testing.T) {
 	joined := strings.Join(gotArgs, " ")
 	for _, want := range []string{
 		"-p 22",
+		"-o StrictHostKeyChecking=no",
+		"-o UserKnownHostsFile=/dev/null",
 		"-o BatchMode=yes",
 		"-o ExitOnForwardFailure=yes",
 		"-L 127.0.0.1:8080:127.0.0.1:80",

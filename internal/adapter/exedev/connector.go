@@ -76,10 +76,15 @@ func newSSHConnector(
 	}
 }
 
-// connBaseArgs returns common ssh flags.
+// connBaseArgs returns common ssh flags. Host keys are per-VM
+// ephemera on exe.dev — a fresh VM means a fresh hostname and a
+// fresh sshd key — so strict checking is off, same trade the
+// runpod and runloop adapters document.
 func (c *sshConnector) connBaseArgs() []string {
 	args := []string{
 		"-p", fmt.Sprintf("%d", c.cfg.Port),
+		"-o", "StrictHostKeyChecking=no",
+		"-o", "UserKnownHostsFile=/dev/null",
 	}
 	if c.cfg.KeyPath != "" {
 		args = append(args, "-i", c.cfg.KeyPath)
@@ -156,6 +161,8 @@ func forwardArgs(
 		args = append(args, "-i", cfg.KeyPath)
 	}
 	return append(args,
+		"-o", "StrictHostKeyChecking=no",
+		"-o", "UserKnownHostsFile=/dev/null",
 		"-o", "BatchMode=yes",
 		"-o", "ExitOnForwardFailure=yes",
 		"-o", "ConnectTimeout=20",
