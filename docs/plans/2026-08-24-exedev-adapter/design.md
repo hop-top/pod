@@ -225,3 +225,26 @@ Touch points outside the package:
 Additive: new package + one enum tail entry + one guarded discovery
 block. Revert the PR; no state migration (`ProviderExeDev` is
 append-only so existing DB rows are unaffected either way).
+
+## As shipped (2026-08-25 addendum)
+
+Implemented as specified, with four deltas:
+
+1. Status mapping gained an `""` arm → `StatusRunning` (`new`
+   responses carry no status; create is synchronous), so Create
+   consumes the switch instead of hardcoding.
+2. SSH exec/forward paths add `StrictHostKeyChecking=no` +
+   `UserKnownHostsFile=/dev/null` (runpod precedent) — fresh VM
+   hostnames otherwise hard-fail under `BatchMode=yes`. Exposed by
+   the live integration run.
+3. `pod adapter install exedev` guidance added
+   (`internal/cli/adapter.go`), an e2b-shaped entry the touch-points
+   table missed.
+4. Control-plane exchanges are additionally cassette-backed
+   (`cassette_test.go` + `cassettes/`, xrr `0.1.0-alpha.4`
+   test-only, token excluded from fingerprints) — recorded live,
+   replayed hermetically. The unit-test rows in the testing plan
+   above remain as written.
+
+Live integration measured 2026-08-24: full round-trip 7.9s, HTTP 200
+through the `ssh -L` tunnel, not-found after destroy.
