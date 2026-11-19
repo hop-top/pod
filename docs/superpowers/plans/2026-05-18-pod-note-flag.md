@@ -1,4 +1,4 @@
-# T-1299: pod `--note|-n` Flag Implementation Plan
+# pod `--note|-n` Flag Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -28,12 +28,12 @@ No new files. No package-level changes.
 
 - [ ] **Step 0.1: Confirm working tree is clean**
 
-Run: `cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main && git status --short`
+Run: `git status --short`
 Expected: empty output. If not, stop and surface what's uncommitted.
 
 - [ ] **Step 0.2: Confirm baseline build + tests pass**
 
-Run: `cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main && /usr/bin/env go build -buildvcs=false ./... && /usr/bin/env go test ./internal/cli/...`
+Run: `/usr/bin/env go build -buildvcs=false ./... && /usr/bin/env go test ./internal/cli/...`
 Expected: build succeeds; tests pass. (Use `/usr/bin/env go`, not rtk-wrapped, per workspace memory — rtk masks Go build failures.)
 
 If baseline fails, stop. We don't add work on top of broken main.
@@ -65,34 +65,33 @@ Replace with:
 In the same file, find and delete this line (and the surrounding blank line if it leaves a stray gap):
 
 ```
-replace hop.top/kit => /Users/jadb/.w/ideacrafterslabs/kit/hops/main
+replace hop.top/kit => <local kit checkout>
 ```
 
 - [ ] **Step 1.3: Refresh go.sum**
 
-Run: `cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main && /usr/bin/env go mod tidy`
+Run: `/usr/bin/env go mod tidy`
 Expected: no error; `go.sum` updated with `hop.top/kit v0.4.0-alpha.2` lines.
 
 If `go mod tidy` errors with "module not found" or similar, **stop and surface the error** — the tag may not be published to the proxy yet. Do not silently fall back to `replace`.
 
 - [ ] **Step 1.4: Verify build**
 
-Run: `cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main && /usr/bin/env go build -buildvcs=false ./...`
+Run: `/usr/bin/env go build -buildvcs=false ./...`
 Expected: succeeds.
 
 If it fails with API drift errors (renamed symbols, changed signatures in kit), **stop** — that's a separate task. Surface the failing symbols and ask before proceeding.
 
 - [ ] **Step 1.5: Verify tests still pass**
 
-Run: `cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main && /usr/bin/env go test ./internal/cli/...`
+Run: `/usr/bin/env go test ./internal/cli/...`
 Expected: same passing set as Step 0.2.
 
 - [ ] **Step 1.6: Commit**
 
 ```bash
-cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main
 git add go.mod go.sum
-git commit -m "build(deps): pin hop.top/kit to v0.4.0-alpha.2 (T-1299)"
+git commit -m "build(deps): pin hop.top/kit to v0.4.0-alpha.2"
 ```
 
 ---
@@ -125,7 +124,7 @@ func TestLaunchHasNoteFlag(t *testing.T) {
 
 - [ ] **Step 2.2: Run the test — expect FAIL**
 
-Run: `cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main && /usr/bin/env go test ./internal/cli/ -run TestLaunchHasNoteFlag -v`
+Run: `/usr/bin/env go test ./internal/cli/ -run TestLaunchHasNoteFlag -v`
 Expected: FAIL. Failure message will be one of "expected --note flag on launch" / "expected -n shorthand on launch".
 
 If it passes, the flag was wired silently elsewhere — stop and re-read `launch.go` before continuing.
@@ -222,20 +221,19 @@ Two changes: (1) `RunE` becomes a closure that stuffs note into ctx before calli
 
 - [ ] **Step 3.2: Run the test — expect PASS**
 
-Run: `cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main && /usr/bin/env go test ./internal/cli/ -run TestLaunchHasNoteFlag -v`
+Run: `/usr/bin/env go test ./internal/cli/ -run TestLaunchHasNoteFlag -v`
 Expected: PASS.
 
 - [ ] **Step 3.3: Run full cli package tests — expect PASS**
 
-Run: `cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main && /usr/bin/env go test ./internal/cli/`
+Run: `/usr/bin/env go test ./internal/cli/`
 Expected: all tests pass (no regression).
 
 - [ ] **Step 3.4: Commit**
 
 ```bash
-cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main
 git add internal/cli/launch.go internal/cli/cli_test.go
-git commit -m "feat(cli): add --note|-n to pod launch (T-1299)"
+git commit -m "feat(cli): add --note|-n to pod launch"
 ```
 
 ---
@@ -268,7 +266,7 @@ func TestUseHasNoteFlag(t *testing.T) {
 
 - [ ] **Step 4.2: Run the test — expect FAIL**
 
-Run: `cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main && /usr/bin/env go test ./internal/cli/ -run TestUseHasNoteFlag -v`
+Run: `/usr/bin/env go test ./internal/cli/ -run TestUseHasNoteFlag -v`
 Expected: FAIL.
 
 ---
@@ -318,20 +316,19 @@ that accept an optional name argument will default to this pod.`,
 
 - [ ] **Step 5.2: Run the test — expect PASS**
 
-Run: `cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main && /usr/bin/env go test ./internal/cli/ -run TestUseHasNoteFlag -v`
+Run: `/usr/bin/env go test ./internal/cli/ -run TestUseHasNoteFlag -v`
 Expected: PASS.
 
 - [ ] **Step 5.3: Run full cli package tests**
 
-Run: `cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main && /usr/bin/env go test ./internal/cli/`
+Run: `/usr/bin/env go test ./internal/cli/`
 Expected: all pass.
 
 - [ ] **Step 5.4: Commit**
 
 ```bash
-cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main
 git add internal/cli/use.go internal/cli/cli_test.go
-git commit -m "feat(cli): add --note|-n to pod use (T-1299)"
+git commit -m "feat(cli): add --note|-n to pod use"
 ```
 
 ---
@@ -404,7 +401,7 @@ already present:
 
 - [ ] **Step 6.2: Run the test — expect PASS**
 
-Run: `cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main && /usr/bin/env go test ./internal/cli/ -run TestNoteFlowsToContext -v`
+Run: `/usr/bin/env go test ./internal/cli/ -run TestNoteFlowsToContext -v`
 Expected: PASS. (The plumbing was added in Task 5; this test verifies the contract.)
 
 If it fails with `m["note"] != "ship-it"`, the ctx threading is broken. Inspect `withNoteCtx` and the cobra `SetContext` call site.
@@ -457,20 +454,19 @@ func TestEmptyNoteLeavesContextClean(t *testing.T) {
 
 - [ ] **Step 7.2: Run the test — expect PASS**
 
-Run: `cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main && /usr/bin/env go test ./internal/cli/ -run TestEmptyNoteLeavesContextClean -v`
+Run: `/usr/bin/env go test ./internal/cli/ -run TestEmptyNoteLeavesContextClean -v`
 Expected: PASS. (The existing `withNoteCtx` short-circuits on `note == ""`.)
 
 - [ ] **Step 7.3: Run full pod test suite**
 
-Run: `cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main && /usr/bin/env go test ./...`
+Run: `/usr/bin/env go test ./...`
 Expected: all pass. This is the wider regression check.
 
 - [ ] **Step 7.4: Commit**
 
 ```bash
-cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main
 git add internal/cli/cli_test.go
-git commit -m "test(cli): assert --note flows to ctx under policy.ContextAttrsKey (T-1299)"
+git commit -m "test(cli): assert --note flows to ctx under policy.ContextAttrsKey"
 ```
 
 ---
@@ -484,7 +480,7 @@ thing a downstream cli-reference doc generator will pick up.
 
 - [ ] **Step 8.1: Build binary**
 
-Run: `cd /Users/jadb/.w/ideacrafterslabs/pod/hops/main && /usr/bin/env go build -buildvcs=false -o /tmp/pod-bin ./cmd/pod`
+Run: `/usr/bin/env go build -buildvcs=false -o /tmp/pod-bin ./cmd/pod`
 Expected: succeeds, produces `/tmp/pod-bin`.
 
 - [ ] **Step 8.2: Inspect launch --help**
@@ -505,50 +501,17 @@ No commit — this task is verification only.
 
 ---
 
-## Task 9: Update tlc — mark T-1299 done
-
-**Files:** none in repo; tlc DB state change only.
-
-- [ ] **Step 9.1: Transition T-1299 through in_progress to done**
-
-Per memory: tlc TODO→DONE is blocked; must transition through in_progress
-(`feedback_use_tlc_not_fs.md`, `project_tlc_status_workflow_guard.md`).
-
-The pod tasks live in `hop-top/tlc` project, DB at
-`/Users/jadb/.w/ideacrafterslabs/tlc/.tlc/db.sqlite`. Use `-C` to target it.
-
-Run:
-
-```bash
-tlc task update T-1299 --status in_progress -C /Users/jadb/.w/ideacrafterslabs/tlc
-tlc task update T-1299 --status done -C /Users/jadb/.w/ideacrafterslabs/tlc
-```
-
-Expected: each command exits 0.
-
-If `--status` is rejected, fall back to the documented `tlc` verbs — run
-`tlc task update --help -C /Users/jadb/.w/ideacrafterslabs/tlc` and use
-whichever flag the help describes. Don't edit the SQLite DB directly.
-
-- [ ] **Step 9.2: Verify**
-
-Run: `tlc task show T-1299 -C /Users/jadb/.w/ideacrafterslabs/tlc | head -5`
-Expected: Status shows `Done` (or equivalent terminal label).
-
----
-
 ## Wrap-up
 
-After Task 9:
+After Task 8:
 
 - `--note|-n` registered on all 6 state-changing subcommands.
 - Note value flows to `ctx[policy.ContextAttrsKey] = {"note": v}` for non-empty values.
 - Empty note leaves ctx untouched.
 - `hop.top/kit` pinned to `v0.4.0-alpha.2`, no `replace` directive.
 - 4 new tests; full test suite green.
-- T-1299 marked done in tlc.
 
-Five commits total (Task 1, Task 3, Task 5, Task 7, plus tlc state outside repo).
+Four commits total (Task 1, Task 3, Task 5, Task 7).
 
 ---
 
