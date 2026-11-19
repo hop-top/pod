@@ -58,33 +58,140 @@ func TestCheckSecretNameRefusesUnknown(t *testing.T) {
 	}
 }
 
+// hsdDrivers maps pod's harness names to hsd driver directories.
+var hsdDrivers = map[string]string{"claude": "claudecode", "codex": "codex", "opencode": "opencode", "pi": "pi"}
+
+// hsdAllowEnv returns the names in the AllowEnv list of a driver's
+// cred.go. A missing file, a missing AllowEnv, or an unterminated list
+// is an error, never an empty list.
+func hsdAllowEnv(src, dir string) ([]string, error) {
+	b, err := os.ReadFile(filepath.Join(src, "internal", "driver", dir, "cred.go"))
+	if err != nil {
+		return nil, err
+	}
+	s := string(b)
+	i := strings.Index(s, "AllowEnv:")
+	if i < 0 {
+		return nil, errors.New("no AllowEnv")
+	}
+	rest := s[i:]
+	j := strings.Index(rest, "}")
+	if j < 0 {
+		return nil, errors.New("AllowEnv list not terminated")
+	}
+	rest = rest[:j]
+	var names []string
+	// Quoted strings sit at the odd positions of a split on quotes.
+	for k, f := range strings.Split(rest, `"`) {
+		if k%2 == 1 {
+			names = append(names, f)
+		}
+	}
+	return names, nil
+}
+
+// diffHSDEnvTable lists every way table differs from the hsd checkout
+// at src, one problem per entry. Empty means equal.
+func diffHSDEnvTable(src string, table map[string][]string) []string {
+	var out []string
+	for h, d := range hsdDrivers {
+		got, err := hsdAllowEnv(src, d)
+		if err != nil {
+			out = append(out, h+": "+err.Error())
+			continue
+		}
+		have := map[string]bool{}
+		for _, e := range got {
+			have[e] = true
+		}
+		want := map[string]bool{}
+		for _, e := range table[h] {
+			want[e] = true
+			if !have[e] {
+				out = append(out, h+": pod allows "+e+", hsd does not")
+			}
+		}
+		for _, e := range got {
+			if !want[e] {
+				out = append(out, h+": hsd allows "+e+", pod does not")
+			}
+		}
+	}
+	return out
+}
+
 // The table must equal hsd's per-driver AllowEnv lists. Needs an hsd
-// checkout; skipped without one.
+// checkout; skipped without one. A set but unusable checkout fails.
 func TestSecretEnvTableMatchesHSD(t *testing.T) {
 	src := os.Getenv("POD_HSD_SRC")
 	if src == "" {
 		t.Skip("POD_HSD_SRC not set")
 	}
-	dirs := map[string]string{"claude": "claudecode", "codex": "codex", "opencode": "opencode", "pi": "pi"}
-	for h, d := range dirs {
-		b, err := os.ReadFile(filepath.Join(src, "internal", "driver", d, "cred.go"))
-		if err != nil {
-			t.Fatal(err)
+	for _, p := range diffHSDEnvTable(src, runtime.HarnessSecretEnv) {
+		t.Error(p)
+	}
+}
+
+func writeDriver(t *testing.T, src, dir, body string) {
+	t.Helper()
+	d := filepath.Join(src, "internal", "driver", dir)
+	if err := os.MkdirAll(d, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d, "cred.go"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDiffHSDEnvTable(t *testing.T) {
+	table := map[string][]string{
+		"claude":   {"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"},
+		"codex":    {"OPENAI_API_KEY"},
+		"opencode": {"OPENCODE_API_KEY"},
+		"pi":       {"GROQ_API_KEY"},
+	}
+	build := func(t *testing.T, mut func(m map[string]string)) string {
+		src := t.TempDir()
+		m := map[string]string{
+			"claudecode": "x := Spec{\n AllowEnv: []string{\"CLAUDE_CODE_OAUTH_TOKEN\", \"ANTHROPIC_API_KEY\"},\n}\n",
+			"codex":      "x := Spec{\n AllowEnv:  []string{\"OPENAI_API_KEY\"},\n}\n",
+			"opencode":   "x := Spec{\n AllowEnv: []string{\"OPENCODE_API_KEY\"},\n}\n",
+			"pi":         "x := Spec{\n AllowEnv: []string{\"GROQ_API_KEY\"},\n}\n",
 		}
-		i := strings.Index(string(b), "AllowEnv:")
-		if i < 0 {
-			t.Fatalf("%s: no AllowEnv", h)
-		}
-		rest := string(b)[i:]
-		rest = rest[:strings.Index(rest, "}")]
-		for _, e := range runtime.HarnessSecretEnv[h] {
-			if !strings.Contains(rest, `"`+e+`"`) {
-				t.Errorf("%s: pod allows %s, hsd does not", h, e)
+		mut(m)
+		for d, body := range m {
+			if body != "" {
+				writeDriver(t, src, d, body)
 			}
 		}
-		if got := strings.Count(rest, `"`); got != 2*len(runtime.HarnessSecretEnv[h]) {
-			t.Errorf("%s: hsd declares %d names, pod %d", h, got/2, len(runtime.HarnessSecretEnv[h]))
-		}
+		return src
+	}
+	for name, tc := range map[string]struct {
+		mut  func(m map[string]string)
+		want string // substring of a problem; empty = no problems
+	}{
+		"equal":        {func(m map[string]string) {}, ""},
+		"hsd extra":    {func(m map[string]string) { m["codex"] = "AllowEnv: []string{\"OPENAI_API_KEY\", \"CODEX_API_KEY\"}}" }, "hsd allows CODEX_API_KEY"},
+		"hsd missing":  {func(m map[string]string) { m["claudecode"] = "AllowEnv: []string{\"ANTHROPIC_API_KEY\"}}" }, "pod allows CLAUDE_CODE_OAUTH_TOKEN"},
+		"no AllowEnv":  {func(m map[string]string) { m["pi"] = "package pi\n" }, "pi: no AllowEnv"},
+		"unterminated": {func(m map[string]string) { m["pi"] = "AllowEnv: []string{\"GROQ_API_KEY\"" }, "not terminated"},
+		"dir renamed":  {func(m map[string]string) { m["opencode"] = "" }, "opencode:"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := diffHSDEnvTable(build(t, tc.mut), table)
+			if tc.want == "" {
+				if len(got) != 0 {
+					t.Fatalf("problems on equal tables: %v", got)
+				}
+				return
+			}
+			if !strings.Contains(strings.Join(got, "\n"), tc.want) {
+				t.Fatalf("problems %v lack %q", got, tc.want)
+			}
+		})
+	}
+	if got := diffHSDEnvTable(filepath.Join(t.TempDir(), "absent"), table); len(got) != len(hsdDrivers) {
+		t.Fatalf("absent checkout: %v", got)
 	}
 }
 
