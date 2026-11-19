@@ -625,7 +625,7 @@ func TestDevcontainerSupervisorReusesRunningContainer(t *testing.T) {
 	if _, err := e.svc.Start(context.Background(), dcSup(), c, supSpec()); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(c.Joined(), "docker run") || strings.Contains(c.Joined(), "docker start") {
+	if strings.Contains(c.Joined(), "docker run") || strings.Contains(c.Joined(), "docker start") || strings.Contains(c.Joined(), "-prep") {
 		t.Errorf("running container must be reused:\n%s", c.Joined())
 	}
 }
@@ -638,8 +638,8 @@ func TestDevcontainerSupervisorStartsStoppedContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(c.Joined(), "docker start pod-alpha-hsd") ||
-		strings.Contains(c.Joined(), "docker run") {
-		t.Errorf("want docker start only:\n%s", c.Joined())
+		strings.Contains(c.Joined(), "docker run -d") {
+		t.Errorf("want docker start only (no new container):\n%s", c.Joined())
 	}
 }
 

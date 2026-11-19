@@ -68,6 +68,9 @@ func (d devcontainer) ensureSupervisorContainer(
 		if strings.TrimSpace(out) == "true" {
 			return nil
 		}
+		if err := d.prepareHomes(ctx, conn, name); err != nil {
+			return err
+		}
 		if _, stderr, err := conn.Exec(ctx, "docker start "+name); err != nil {
 			return fmt.Errorf("start container %s: %w %s", name, err,
 				strings.TrimSpace(stderr))
@@ -75,6 +78,9 @@ func (d devcontainer) ensureSupervisorContainer(
 		return nil
 	}
 
+	if err := d.prepareHomes(ctx, conn, name); err != nil {
+		return err
+	}
 	run := "docker run -d --init --user 0:0 --cap-drop ALL"
 	for _, c := range supervisorCaps {
 		run += " --cap-add " + c
@@ -85,7 +91,7 @@ func (d devcontainer) ensureSupervisorContainer(
 		" --label pod.supervisor=1" +
 		" -v " + StateVolumePrefix + name + ":/var/lib/hsd"
 	for _, tool := range sortedTools() {
-		run += " -v " + VolumePrefix + tool + ":" + harnessHome[tool]
+		run += " -v " + d.volumePrefix() + tool + ":" + harnessHome[tool]
 	}
 	if spec.Workdir != "" {
 		run += " -v " + Word(spec.Workdir+":"+spec.Workdir)
@@ -95,17 +101,62 @@ func (d devcontainer) ensureSupervisorContainer(
 		return fmt.Errorf("create container %s: %w %s", name, err,
 			strings.TrimSpace(stderr))
 	}
-	// Volumes filled by an earlier image belong to uid 1000.
+	return nil
+}
+
+// HomeVolumes is the per-harness home volume name for a prefix.
+func homeVolume(prefix, tool string) string { return prefix + tool }
+
+func (d devcontainer) volumePrefix() string {
+	if d.cfg.VolumePrefix != "" {
+		return d.cfg.VolumePrefix
+	}
+	return VolumePrefix
+}
+
+// prepareHomes makes every harness home volume root owned by the
+// harness uid and 0700 BEFORE the supervisor starts: hsd binds the
+// home at launch and refuses a home it cannot own, so the volume must
+// be right first (and a fresh volume is root-owned). It runs a
+// one-shot container off the harness image with only CHOWN, FOWNER and
+// DAC_OVERRIDE, no network, mounting just the home volumes. It only
+// changes owner and mode: contents are never deleted or rewritten, and
+// a volume that is already right is left as it is (idempotent).
+func (d devcontainer) prepareHomes(
+	ctx context.Context, conn domain.Connector, name string,
+) error {
+	prep := name + "-prep"
+	// A crashed earlier prep may still hold the name.
+	_, _, _ = conn.Exec(ctx, "docker rm -f "+prep)
 	var homes []string
+	run := "docker run --rm --name " + prep +
+		" --user 0:0 --network none --cap-drop ALL" +
+		" --cap-add CHOWN --cap-add FOWNER --cap-add DAC_OVERRIDE" +
+		" --security-opt no-new-privileges --entrypoint sh"
 	for _, tool := range sortedTools() {
+		run += " -v " + homeVolume(d.volumePrefix(), tool) + ":" + harnessHome[tool]
 		homes = append(homes, harnessHome[tool])
 	}
-	if _, stderr, err := conn.Exec(ctx, "docker exec "+name+" chown -R "+
-		harnessUID+":"+harnessUID+" "+strings.Join(homes, " ")); err != nil {
-		return fmt.Errorf("chown harness homes in %s: %w %s", name, err,
+	list := strings.Join(homes, " ")
+	script := "chown -R " + harnessUID + ":" + harnessUID + " " + list +
+		" && chmod 0700 " + list
+	run += " " + Word(d.cfg.Image) + " -c " + Quote(script)
+	if _, stderr, err := conn.Exec(ctx, run); err != nil {
+		return fmt.Errorf("prepare harness homes for %s: %w %s", name, err,
 			strings.TrimSpace(stderr))
 	}
 	return nil
+}
+
+// SecretExec runs script as root (the supervisor user) in the
+// supervisor container; the harness account is uid 1001 and has no
+// path to /var/lib/hsd.
+func (devcontainer) SecretExec(spec SupervisorSpec, stdin bool, script string) string {
+	flags := " "
+	if stdin {
+		flags = " -i "
+	}
+	return "docker exec" + flags + "-u 0:0 " + spec.Name() + " sh -c " + Quote(script)
 }
 
 func (devcontainer) supervisorTarget(name string) SupervisorTarget {

@@ -82,6 +82,10 @@ type DevcontainerConfig struct {
 	// HSDSrc is the hsd source checkout on the pod host, passed to
 	// the build as the named context "hsd". Required to build.
 	HSDSrc string
+	// VolumePrefix prefixes the per-harness home volumes. Empty means
+	// VolumePrefix ("pod-harness-"). Tests set a test-only prefix so
+	// they never touch an operator's real harness volumes.
+	VolumePrefix string
 }
 
 // DefaultHarnessImage is pod-harness:<12 hex of the Dockerfile

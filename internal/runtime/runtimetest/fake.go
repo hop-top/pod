@@ -25,8 +25,13 @@ type Conn struct {
 	mu    sync.Mutex
 	Rules []Rule
 	SSH   *domain.SSHConfig
-	// Calls records every command passed to Exec, in order.
+	// Calls records every command passed to Exec or ExecStdin, in
+	// order.
 	Calls []string
+	// Stdins records what ExecStdin read, in order, paired with
+	// the command in StdinCalls.
+	Stdins     []string
+	StdinCalls []string
 }
 
 // Rule maps a command substring to a Reply.
@@ -48,6 +53,19 @@ func (c *Conn) Exec(
 		}
 	}
 	return "", "", nil
+}
+
+// ExecStdin records cmd and the stdin it was given, then returns
+// the scripted reply like Exec.
+func (c *Conn) ExecStdin(
+	ctx context.Context, cmd string, stdin io.Reader,
+) (string, string, error) {
+	b, _ := io.ReadAll(stdin)
+	c.mu.Lock()
+	c.Stdins = append(c.Stdins, string(b))
+	c.StdinCalls = append(c.StdinCalls, cmd)
+	c.mu.Unlock()
+	return c.Exec(ctx, cmd)
 }
 
 func (c *Conn) Upload(context.Context, string, string) error   { return nil }

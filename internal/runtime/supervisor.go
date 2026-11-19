@@ -49,6 +49,10 @@ type SupervisorSpec struct {
 	// run the supervisor and the harness as the same user, passing
 	// hsd's --insecure-same-user. Ignored by isolated runtimes.
 	InsecureSameUser bool
+	// Secrets are the declared harness secrets to provision into the
+	// sandbox (write-if-absent) before the supervisor is trusted with
+	// sessions. Only sources and paths live here, never values.
+	Secrets []DeclaredSecret
 }
 
 // Name is the sandbox name (container, tmux session): pod-<pod>-hsd.
@@ -263,6 +267,9 @@ func (s *SupervisorService) Start(
 		return zero, errors.New(
 			"the supervisor endpoint is bridged over SSH: this pod has no SSH transport")
 	}
+	if err := validateDeclared(spec.Secrets); err != nil {
+		return zero, err
+	}
 	name := spec.Name()
 	dir, err := s.localDir(name)
 	if err != nil {
@@ -314,6 +321,10 @@ func (s *SupervisorService) Start(
 		return fail(err)
 	}
 	if err := s.waitReady(ctx, conn, rt.Name(), t); err != nil {
+		return fail(err)
+	}
+
+	if err := s.provisionDeclared(ctx, rt, conn, spec); err != nil {
 		return fail(err)
 	}
 
