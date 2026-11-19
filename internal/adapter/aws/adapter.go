@@ -2,6 +2,7 @@ package aws
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -106,6 +107,7 @@ func (a *Adapter) Create(
 		"--image-id", imageID,
 		"--instance-type", instanceType,
 		"--count", "1",
+		"--output", "json",
 	}
 
 	// Add region if provided.
@@ -118,8 +120,10 @@ func (a *Adapter) Create(
 		return nil, nil, fmt.Errorf("aws create: %w\nstderr: %s", err, stderr)
 	}
 
-	// Simplified ID parsing from JSON output.
 	id := parseInstanceID(stdout)
+	if id == "" {
+		return nil, nil, fmt.Errorf("aws create: no instance id in run-instances output: %q", stdout)
+	}
 
 	now := time.Now().UTC()
 	pod := &poddomain.Pod{
@@ -202,7 +206,16 @@ func (a *Adapter) Connect(ctx context.Context, id string) (poddomain.Connector, 
 	return conn, nil
 }
 
+// parseInstanceID extracts Instances[0].InstanceId from
+// `aws ec2 run-instances --output json`; "" when absent.
 func parseInstanceID(stdout string) string {
-	// Implementation to extract InstanceId from aws-cli JSON output.
-	return ""
+	var out struct {
+		Instances []struct {
+			InstanceID string `json:"InstanceId"`
+		} `json:"Instances"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &out); err != nil || len(out.Instances) == 0 {
+		return ""
+	}
+	return out.Instances[0].InstanceID
 }
