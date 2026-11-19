@@ -724,3 +724,27 @@ func TestDevcontainerBuildNeedsHSDSource(t *testing.T) {
 		t.Errorf("Available: ok=%v why=%q", ok, why)
 	}
 }
+
+// Docker re-applies the image directory's mode to an EMPTY volume at
+// every container creation, so the harness home mount points must be
+// 0700 in the image: a fresh (empty) home volume would otherwise come
+// up 0755 and a prep chmod could not stick.
+func TestHarnessImageHomesAre0700(t *testing.T) {
+	df := runtime.HarnessDockerfile()
+	for _, home := range []string{
+		"/home/pod/.claude", "/home/pod/.codex", "/home/pod/.pi",
+		"/home/pod/.local/share/opencode",
+	} {
+		ok := false
+		for _, line := range strings.Split(strings.ReplaceAll(df, "\\\n", " "), "\n") {
+			if strings.Contains(line, "install -d -m 0700 -o pod -g pod") &&
+				strings.Contains(line, " "+home+" ") || strings.HasSuffix(strings.TrimSpace(line), " "+home) &&
+				strings.Contains(line, "install -d -m 0700 -o pod -g pod") {
+				ok = true
+			}
+		}
+		if !ok {
+			t.Errorf("home %s not created 0700 owned by pod", home)
+		}
+	}
+}

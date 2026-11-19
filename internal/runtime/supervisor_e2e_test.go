@@ -43,6 +43,17 @@ func (h sshHost) Exec(ctx context.Context, cmd string) (string, string, error) {
 	return out.String(), errb.String(), err
 }
 
+// ExecStdin streams stdin to the remote command, like the production
+// SSH path, with the same PATH fix-up as Exec.
+func (h sshHost) ExecStdin(ctx context.Context, cmd string, stdin io.Reader) (string, string, error) {
+	var out, errb bytes.Buffer
+	c := exec.CommandContext(ctx, "ssh", "-T", "-o", "BatchMode=yes", h.target,
+		"export PATH="+h.path+":$PATH; "+cmd)
+	c.Stdin, c.Stdout, c.Stderr = stdin, &out, &errb
+	err := c.Run()
+	return out.String(), errb.String(), err
+}
+
 func (h sshHost) Upload(context.Context, string, string) error { return fmt.Errorf("unused") }
 
 func (h sshHost) Download(ctx context.Context, remote, local string) error {
@@ -86,16 +97,30 @@ func TestSupervisorE2E(t *testing.T) {
 		RegistryPath: regPath,
 		Note:         func(f string, a ...any) { t.Logf(f, a...) },
 	})
+	// Test-only home volumes: the operator's real pod-harness-* volumes
+	// are never mounted, chowned or removed here.
+	const volPrefix = "pod-sup-test-harness-"
 	rt := runtime.NewDevcontainer(runtime.DevcontainerConfig{
-		Image: image, AllowBuild: true, HSDSrc: src,
+		Image: image, AllowBuild: true, HSDSrc: src, VolumePrefix: volPrefix,
 	})
-	spec := runtime.SupervisorSpec{Pod: "sup-test-e2e"}
+	const fake = "pod-sup-test-FAKE-secret-value-0001"
+	secFile := filepath.Join(dir, "fake-secret")
+	if err := os.WriteFile(secFile, []byte(fake+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	spec := runtime.SupervisorSpec{Pod: "sup-test-e2e", Secrets: []runtime.DeclaredSecret{{
+		Harness: "claude", Env: "CLAUDE_CODE_OAUTH_TOKEN",
+		Source: runtime.SecretSource{Kind: runtime.SourceFile, Ref: secFile},
+	}}}
 	name := spec.Name() // pod-sup-test-e2e-hsd
 
 	// Only ever touch what this test creates, by exact name.
 	cleanup := func() {
-		_, _, _ = h.Exec(ctx, "docker rm -f "+name)
+		_, _, _ = h.Exec(ctx, "docker rm -f "+name+" "+name+"-prep")
 		_, _, _ = h.Exec(ctx, "docker volume rm "+runtime.StateVolumePrefix+name)
+		for _, tool := range []string{"claude", "codex", "opencode", "pi"} {
+			_, _, _ = h.Exec(ctx, "docker volume rm "+volPrefix+tool)
+		}
 	}
 	cleanup()
 	defer cleanup()
@@ -159,6 +184,46 @@ func TestSupervisorE2E(t *testing.T) {
 		t.Error("harness uid can list /var/lib/hsd")
 	}
 
+	// declared secret: 0600 root-owned in a 0700 root-owned dir under the
+	// state volume, unreadable by the harness uid, value in no log
+	secPath := runtime.SecretPath("claude", "CLAUDE_CODE_OAUTH_TOKEN")
+	if out, _, err := h.Exec(ctx, "docker exec "+name+" stat -c '%a %u:%g %F' /var/lib/hsd/secrets /var/lib/hsd/secrets/claude "+secPath); err != nil ||
+		strings.TrimSpace(out) != "700 0:0 directory\n700 0:0 directory\n600 0:0 regular file" {
+		t.Errorf("secret layout: %v\n%s", err, out)
+	}
+	if out, _, err := h.Exec(ctx, "docker exec -u 0:0 "+name+" cat "+secPath); err != nil || strings.TrimSpace(out) != fake {
+		t.Errorf("secret content mismatch: %v", err)
+	}
+	if _, _, err := h.Exec(ctx, "docker exec --user 1001 "+name+" cat "+secPath); err == nil {
+		t.Error("harness uid can read the declared secret")
+	}
+	if out, _, _ := h.Exec(ctx, "docker logs "+name+" 2>&1"); strings.Contains(out, fake) {
+		t.Error("secret value in the container log")
+	}
+	// harness homes: volume roots owned by 1001, mode 0700, before hsd serve
+	for _, home := range []string{"/home/pod/.claude", "/home/pod/.codex", "/home/pod/.local/share/opencode", "/home/pod/.pi"} {
+		if out, _, err := h.Exec(ctx, "docker exec "+name+" stat -c '%u:%g %a' "+home); err != nil || strings.TrimSpace(out) != "1001:1001 700" {
+			t.Errorf("home %s: %v %q", home, err, out)
+		}
+	}
+	// write-if-absent: a second provision leaves the file as it is; a marker survives
+	// as the harness uid: the root supervisor has no DAC_OVERRIDE
+	if _, _, err := h.Exec(ctx, "docker exec -u 1001 "+name+" touch /home/pod/.claude/pod-sup-test-marker"); err != nil {
+		t.Fatalf("marker: %v", err)
+	}
+	if wrote, err := runtime.ProvisionSecret(ctx, rt, h, spec, "claude", "CLAUDE_CODE_OAUTH_TOKEN", []byte("different-value-12345"), false); err != nil || wrote {
+		t.Errorf("re-provision wrote=%v err=%v", wrote, err)
+	}
+	if out, _, _ := h.Exec(ctx, "docker exec -u 0:0 "+name+" cat "+secPath); strings.TrimSpace(out) != fake {
+		t.Error("existing secret overwritten without rotate")
+	}
+	if wrote, err := runtime.ProvisionSecret(ctx, rt, h, spec, "claude", "CLAUDE_CODE_OAUTH_TOKEN", []byte("rotated-value-12345"), true); err != nil || !wrote {
+		t.Errorf("rotate wrote=%v err=%v", wrote, err)
+	}
+	if out, _, _ := h.Exec(ctx, "docker exec -u 0:0 "+name+" cat "+secPath); strings.TrimSpace(out) != "rotated-value-12345" {
+		t.Error("rotate did not replace")
+	}
+
 	// a second concurrent connection works and leaves no ssh behind
 	if c := get("/ready", ""); c != 200 {
 		t.Errorf("second /ready = %d", c)
@@ -187,6 +252,19 @@ func TestSupervisorE2E(t *testing.T) {
 	}
 	if out, _, _ := h.Exec(ctx, "docker inspect --format '{{.State.Running}}' "+name); strings.TrimSpace(out) == "true" {
 		t.Error("container still running")
+	}
+	// restart: prep runs again, volume contents (marker) and the secret survive
+	if _, err := svc.Start(ctx, rt, h, spec); err != nil {
+		t.Fatalf("restart: %v", err)
+	}
+	if out, _, err := h.Exec(ctx, "docker exec -u 1001 "+name+" ls /home/pod/.claude/pod-sup-test-marker"); err != nil {
+		t.Errorf("home content wiped by prep: %v %s", err, out)
+	}
+	if out, _, _ := h.Exec(ctx, "docker exec "+name+" stat -c '%u:%g %a' /home/pod/.claude"); strings.TrimSpace(out) != "1001:1001 700" {
+		t.Errorf("home after restart: %q", out)
+	}
+	if err := svc.Stop(ctx, rt, h, spec); err != nil {
+		t.Fatalf("second Stop: %v", err)
 	}
 	if out, _, _ := h.Exec(ctx, "ls $HOME/.pod/supervisor/"+name+" 2>/dev/null"); strings.TrimSpace(out) != "" {
 		t.Errorf("pod host scratch dir survived stop: %s", out)

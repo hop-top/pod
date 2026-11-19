@@ -57,14 +57,19 @@ RUN npm install -g --no-audit --no-fund \
 # The base image's `node` user is replaced so the name matches the
 # runtime's volume mounts. `install -d -o` only chowns the last
 # component, so list every dir harnesses write under (opencode needs
-# .local/state, .cache, .config).
+# .local/state, .cache, .config). The harness home mount points are
+# 0700: Docker re-applies the image directory's mode to an empty
+# volume each time a container is created, so a fresh home volume must
+# come up 0700 (pod also chowns/chmods non-empty ones before the
+# supervisor starts).
 RUN userdel -r node \
  && useradd -m -u 1001 -s /bin/bash pod \
  && install -d -o pod -g pod \
-      /home/pod/.claude /home/pod/.codex /home/pod/.pi \
       /home/pod/.local /home/pod/.local/share /home/pod/.local/state \
-      /home/pod/.local/share/opencode /home/pod/.cache /home/pod/.config \
-      /home/pod/work \
+      /home/pod/.cache /home/pod/.config /home/pod/work \
+ && install -d -m 0700 -o pod -g pod \
+      /home/pod/.claude /home/pod/.codex /home/pod/.pi \
+      /home/pod/.local/share/opencode \
  && install -d -m 0700 -o root -g root /var/lib/hsd \
  && install -d -m 0755 -o root -g root /run/hsd
 
