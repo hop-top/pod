@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 
+	"hop.top/kit/go/console/output"
 	kitdomain "hop.top/kit/go/runtime/domain"
 	"hop.top/pod/internal/domain"
+	"hop.top/pod/internal/runtime"
 	"hop.top/pod/internal/ssh"
 )
 
@@ -39,6 +41,19 @@ type Service struct {
 	// display. It writes to stderr so a --format json consumer
 	// parsing stdout is unaffected. Nil silences the notes.
 	Note func(format string, args ...any)
+	// Runtimes is where on the pod a harness can run. Defaults to
+	// runtime.Default().
+	Runtimes *runtime.Registry
+	// DefaultRuntime is the configured runtime (launch.runtime);
+	// empty or "auto" auto-selects. LaunchOptions.Runtime wins.
+	DefaultRuntime string
+	// Connect opens the transport to a pod for pod-side launches.
+	Connect func(
+		ctx context.Context, pod *domain.Pod,
+	) (domain.Connector, error)
+	// Report receives the result of a pod-side launch. Nil drops
+	// it.
+	Report func(Report)
 }
 
 // NewService creates a fully wired launch service.
@@ -59,6 +74,7 @@ func NewService(
 		Runner:    runner,
 		SSHConfig: sshCfg,
 		Forwarder: forwarder,
+		Runtimes:  runtime.Default(),
 	}
 }
 
@@ -78,6 +94,15 @@ func (s *Service) Launch(
 	// a view fail on a pod that is simply serving nothing.
 	if tool.Type == Viewer {
 		return s.launchViewer(ctx, tool, opts)
+	}
+
+	if err := checkLaunchFlags(tool, opts); err != nil {
+		return err
+	}
+
+	// A harness runs ON the pod unless --local says otherwise.
+	if tool.Type == LocalAgent && tool.Harness && !opts.Local {
+		return s.launchRemote(ctx, tool, opts)
 	}
 
 	target, err := s.Resolver.Resolve(
@@ -120,6 +145,79 @@ func (s *Service) Launch(
 			tool.Type,
 		)
 	}
+}
+
+// checkLaunchFlags rejects flag combinations with no meaning.
+func checkLaunchFlags(tool ToolConfig, opts LaunchOptions) error {
+	if opts.Runtime == "" {
+		return nil
+	}
+	if opts.Local {
+		return &output.Error{
+			Code:         output.CodeUsage,
+			Message:      "--runtime and --local conflict: --local runs on this machine, --runtime picks a place on the pod",
+			SuggestedFix: "drop one of the two",
+			ExitCode:     2,
+		}
+	}
+	if tool.Type != LocalAgent || !tool.Harness {
+		return &output.Error{
+			Code: output.CodeUsage,
+			Message: fmt.Sprintf(
+				"--runtime applies to agent harnesses, not %q", tool.Name),
+			SuggestedFix: "drop --runtime",
+			ExitCode:     2,
+		}
+	}
+	return nil
+}
+
+// launchRemote runs a harness on the pod through a runtime.
+func (s *Service) launchRemote(
+	ctx context.Context,
+	tool ToolConfig,
+	opts LaunchOptions,
+) error {
+	podName := opts.PodName
+	if opts.ModelName != "" {
+		// --model only locates the pod; no model env crosses to
+		// the pod (the harness logs in there on its own).
+		target, err := s.Resolver.Resolve(ctx, podName, opts.ModelName)
+		if err != nil {
+			return err
+		}
+		podName = target.PodName
+	}
+	pod, err := s.viewerPod(ctx, podName)
+	if err != nil {
+		return err
+	}
+
+	l := &RemoteAgentLauncher{
+		Runtimes:       s.Runtimes,
+		Runner:         s.Runner,
+		DefaultRuntime: s.DefaultRuntime,
+		Note:           s.Note,
+	}
+	if !opts.DryRun {
+		if s.Connect == nil {
+			return fmt.Errorf(
+				"pod transport not configured for pod %q", pod.Name)
+		}
+		conn, err := s.Connect(ctx, pod)
+		if err != nil {
+			return err
+		}
+		l.Conn = conn
+	}
+	rep, err := l.Launch(ctx, pod, tool, opts)
+	if err != nil {
+		return err
+	}
+	if s.Report != nil {
+		s.Report(rep)
+	}
+	return nil
 }
 
 // launchViewer resolves the target pod and opens a view onto it.

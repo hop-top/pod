@@ -67,29 +67,32 @@ func (r *Registry) registerBuiltins() {
 	// Local agents — port-forward + env + spawn.
 	agents := []ToolConfig{
 		{
-			Name:   "claude",
-			Type:   LocalAgent,
-			Binary: "claude",
-			Ports:  []int{8741},
+			Name:    "claude",
+			Type:    LocalAgent,
+			Harness: true,
+			Binary:  "claude",
+			Ports:   []int{8741},
 			EnvVars: map[string]string{
 				"OPENAI_BASE_URL": "http://localhost:{{port}}/v1",
 				"OPENAI_API_KEY":  "{{api_key}}",
 			},
 		},
 		{
-			Name:   "codex",
-			Type:   LocalAgent,
-			Binary: "codex",
-			Ports:  []int{8741},
+			Name:    "codex",
+			Type:    LocalAgent,
+			Harness: true,
+			Binary:  "codex",
+			Ports:   []int{8741},
 			EnvVars: map[string]string{
 				"OPENAI_BASE_URL": "http://localhost:{{port}}/v1",
 				"OPENAI_API_KEY":  "{{api_key}}",
 			},
 		},
 		{
-			Name:   "aider",
-			Type:   LocalAgent,
-			Binary: "aider",
+			Name:    "aider",
+			Type:    LocalAgent,
+			Harness: true,
+			Binary:  "aider",
 			DefaultArgs: []string{
 				"--openai-api-base",
 				"http://localhost:{{port}}/v1",
@@ -100,10 +103,22 @@ func (r *Registry) registerBuiltins() {
 			},
 		},
 		{
-			Name:   "opencode",
-			Type:   LocalAgent,
-			Binary: "opencode",
-			Ports:  []int{8741},
+			Name:    "opencode",
+			Type:    LocalAgent,
+			Harness: true,
+			Binary:  "opencode",
+			Ports:   []int{8741},
+			EnvVars: map[string]string{
+				"OPENAI_BASE_URL": "http://localhost:{{port}}/v1",
+				"OPENAI_API_KEY":  "{{api_key}}",
+			},
+		},
+		{
+			Name:    "pi",
+			Type:    LocalAgent,
+			Harness: true,
+			Binary:  "pi",
+			Ports:   []int{8741},
 			EnvVars: map[string]string{
 				"OPENAI_BASE_URL": "http://localhost:{{port}}/v1",
 				"OPENAI_API_KEY":  "{{api_key}}",

@@ -171,6 +171,10 @@ func (m *TmuxManager) Kill(
 	return err
 }
 
+// BaseArgs returns the common SSH flags for cfg, for callers
+// outside this package that build their own ssh invocations.
+func BaseArgs(cfg *domain.SSHConfig) []string { return sshBaseArgs(cfg) }
+
 // sshBaseArgs builds common SSH flags for non-interactive
 // commands.
 func sshBaseArgs(cfg *domain.SSHConfig) []string {

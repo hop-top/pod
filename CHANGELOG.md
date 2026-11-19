@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Session supervisor seam (`internal/runtime`): start the hsd
+  supervisor in a devcontainer (devvm wired, unverified; host only
+  with an explicit insecure flag), wait for ready, mint a token to a
+  0600 file, forward its socket over SSH to a 0600 local socket and
+  publish/remove a hop service-registry entry (`internal/svcreg`).
+  See [docs/pod/supervisor.md](docs/pod/supervisor.md).
+- Harness image: supervisor binary, harness account uid 1001, root-only
+  `/var/lib/hsd`; `POD_HSD_SRC` points the image build at an hsd
+  checkout on the pod host.
+
 - `--note|-n` flag on every state-changing pod subcommand
   (`create`, `destroy`, `stop`, `start`). The value is plumbed
   into ctx via `policy.ContextAttrsKey` so the runtime policy

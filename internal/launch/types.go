@@ -36,6 +36,10 @@ type ToolConfig struct {
 	DefaultArgs []string
 	Ports       []int
 	EnvVars     map[string]string // template placeholders
+	// Harness marks an agent harness (claude, codex, ...) that
+	// runs on the pod by default and locally only under --local.
+	// A LocalAgent without it (ibr) always runs locally.
+	Harness bool
 }
 
 // LaunchOptions captures user intent for a launch command.
@@ -46,6 +50,30 @@ type LaunchOptions struct {
 	DryRun    bool
 	ExtraArgs []string // passthrough after --
 	Viewer    ViewerOptions
+	// Local runs a harness on this machine (port forward + env +
+	// local spawn) instead of on the pod.
+	Local bool
+	// Runtime forces the pod-side runtime by name. Empty falls
+	// back to Service.DefaultRuntime, then auto-selection.
+	Runtime string
+	// Attach connects the user's terminal to the harness session
+	// after it starts. False prints how to attach instead.
+	Attach bool
+}
+
+// Report describes a pod-side launch. It is the --format json
+// document of `pod launch <harness>`.
+type Report struct {
+	Pod      string   `json:"pod"`
+	Tool     string   `json:"tool"`
+	Runtime  string   `json:"runtime"`
+	Session  string   `json:"session"`
+	Reused   bool     `json:"reused"`
+	Attached bool     `json:"attached"`
+	Attach   string   `json:"attach"`
+	View     string   `json:"view"`
+	DryRun   bool     `json:"dry_run"`
+	Steps    []string `json:"steps,omitempty"`
 }
 
 // ViewerOptions carries the viewer-only flags. They are inert for

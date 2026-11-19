@@ -35,6 +35,7 @@ All keys, their types, and defaults:
 | `pod.name.dict` | string | `docker`  | Dictionary for name generation |
 | `pod.name.fmt`  | string | `%name%`  | Name format template           |
 | `launch.tool`   | string | `-`       | Default tool for `pod launch`  |
+| `launch.runtime` | string | `auto`   | Pod-side runtime for `pod launch` agents |
 | `vllm.build`    | string | `release` | vLLM build variant             |
 | `env.sync`      | bool   | `false`   | Sync env vars to remote pod    |
 | `computer-use.enabled` | bool | `false` | Computer-use on for new pods |
@@ -50,6 +51,7 @@ pod:
     fmt: "%name%"
 launch:
   tool: "-"
+  runtime: auto
 vllm:
   build: release
 env:

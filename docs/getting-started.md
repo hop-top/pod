@@ -113,10 +113,21 @@ multi-model setups.
 
 ## Launch a coding tool
 
-Connect Claude Code to your running model:
+Run Claude Code on the pod:
 
 ```bash
-pod launch claude --model Qwen/Qwen2.5-Coder-32B-Instruct
+pod launch claude
+```
+
+The agent runs in a tmux session on the pod and your terminal
+attaches. Install it on the pod first and log in there with its own
+flow; pod never carries tokens. Run the same command again to
+reattach.
+
+To run the agent on your machine against your self-hosted model:
+
+```bash
+pod launch claude --local --model Qwen/Qwen2.5-Coder-32B-Instruct
 ```
 
 Pod forwards the local port and sets `OPENAI_API_BASE` and

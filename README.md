@@ -109,9 +109,20 @@ pod create my-gpu-server --provider aws --cpu 4 --ram 16 --disk 100 --gpu A100
 # Serve a model
 pod model serve Qwen2.5-Coder-32B
 
-# Launch an agent tool
-pod launch claude --model Qwen2.5-Coder-32B
+# Run an agent on the pod (log in once on the pod, with the agent's own flow)
+pod launch claude
+
+# Run it on this machine against the pod's model instead
+pod launch claude --local --model Qwen2.5-Coder-32B
 ```
+
+`pod launch claude|codex|opencode|aider|pi` starts the agent in a
+tmux session on the pod and attaches your terminal. Re-run to
+reattach; `--detach` prints the attach and view commands. Pod never
+carries tokens: the agent logs in on the pod. The agent binary must
+already be on the pod; a missing one is an error with the fix.
+`--runtime host|devvm|devcontainer` picks where on the pod it runs;
+the default is the best available.
 
 ## Watching an agent work
 
@@ -150,9 +161,10 @@ to; see [configuration](docs/configuration.md) for the other
 `computer-use.*` keys.
 
 `DISPLAY` names an X server on the pod, so only pod-side
-processes can draw on it. `pod launch claude` spawns the agent on
-*your* machine, so it cannot — it prints that limitation rather
-than exporting a `DISPLAY` that would point at your own screen.
+processes can draw on it. `pod launch claude` runs the agent on
+the pod. `pod launch claude --local` spawns it on *your* machine,
+so it cannot draw there — it prints that limitation rather than
+exporting a `DISPLAY` that would point at your own screen.
 
 For the full path end to end — building the showcase image, the pod
 lifecycle, what view-only means, and the honest limits — see the
