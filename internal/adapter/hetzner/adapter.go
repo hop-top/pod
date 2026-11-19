@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"hop.top/pod/internal/adapter/sshconn"
 	poddomain "hop.top/pod/internal/domain"
 )
 
@@ -153,6 +154,9 @@ func (a *Adapter) Destroy(ctx context.Context, id string, opts poddomain.Destroy
 	if err != nil {
 		return fmt.Errorf("hcloud delete: %w\nstderr: %s", err, stderr)
 	}
+	if err := sshconn.ForgetHostKeys("hetzner", id); err != nil {
+		return fmt.Errorf("hetzner: destroyed, but clearing pinned host keys failed: %w", err)
+	}
 	return nil
 }
 
@@ -172,8 +176,35 @@ func (a *Adapter) Stop(ctx context.Context, id string) error {
 	return nil
 }
 
+// Connect resolves the server's public IPv4 through hcloud and
+// returns an SSH connector. Hetzner images, Ubuntu included, log
+// in as `root`; hetzner.ssh_user overrides it and hetzner.ssh_key
+// picks the identity file (default: ssh's own).
 func (a *Adapter) Connect(ctx context.Context, id string) (poddomain.Connector, error) {
-	return nil, nil
+	if err := sshconn.ValidID(id); err != nil {
+		return nil, fmt.Errorf("hcloud connect: %w", err)
+	}
+	ov := poddomain.OverridesFromContext(ctx)
+	stdout, stderr, err := a.run.Run(ctx, "hcloud", "server", "ip", id)
+	if err != nil {
+		return nil, fmt.Errorf("hcloud server ip: %w\nstderr: %s", err, stderr)
+	}
+	host := sshconn.Address(stdout)
+	if host == "" {
+		return nil, fmt.Errorf("hcloud: server %q has no public IPv4", id)
+	}
+	user := sshconn.Str(ov, "hetzner.ssh_user")
+	if user == "" {
+		user = "root"
+	}
+	conn, err := sshconn.New("hetzner", id, poddomain.SSHConfig{
+		Host: host, Port: 22, User: user,
+		KeyPath: sshconn.Str(ov, "hetzner.ssh_key"),
+	}, a.run)
+	if err != nil {
+		return nil, fmt.Errorf("hetzner connect: %w", err)
+	}
+	return conn, nil
 }
 
 func parseServerID(stdout string) string {

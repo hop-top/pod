@@ -198,13 +198,34 @@ func (m *ConfigManager) buildEntry(
 	var b strings.Builder
 	fmt.Fprintf(&b, "Host %s\n", host)
 	fmt.Fprintf(&b, "  HostName %s\n", cfg.Host)
-	fmt.Fprintf(&b, "  User %s\n", cfg.User)
+	if cfg.User != "" {
+		fmt.Fprintf(&b, "  User %s\n", cfg.User)
+	}
 	fmt.Fprintf(&b, "  Port %d\n", port)
 	if cfg.KeyPath != "" {
 		fmt.Fprintf(&b, "  IdentityFile %s\n", cfg.KeyPath)
 	}
-	b.WriteString("  StrictHostKeyChecking no\n")
-	b.WriteString("  UserKnownHostsFile /dev/null")
+	if cfg.ProxyCommand != "" {
+		fmt.Fprintf(&b, "  ProxyCommand %s\n", cfg.ProxyCommand)
+	}
+	if cfg.KnownHostsFile == "" {
+		b.WriteString("  StrictHostKeyChecking no\n")
+		b.WriteString("  UserKnownHostsFile /dev/null")
+		return b.String()
+	}
+	policy := cfg.HostKeyPolicy
+	if policy == "" {
+		policy = "yes"
+	}
+	fmt.Fprintf(&b, "  StrictHostKeyChecking %s\n", policy)
+	if cfg.HostKeyAlias != "" {
+		fmt.Fprintf(&b, "  HostKeyAlias %s\n", cfg.HostKeyAlias)
+	}
+	kh := cfg.KnownHostsFile
+	if strings.ContainsAny(kh, " \t") {
+		kh = `"` + kh + `"`
+	}
+	fmt.Fprintf(&b, "  UserKnownHostsFile %s", kh)
 	return b.String()
 }
 

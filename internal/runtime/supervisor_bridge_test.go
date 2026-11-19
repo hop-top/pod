@@ -4,11 +4,13 @@ package runtime_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -287,5 +289,122 @@ func TestSSHBridgeStartFailsWhenHelperExits(t *testing.T) {
 		&domain.SSHConfig{Host: "h", User: "u"}, local, "cat")
 	if err == nil {
 		t.Fatal("want failure")
+	}
+}
+
+// --- ssh destination and options come from SSHConfig -----------------
+
+func bridgeCfgs() map[string]*domain.SSHConfig {
+	return map[string]*domain.SSHConfig{
+		"pinned cloud": {
+			Host: "203.0.113.7", User: "root", Port: 22, KeyPath: "/k",
+			KnownHostsFile: "/kh/known_hosts", HostKeyPolicy: "accept-new",
+			HostKeyAlias: "hetzner-42",
+		},
+		"alias only": {Host: "devbox"},
+		"proxy": {
+			Host: "run-1", User: "u", ProxyCommand: "openssl s_client -quiet -connect gw:443",
+		},
+	}
+}
+
+// wantArgs is what every ssh pod runs against cfg must carry.
+func wantArgs(cfg *domain.SSHConfig) []string {
+	w := append([]string{}, cfg.HostKeyArgs()...)
+	w = append(w, cfg.ProxyArgs()...)
+	return w
+}
+
+func hasSeq(args, seq []string) bool {
+	for i := 0; i+len(seq) <= len(args); i++ {
+		ok := true
+		for j := range seq {
+			if args[i+j] != seq[j] {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
+}
+
+func TestBridgeSSHArgsUseConfigDerivedOptions(t *testing.T) {
+	for name, cfg := range bridgeCfgs() {
+		args := runtime.BridgeSSHArgs(cfg, "/s/cm", "hsd bridge")
+		n := len(args)
+		if args[n-2] != cfg.Target() || args[n-1] != "hsd bridge" {
+			t.Errorf("%s: destination/command not last: %v", name, args)
+		}
+		for _, pair := range [][]string{cfg.HostKeyArgs(), cfg.ProxyArgs()} {
+			if len(pair) > 0 && !hasSeq(args, pair) {
+				t.Errorf("%s: missing %v in %v", name, pair, args)
+			}
+		}
+		if cfg.KnownHostsFile != "" {
+			for _, bad := range []string{"StrictHostKeyChecking=no", "UserKnownHostsFile=/dev/null"} {
+				if slices.Contains(args, bad) {
+					t.Errorf("%s: lax option %q: %v", name, bad, args)
+				}
+			}
+		}
+		if !hasSeq(args, []string{"-o", "ControlMaster=auto"}) {
+			t.Errorf("%s: no ControlMaster: %v", name, args)
+		}
+	}
+	if a := runtime.BridgeSSHArgs(bridgeCfgs()["alias only"], "/s/cm", "x"); strings.Contains(strings.Join(a, " "), "@") {
+		t.Errorf("alias-only destination must have no user@: %v", a)
+	}
+}
+
+// recordingSSH writes its argv, one per line, to out and then runs
+// its last argument like fakeSSH.
+func recordingSSH(t *testing.T, out string) string {
+	t.Helper()
+	p := filepath.Join(tmpDir(t), "ssh")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + out + "\nfor a; do c=\"$a\"; done\nexec sh -c \"$c\"\n"
+	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestSSHBridgeHelperPassesFullConfigToSSH(t *testing.T) {
+	for name, cfg := range bridgeCfgs() {
+		t.Run(name, func(t *testing.T) {
+			dir := tmpDir(t)
+			rec := filepath.Join(dir, "argv")
+			local := filepath.Join(dir, "hsd.sock")
+			b := runtime.SSHBridge{Exe: os.Args[0], SSHBin: recordingSSH(t, rec)}
+			pid, err := b.Start(context.Background(), cfg, local, "cat")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = b.Stop(pid, local) })
+			if got := roundTrip(t, local, "x"); got != "x" {
+				t.Fatalf("round trip %q", got)
+			}
+			raw, err := os.ReadFile(rec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			argv := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+			for _, pair := range [][]string{cfg.HostKeyArgs(), cfg.ProxyArgs()} {
+				if len(pair) > 0 && !hasSeq(argv, pair) {
+					t.Errorf("helper ssh lacks %v: %v", pair, argv)
+				}
+			}
+			if argv[len(argv)-2] != cfg.Target() {
+				t.Errorf("destination = %q, want %q", argv[len(argv)-2], cfg.Target())
+			}
+			if cfg.Port != 0 && cfg.Port != 22 && !hasSeq(argv, []string{"-p", fmt.Sprint(cfg.Port)}) {
+				t.Errorf("port lost: %v", argv)
+			}
+			if cfg.KeyPath != "" && !hasSeq(argv, []string{"-i", cfg.KeyPath}) {
+				t.Errorf("key lost: %v", argv)
+			}
+		})
 	}
 }

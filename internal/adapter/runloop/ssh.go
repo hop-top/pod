@@ -47,10 +47,11 @@ func SSHProxyCommand(hostURL string) string {
 // It returns the domain SSHConfig pointing at the key file, plus
 // the snippet path Forward rides.
 //
-// The domain struct has no ProxyCommand field, and Runloop SSH is
-// unreachable without one — plain `ssh -p 22 user@host` never
-// touches the TLS gateway. The .conf snippet is the executable
-// form of the documented flow: `ssh -F <keyDir>/<id>.conf <host>`
+// Runloop SSH is unreachable without a ProxyCommand — plain
+// `ssh -p 22 user@host` never touches the TLS gateway — so the
+// returned SSHConfig carries it and every ssh/scp/rsync builder
+// emits it. The .conf snippet is the standalone form of the
+// same flow: `ssh -F <keyDir>/<id>.conf <host>`
 // works as-is, and its contents show any other consumer what to
 // merge into their own config.
 func materializeSSH(
@@ -115,9 +116,10 @@ func materializeSSH(
 		// ssh's own port is inert behind the ProxyCommand — the
 		// TLS gateway carries the traffic — so this is the
 		// protocol default consumers already assume.
-		Port:    22,
-		User:    key.User,
-		KeyPath: keyPath,
+		Port:         22,
+		User:         key.User,
+		KeyPath:      keyPath,
+		ProxyCommand: SSHProxyCommand(key.URL),
 	}, confPath, nil
 }
 

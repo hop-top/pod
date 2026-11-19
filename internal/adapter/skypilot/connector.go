@@ -104,6 +104,10 @@ func (c *skyConnector) Forward(
 // forward onto the cluster.
 func (c *skyConnector) CanForward() bool { return true }
 
+// SSHConfig is alias-only: `sky launch` writes an ssh_config
+// entry named after the cluster (user, key, proxy included), so
+// Host is the alias and User stays empty; every ssh builder then
+// emits the bare alias instead of "@cluster".
 func (c *skyConnector) SSHConfig() *poddomain.SSHConfig {
 	return &poddomain.SSHConfig{
 		Host: c.cluster,

@@ -3,10 +3,13 @@ package gcloud
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"hop.top/pod/internal/adapter/sshconn"
 	poddomain "hop.top/pod/internal/domain"
 )
 
@@ -194,6 +197,9 @@ func (a *Adapter) Destroy(ctx context.Context, id string, opts poddomain.Destroy
 	if err != nil {
 		return fmt.Errorf("gcloud delete: %w\nstderr: %s", err, stderr)
 	}
+	if err := sshconn.ForgetHostKeys("gcloud", id); err != nil {
+		return fmt.Errorf("gcloud: destroyed, but clearing pinned host keys failed: %w", err)
+	}
 	return nil
 }
 
@@ -227,12 +233,52 @@ func (a *Adapter) Stop(ctx context.Context, id string) error {
 	return nil
 }
 
+// Connect resolves the instance's external NAT IP through gcloud
+// and returns an SSH connector. Like `gcloud compute ssh`, the
+// login defaults to the local username and the key to
+// ~/.ssh/google_compute_engine; gcp.ssh_user and gcp.ssh_key
+// override them. The connector speaks plain ssh to the address,
+// so the key must already be authorized (metadata or OS Login);
+// `gcloud compute ssh` is what installs it the first time.
 func (a *Adapter) Connect(ctx context.Context, id string) (poddomain.Connector, error) {
-	// A (nil, nil) return panics callers: cli/launch.go and
-	// cli/resolve.go call methods on the returned connector
-	// whenever err is nil. Until a gcloud-ssh connector exists,
-	// fail cleanly instead.
-	return nil, fmt.Errorf(
-		"gcloud: connector not implemented; use `gcloud compute ssh %s` directly", id,
-	)
+	if err := sshconn.ValidID(id); err != nil {
+		return nil, fmt.Errorf("gcloud connect: %w", err)
+	}
+	ov := poddomain.OverridesFromContext(ctx)
+	zone, err := a.resolveZone(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	args := append([]string{
+		"compute", "instances", "describe", id, "--zone", zone,
+		"--format", "value(networkInterfaces[0].accessConfigs[0].natIP)",
+	}, projectFlag(ctx)...)
+	stdout, stderr, err := a.run.Run(ctx, "gcloud", args...)
+	if err != nil {
+		return nil, fmt.Errorf("gcloud describe: %w\nstderr: %s", err, stderr)
+	}
+	host := sshconn.Address(stdout)
+	if host == "" {
+		return nil, fmt.Errorf("gcloud: instance %q has no external IP", id)
+	}
+	user := sshconn.Str(ov, "gcp.ssh_user")
+	if user == "" {
+		user = os.Getenv("USER")
+	}
+	if user == "" {
+		return nil, fmt.Errorf("gcloud: no ssh user: set gcp.ssh_user")
+	}
+	key := sshconn.Str(ov, "gcp.ssh_key")
+	if key == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			key = filepath.Join(home, ".ssh", "google_compute_engine")
+		}
+	}
+	conn, err := sshconn.New("gcloud", id, poddomain.SSHConfig{
+		Host: host, Port: 22, User: user, KeyPath: key,
+	}, a.run)
+	if err != nil {
+		return nil, fmt.Errorf("gcloud connect: %w", err)
+	}
+	return conn, nil
 }

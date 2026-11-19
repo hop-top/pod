@@ -48,7 +48,7 @@ func BridgeSSHArgs(cfg *domain.SSHConfig, control, bridgeCmd string) []string {
 		"-o", "ServerAliveCountMax=3",
 	}
 	args = append(args, ssh.BaseArgs(cfg)...)
-	return append(args, fmt.Sprintf("%s@%s", cfg.User, cfg.Host), bridgeCmd)
+	return append(args, cfg.Target(), bridgeCmd)
 }
 
 // ListenBridge binds the local unix socket, mode 0600, replacing a
@@ -196,6 +196,7 @@ func BridgeMain(args []string) error {
 	fs := flag.NewFlagSet("supervisor bridge", flag.ContinueOnError)
 	var (
 		listen, control, sshBin, host, user, key, cmdline string
+		proxy, knownHosts, policy, alias                  string
 		port                                              int
 	)
 	fs.StringVar(&listen, "listen", "", "local unix socket")
@@ -205,6 +206,10 @@ func BridgeMain(args []string) error {
 	fs.StringVar(&user, "user", "", "pod host user")
 	fs.IntVar(&port, "port", 0, "pod host ssh port")
 	fs.StringVar(&key, "key", "", "ssh identity file")
+	fs.StringVar(&proxy, "proxy-command", "", "ssh ProxyCommand")
+	fs.StringVar(&knownHosts, "known-hosts", "", "pinned known_hosts file")
+	fs.StringVar(&policy, "host-key-policy", "", "StrictHostKeyChecking with --known-hosts")
+	fs.StringVar(&alias, "host-key-alias", "", "HostKeyAlias")
 	fs.StringVar(&cmdline, "cmd", "", "command to run on the pod host")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -212,7 +217,11 @@ func BridgeMain(args []string) error {
 	if listen == "" || control == "" || host == "" || cmdline == "" {
 		return errors.New("--listen, --control, --host and --cmd are required")
 	}
-	cfg := &domain.SSHConfig{Host: host, User: user, Port: port, KeyPath: key}
+	cfg := &domain.SSHConfig{
+		Host: host, User: user, Port: port, KeyPath: key,
+		ProxyCommand: proxy, KnownHostsFile: knownHosts,
+		HostKeyPolicy: policy, HostKeyAlias: alias,
+	}
 
 	syscall.Umask(0o077)
 	ln, err := ListenBridge(listen)
@@ -290,12 +299,23 @@ func (f SSHBridge) Start(
 	args := []string{"supervisor", "bridge",
 		"--listen", local,
 		"--control", controlPath(local),
-		"--host", cfg.Host, "--user", cfg.User,
+		"--host", cfg.Host,
 		"--port", fmt.Sprint(cfg.Port),
 		"--cmd", bridgeCmd,
 	}
-	if cfg.KeyPath != "" {
-		args = append(args, "--key", cfg.KeyPath)
+	// Every field that shapes the ssh invocation travels to the
+	// helper, which rebuilds the argv from the same SSHConfig the
+	// rest of pod uses (Target, HostKeyArgs, ProxyArgs, port, key).
+	for _, o := range [][2]string{
+		{"--user", cfg.User}, {"--key", cfg.KeyPath},
+		{"--proxy-command", cfg.ProxyCommand},
+		{"--known-hosts", cfg.KnownHostsFile},
+		{"--host-key-policy", cfg.HostKeyPolicy},
+		{"--host-key-alias", cfg.HostKeyAlias},
+	} {
+		if o[1] != "" {
+			args = append(args, o[0], o[1])
+		}
 	}
 	if f.SSHBin != "" {
 		args = append(args, "--ssh-bin", f.SSHBin)

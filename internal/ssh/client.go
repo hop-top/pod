@@ -119,7 +119,7 @@ func (c *DefaultClient) Connect(
 
 	// 6. Destination (after all SSH options)
 	args = append(args,
-		fmt.Sprintf("%s@%s", cfg.User, cfg.Host),
+		cfg.Target(),
 	)
 
 	// 7. Remote command (tmux) comes after destination
@@ -219,7 +219,7 @@ func (c *DefaultClient) execArgs(
 	}
 
 	args = append(args,
-		fmt.Sprintf("%s@%s", cfg.User, cfg.Host),
+		cfg.Target(),
 	)
 	args = append(args, cmd...)
 

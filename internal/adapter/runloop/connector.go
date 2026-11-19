@@ -318,9 +318,9 @@ func (c *runloopConnector) Forward(
 func (c *runloopConnector) CanForward() bool { return true }
 
 // SSHConfig returns the materialized SSH details, or nil when the
-// key pair could not be fetched. Note the domain struct cannot
-// carry the required ProxyCommand; see SSHProxyCommand and the
-// per-devbox config snippet written next to the key.
+// key pair could not be fetched. The config carries the TLS
+// ProxyCommand (see SSHProxyCommand); the per-devbox snippet
+// written next to the key is the standalone equivalent.
 func (c *runloopConnector) SSHConfig() *poddomain.SSHConfig {
 	if c.ssh == nil {
 		return nil

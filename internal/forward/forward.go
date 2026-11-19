@@ -66,7 +66,7 @@ func forwardArgs(
 		))
 	}
 	args = append(args, "-N",
-		fmt.Sprintf("%s@%s", conn.User, conn.Host),
+		conn.Target(),
 	)
 	return args
 }
@@ -82,12 +82,9 @@ func sshBaseArgs(conn *domain.SSHConfig) []string {
 			"-p", fmt.Sprintf("%d", conn.Port),
 		)
 	}
-	args = append(args,
-		"-o", "StrictHostKeyChecking=no",
-		"-o", "UserKnownHostsFile=/dev/null",
-		"-o", "LogLevel=ERROR",
-	)
-	return args
+	args = append(args, conn.HostKeyArgs()...)
+	args = append(args, "-o", "LogLevel=ERROR")
+	return append(args, conn.ProxyArgs()...)
 }
 
 // sshExecArgs builds args for running a remote command.
@@ -96,7 +93,7 @@ func sshExecArgs(
 ) []string {
 	args := sshBaseArgs(conn)
 	args = append(args,
-		fmt.Sprintf("%s@%s", conn.User, conn.Host),
+		conn.Target(),
 	)
 	args = append(args, cmd...)
 	return args

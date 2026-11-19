@@ -873,6 +873,13 @@ func TestConnectorSSHMaterialization(t *testing.T) {
 		t.Errorf("cfg = %+v", cfg)
 	}
 
+	wantProxy := "openssl s_client -quiet " +
+		"-servername %h -connect ssh.runloop.ai:443"
+	if cfg.ProxyCommand != wantProxy {
+		t.Errorf("ProxyCommand = %q, want %q",
+			cfg.ProxyCommand, wantProxy)
+	}
+
 	keyPath := filepath.Join(keyDir, "dbx_1.pem")
 	if cfg.KeyPath != keyPath {
 		t.Errorf("KeyPath = %q, want %q",

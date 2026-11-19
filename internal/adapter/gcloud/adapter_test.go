@@ -176,21 +176,78 @@ func TestStartStop_ResolveZone(t *testing.T) {
 	}
 }
 
-// TestConnect_ErrorsNotNilNil pins the crash-class fix: Connect used
-// to return (nil, nil), and both cli/launch.go and cli/resolve.go do
-// `conn, err := adapter.Connect(...)` then use conn -- a nil
-// connector with a nil error panics at the first method call. An
-// explicit unsupported error turns that panic into a clean failure.
-func TestConnect_ErrorsNotNilNil(t *testing.T) {
-	conn, err := New().Connect(context.Background(), "vm-1")
-	if err == nil {
-		t.Fatal("Connect returned nil error; nil,nil panics callers")
+// TestConnect_NeverNilNil pins the crash-class invariant: callers
+// (cli/launch.go, cli/resolve.go) use the connector whenever err is
+// nil, so every Connect outcome is a connector or an error.
+func TestConnect_NeverNilNil(t *testing.T) {
+	for name, r := range map[string]*fakeRunner{
+		"zone lookup fails":  {err: errors.New("exit 1")},
+		"instance not found": {stdout: ""},
+		"no external ip":     {results: []fakeResult{{stdout: "us-central1-a\n"}, {stdout: "\n"}}},
+	} {
+		conn, err := New(WithRunner(r)).Connect(context.Background(), "vm-1")
+		if err == nil || conn != nil {
+			t.Errorf("%s: conn=%v err=%v; want nil conn + error", name, conn, err)
+		}
 	}
-	if conn != nil {
-		t.Fatalf("Connect returned non-nil connector with error: %v", conn)
+}
+
+func TestConnect_ResolvesAddress(t *testing.T) {
+	r := &fakeRunner{results: []fakeResult{
+		{stdout: "us-central1-a\n"}, {stdout: "203.0.113.7\n"},
+	}}
+	ctx := poddomain.WithOverrides(context.Background(), map[string]any{
+		"gcp.project": "proj-1", "gcp.ssh_user": "dev", "gcp.ssh_key": "/k/gce",
+	})
+	conn, err := New(WithRunner(r)).Connect(ctx, "vm-1")
+	if err != nil || conn == nil {
+		t.Fatalf("Connect: conn=%v err=%v", conn, err)
 	}
-	if !strings.Contains(err.Error(), "not implemented") {
-		t.Errorf("error %q should say the connector is not implemented", err)
+	cfg := conn.SSHConfig()
+	if cfg.Host != "203.0.113.7" || cfg.User != "dev" || cfg.KeyPath != "/k/gce" {
+		t.Errorf("cfg = %+v", cfg)
+	}
+	if !poddomain.CanForward(conn) {
+		t.Error("CanForward = false")
+	}
+	if len(r.calls) != 2 {
+		t.Fatalf("calls = %d; want zone lookup + describe", len(r.calls))
+	}
+	d := joined(r, 1)
+	for _, w := range []string{
+		"gcloud compute instances describe vm-1", "--zone us-central1-a",
+		"natIP", "--project proj-1",
+	} {
+		if !strings.Contains(d, w) {
+			t.Errorf("describe %q missing %q", d, w)
+		}
+	}
+}
+
+func TestConnect_DefaultKeyAndUser(t *testing.T) {
+	t.Setenv("USER", "jdoe")
+	t.Setenv("HOME", "/home/jdoe")
+	r := &fakeRunner{results: []fakeResult{
+		{stdout: "z-a\n"}, {stdout: "203.0.113.7\n"},
+	}}
+	conn, err := New(WithRunner(r)).Connect(context.Background(), "vm-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := conn.SSHConfig()
+	if cfg.User != "jdoe" ||
+		cfg.KeyPath != "/home/jdoe/.ssh/google_compute_engine" {
+		t.Errorf("cfg = %+v", cfg)
+	}
+}
+
+func TestConnect_FlagLikeIDRefused(t *testing.T) {
+	r := &fakeRunner{}
+	if _, err := New(WithRunner(r)).Connect(context.Background(), "--evil"); err == nil {
+		t.Fatal("flag-like id accepted")
+	}
+	if len(r.calls) != 0 {
+		t.Errorf("gcloud ran: %v", r.calls)
 	}
 }
 
