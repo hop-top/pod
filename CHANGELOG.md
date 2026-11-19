@@ -64,6 +64,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Upgrade path of a pod on an older harness image documented
+  ([docs/pod/supervisor.md](docs/pod/supervisor.md#upgrading-to-a-new-harness-image)):
+  homes from the old image (uid 1000, 0755, nested content) end up
+  1001:1001 0700 with content and secrets intact; the supervisor
+  container keeps its image until it is removed and started again.
+  Covered by an upgrade e2e (`supervisor_e2e` tag).
+
 - DigitalOcean and Hetzner `Create`: current defaults (droplet
   `ubuntu-24-04-x64` / `s-2vcpu-4gb`, server `ubuntu-24.04` / `cx23`
   instead of removed `cx11`/`cx21`; size from CPU/RAM via real slug

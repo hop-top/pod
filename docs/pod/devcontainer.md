@@ -94,6 +94,8 @@ not be writable. Supervisor start prepares the volume roots (see
 before `hsd serve` binds them.
 
 The session supervisor in this image: [supervisor](supervisor.md).
+Rolling an existing pod onto a new image:
+[upgrading](supervisor.md#upgrading-to-a-new-harness-image).
 
 ## Attach, view, stop
 

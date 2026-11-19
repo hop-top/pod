@@ -128,6 +128,31 @@ points `0700` owned by `pod`; a fresh volume comes up right, and the
 prep covers volumes that already hold files (earlier images: uid 1000,
 mode 0755).
 
+### Upgrading to a new harness image
+
+The default image tag is a hash of the Dockerfile, so a Dockerfile
+change is a new tag. A supervisor container is bound to the image it
+was created from: stopping and starting it, or starting it while it
+runs, keeps that image. Only creating the container picks the new tag.
+
+To roll a pod onto the new image:
+
+1. Stop the supervisor (`docker stop <sandbox>`, or the supervisor
+   stop of the pod).
+2. Remove the container only: `docker rm <sandbox>`
+   (`<sandbox>` is `pod-<pod>-hsd`). The state volume
+   (`pod-hsd-state-<sandbox>`: journal, tokens, declared secrets) and
+   the four home volumes stay.
+3. Start the supervisor again, with `POD_DEVCONTAINER_BUILD=1` and
+   `POD_HSD_SRC` set so the new image is built on the pod host when it
+   is missing.
+
+The start runs the prep container first: home roots become 1001:1001
+mode 0700, nested files owned by the old uid 1000 become 1001, file
+modes inside and all content are kept, and the secrets directory
+(root, 0700; files 0600) is untouched. Check which image a supervisor
+runs: `docker inspect --format '{{.Config.Image}}' <sandbox>`.
+
 ### Declared secrets
 
 ```sh
