@@ -89,8 +89,9 @@ First login: attach, run the harness's login. Other harnesses
 
 Bind-mounted files keep the host owner. The container user is uid
 1001; on a Linux host with a different uid, files in the workdir may
-not be writable. Volumes filled by an earlier image (uid 1000) are
-chowned to 1001 when a container is created.
+not be writable. Supervisor start prepares the volume roots (see
+[supervisor](supervisor.md#harness-homes)): owned by 1001, mode 0700,
+before `hsd serve` binds them.
 
 The session supervisor in this image: [supervisor](supervisor.md).
 

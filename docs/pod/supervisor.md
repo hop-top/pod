@@ -79,6 +79,113 @@ running the unit, passwordless `sudo -u hsd` for the VM user, `hsd` on
 the guest PATH (`hsd ready`, `hsd bridge`; no curl or socat). pod never
 installs hsd.
 
+## Credentials
+
+A harness gets its credential in one of two ways. pod carries neither
+through the supervisor API, a spec, a log or argv.
+
+1. Login inside the sandbox (default). The harness's own flow runs as
+   the harness account; its tokens land in the harness home volume and
+   survive restarts. The login relay is the supervisor's, not pod's.
+2. A declared secret: a static value (an API key, or the long-lived
+   token from `claude setup-token` for an unattended sandbox) that pod
+   writes into the sandbox as a file. The session spec names only the
+   file path (`credentials: [{env, file}]`); the supervisor reads the
+   file at launch.
+
+pod never copies a rotating login into a sandbox: not `~/.claude`, not
+the Keychain, not `~/.codex/auth.json`, not pi or opencode auth files.
+A refresh on either side invalidates the other copy. `pod secret set`
+refuses such a source (exit 2) and so does loading a declaration that
+names one.
+
+### Harness homes
+
+Each harness keeps its login in a named volume (prefix
+`pod-harness-`, see [devcontainer](devcontainer.md#container-and-volumes)),
+mounted at the path the supervisor binds:
+
+| Harness | Volume | Mount |
+|---------|--------|-------|
+| claude | `pod-harness-claude` | `/home/pod/.claude` |
+| codex | `pod-harness-codex` | `/home/pod/.codex` |
+| opencode | `pod-harness-opencode` | `/home/pod/.local/share/opencode` |
+| pi | `pod-harness-pi` | `/home/pod/.pi` (agent dir: `agent` inside) |
+
+Before the supervisor container is created or restarted, pod runs a
+one-shot container off the harness image (`<sandbox>-prep`, root, no
+network, only CHOWN, FOWNER and DAC_OVERRIDE) that sets each volume
+root to uid 1001 and mode 0700 (`chown -R`, then `chmod 0700` on the
+roots). It changes owner and mode only: contents are never deleted or
+rewritten, and a volume that is already right is unchanged. A running
+supervisor is left alone. A failure aborts the start, so the
+supervisor never binds a home it cannot own.
+
+Docker re-applies the image directory's mode (and owner) to an empty
+volume each time a container is created, so a chmod on an empty volume
+does not survive. The image therefore creates the four home mount
+points `0700` owned by `pod`; a fresh volume comes up right, and the
+prep covers volumes that already hold files (earlier images: uid 1000,
+mode 0755).
+
+### Declared secrets
+
+```sh
+pod secret set <pod> claude CLAUDE_CODE_OAUTH_TOKEN --from-aps ci/CLAUDE_CODE_OAUTH_TOKEN
+pod secret set <pod> codex  OPENAI_API_KEY          --from-file /abs/path/key   # 0600
+pod secret list <pod>
+pod secret rm   <pod> claude CLAUDE_CODE_OAUTH_TOKEN
+```
+
+Sources: an aps profile secret, resolved through `aps run <profile>`
+(the child writes the value to a 0600 file in a private temp dir that
+is removed on return; the value is in no argv and not on aps's
+stdout), or a local file that is regular, not a symlink, owned by you,
+mode 0600, one line, 8 B to 8 KiB.
+
+Provisioning (`ProvisionSecret`), through the SSH/docker exec path pod
+already uses:
+
+1. Probe `/var/lib/hsd/secrets/<harness>/<ENV>` as root in the
+   supervisor container.
+2. Absent, or `--rotate`: stream the value on stdin to a script that
+   runs `umask 077`, creates `/var/lib/hsd/secrets` and
+   `/var/lib/hsd/secrets/<harness>` as `0:0` mode 0700, writes a temp
+   file in that directory, sets it `0:0` mode 0600, and renames it into
+   place (`mv -n`; `mv -f` with `--rotate`). Present and not rotating:
+   nothing is written.
+3. Verify with `stat`: both directories `700 0:0`, the file `600 0:0`
+   regular. Anything else is an error: the supervisor would refuse it.
+
+The file lives under the supervisor state volume, owned by the
+supervisor user (root in the container). The harness account (uid
+1001) cannot list or read it. The value never appears in argv, a log,
+a note, an error, a pod-host file or the declaration store
+(`<state>/pod/secrets/<pod>.json`, 0600: harness, env, source
+reference, no value). A supervisor `Start` with
+`SupervisorSpec.Secrets` provisions the declared secrets
+(write-if-absent) after the supervisor is ready and before the token
+mint.
+
+Accepted env names mirror hsd's per-driver specs; a name outside the
+list is refused, never dropped (hsd would refuse the session):
+
+| Harness | Env names |
+|---------|-----------|
+| claude | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` |
+| codex | `OPENAI_API_KEY` |
+| opencode | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `OPENCODE_API_KEY` |
+| pi | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `XAI_API_KEY`, `MISTRAL_API_KEY` |
+
+`HSD_*` is reserved. With `POD_HSD_SRC` set, a test compares this table
+with the checkout's `internal/driver/*/cred.go`.
+
+`runtime.SessionCredentials(declared, harness)` returns the
+`[{env, file}]` list for a session spec: paths only.
+
+Only the devcontainer runtime holds secrets out of the harness's
+reach (root-only state volume). devvm and host are refused.
+
 ## Image
 
 See [devcontainer](devcontainer.md#image). Needs `POD_HSD_SRC` until hsd

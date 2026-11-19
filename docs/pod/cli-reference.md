@@ -122,6 +122,24 @@ optional `[name]` will default to this pod.
 Manage compute adapter prerequisites (binary checks, install
 scripts).
 
+### `pod secret set|list|rm`
+
+Declared harness secrets in a pod's supervisor sandbox. Details and
+the provisioning flow: [supervisor](supervisor.md#credentials).
+
+| Command | Effect |
+|---------|--------|
+| `pod secret set <pod> <harness> <ENV> --from-aps <profile>/<KEY>` | provision from an aps profile secret |
+| `pod secret set <pod> <harness> <ENV> --from-file <path>` | provision from a local 0600 file |
+| `pod secret list [pod]` | declared secrets: names, source refs, sandbox paths; never values |
+| `pod secret rm <pod> <harness> <ENV>` | delete the sandbox file and the declaration; gated by `--confirm` |
+
+`set` flags: `--rotate` replaces an existing sandbox secret;
+`--runtime` (default `devcontainer`); `--note|-n`. `--dry-run` on
+`set` and `rm` prints the plan and reads or sends nothing. Refusals
+(undeclared env for the harness, unknown harness, rotating-login
+source, both or neither source) exit 2.
+
 ## Other subcommands
 
 ### `pod launch [tool]`

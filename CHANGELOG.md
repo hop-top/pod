@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `pod secret set|list|rm`: declared harness secrets for the session
+  supervisor. Sources: an aps profile secret or a local 0600 file.
+  Written into the sandbox over stdin as a root-owned 0600 file under
+  the supervisor state volume (write-if-absent, `--rotate` to
+  replace); the session spec carries only the path. Env names are
+  allowlisted per harness (refused, not dropped). Rotating logins
+  (`~/.claude`, `~/.codex/auth.json`, Keychain, pi/opencode auth) are
+  refused as sources. The root command cap is now 12.
+- Harness home volumes are prepared (uid 1001, mode 0700, no wipe)
+  before the supervisor container starts;
+  `DevcontainerConfig.VolumePrefix` for test volumes.
+  See [docs/pod/supervisor.md](docs/pod/supervisor.md#credentials).
 - Session supervisor seam (`internal/runtime`): start the hsd
   supervisor in a devcontainer (devvm wired, unverified; host only
   with an explicit insecure flag), wait for ready, mint a token to a
