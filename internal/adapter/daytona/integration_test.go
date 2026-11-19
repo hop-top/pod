@@ -63,8 +63,8 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
-	if conn.SSHConfig() == nil {
-		t.Error("expected non-nil SSHConfig")
+	if conn.SSHConfig() != nil {
+		t.Error("expected nil SSHConfig")
 	}
 
 	// Destroy.

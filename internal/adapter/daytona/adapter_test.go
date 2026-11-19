@@ -98,8 +98,8 @@ func TestCreate_Success(t *testing.T) {
 	if conn == nil {
 		t.Fatal("expected non-nil connector")
 	}
-	if conn.SSHConfig() == nil {
-		t.Error("expected non-nil SSHConfig")
+	if conn.SSHConfig() != nil {
+		t.Error("expected nil SSHConfig: daytona has no SSH transport pod can use")
 	}
 
 	// Verify CLI args.
@@ -343,15 +343,11 @@ func TestConnect(t *testing.T) {
 	if conn == nil {
 		t.Fatal("expected non-nil connector")
 	}
-	cfg := conn.SSHConfig()
-	if cfg == nil {
-		t.Fatal("expected non-nil SSHConfig")
+	if cfg := conn.SSHConfig(); cfg != nil {
+		t.Fatalf("SSHConfig = %+v; want nil (no usable ssh transport)", cfg)
 	}
-	if cfg.Host != "ws-123" {
-		t.Errorf(
-			"got host %q, want %q",
-			cfg.Host, "ws-123",
-		)
+	if poddomain.CanForward(conn) {
+		t.Error("CanForward = true; daytona ssh rejects tunnel flags")
 	}
 }
 

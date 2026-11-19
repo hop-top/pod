@@ -249,6 +249,12 @@ func TestConnect_ReturnsConnector(t *testing.T) {
 			"host = %q; want %q", cfg.Host, "my-cluster",
 		)
 	}
+	// Alias-only: sky writes the ssh_config entry, so the
+	// destination must be the bare alias, never "@my-cluster".
+	if cfg.User != "" || cfg.Target() != "my-cluster" {
+		t.Errorf("user=%q target=%q; want alias-only",
+			cfg.User, cfg.Target())
+	}
 }
 
 func TestConnector_Exec(t *testing.T) {

@@ -89,13 +89,18 @@ func (c *daytonaConnector) Forward(
 }
 
 // CanForward reports false: Forward is unimplemented against the
-// current CLI, so there is no local bind to advertise.
+// current CLI, so there is no local bind to advertise (and
+// SSHConfig is nil, so nothing can tunnel over ssh either).
 func (c *daytonaConnector) CanForward() bool { return false }
 
-func (c *daytonaConnector) SSHConfig() *poddomain.SSHConfig {
-	return &poddomain.SSHConfig{
-		Host: c.sandbox,
-	}
-}
+// SSHConfig is nil: pod has no usable SSH transport to a sandbox.
+// `daytona ssh <sandbox>` is a launcher that mints a short-lived
+// token and execs ssh itself; it takes exactly one argument and
+// rejects tunnel flags (`unknown shorthand flag: 'L'`, probed
+// v0.231.1), and the sandbox id is not a resolvable ssh host, so
+// the former {Host: sandbox} config could only fail late. nil is
+// the contract for "not SSH-capable": the supervisor seam refuses
+// up front, `pod ssh` and remote launch degrade with a note.
+func (c *daytonaConnector) SSHConfig() *poddomain.SSHConfig { return nil }
 
 var _ poddomain.PortForwarder = (*daytonaConnector)(nil)
