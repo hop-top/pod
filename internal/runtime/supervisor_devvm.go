@@ -15,7 +15,7 @@ import (
 // follow hsd's deploy/hsd.service: a systemd unit `hsd` running as
 // user `hsd`, state /var/lib/hsd, socket /run/hsd/hsd.sock (both
 // closed to every other account), and passwordless sudo for the VM
-// user to run commands as `hsd`. The guest needs curl and socat.
+// user to run commands as `hsd`. The guest needs only hsd (`hsd ready`, `hsd bridge`).
 
 const (
 	vmSock  = "/run/hsd/hsd.sock"
@@ -23,8 +23,8 @@ const (
 	vmUser  = "hsd"
 )
 
-func (devvm) Isolated() bool   { return true }
-func (devvm) NeedsRelay() bool { return true }
+func (devvm) Isolated() bool       { return true }
+func (devvm) ScratchHostDir() bool { return true }
 
 func vmAsHSD(cmd string) string { return "sudo -n -u " + vmUser + " " + cmd }
 
@@ -62,7 +62,7 @@ func (d devvm) SupervisorUp(
 			"start the hsd unit in VM %s: %w %s", alias, err, strings.TrimSpace(stderr))
 	}
 	return SupervisorTarget{
-		ReadyCmd: devvmHop(alias, vmAsHSD("curl -fsS --unix-socket "+vmSock+" http://hsd/ready")),
+		ReadyCmd: devvmHop(alias, vmAsHSD("hsd ready --socket "+vmSock)),
 		LogsCmd:  devvmHop(alias, "journalctl -u hsd -n 20 --no-pager"),
 		DropCmd:  devvmHop(alias, vmAsHSD("rm -f "+vmToken)),
 		MintCmd: devvmHop(alias, vmAsHSD("env HSD_STATE_DIR=/var/lib/hsd hsd token create"+
@@ -71,7 +71,7 @@ func (d devvm) SupervisorUp(
 			return "umask 077; " + devvmHop(alias, vmAsHSD("cat "+vmToken)) +
 				" > " + Word(hostFile)
 		},
-		BridgeCmd: devvmHop(alias, vmAsHSD("socat - UNIX-CONNECT:"+vmSock)),
+		BridgeCmd: devvmHop(alias, vmAsHSD("hsd bridge --socket "+vmSock)),
 	}, nil
 }
 

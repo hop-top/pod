@@ -34,7 +34,7 @@ FROM node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3
 # Distro packages: versions follow the pinned Debian bookworm base.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates curl git openssh-client ripgrep socat tmux \
+      ca-certificates curl git openssh-client ripgrep tmux \
  && rm -rf /var/lib/apt/lists/*
 
 # Harnesses, exact pins:

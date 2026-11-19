@@ -12,12 +12,13 @@ import (
 // user as the harness. SupervisorService refuses it unless the caller
 // passes SupervisorSpec.InsecureSameUser, which becomes hsd's
 // --insecure-same-user.
-func (host) Isolated() bool   { return false }
-func (host) NeedsRelay() bool { return false }
+func (host) Isolated() bool       { return false }
+func (host) ScratchHostDir() bool { return false }
 
 // SupervisorUp runs `hsd serve --insecure-same-user` in a detached
 // tmux session on the pod host, state under hostDir/state, socket
-// hostDir/hsd.sock (0600, owned by the pod user, reachable directly).
+// hostDir/hsd.sock (0600, owned by the pod user), reached through
+// `hsd bridge` like the other runtimes.
 // hsd must be on the pod host's login PATH.
 func (host) SupervisorUp(
 	ctx context.Context, conn domain.Connector,
@@ -38,7 +39,7 @@ func (host) SupervisorUp(
 	state := hostDir + "/state"
 	sock := hostDir + "/hsd.sock"
 	t := SupervisorTarget{
-		ReadyCmd: "curl -fsS --unix-socket " + sock + " http://hsd/ready",
+		ReadyCmd: "bash -lc " + Quote("hsd ready --socket "+sock),
 		LogsCmd:  "tmux capture-pane -p -t " + name + " 2>&1 | tail -20",
 		DropCmd:  "rm -f " + hostDir + "/pod-token",
 		MintCmd: "bash -lc " + Quote("hsd token create --state-dir "+state+
@@ -46,7 +47,7 @@ func (host) SupervisorUp(
 		FetchCmd: func(hostFile string) string {
 			return "umask 077; cat " + hostDir + "/pod-token > " + Word(hostFile)
 		},
-		Socket: sock,
+		BridgeCmd: "bash -lc " + Quote("exec hsd bridge --socket "+sock),
 	}
 	has, _, err := conn.Exec(ctx, HostHasSessionCmd(name))
 	if err != nil {

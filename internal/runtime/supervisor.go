@@ -24,9 +24,19 @@ const SupervisorTool = "hsd"
 // platform pod runs on (macOS sun_path is 104 bytes with the NUL).
 const maxSocketPath = 103
 
-// hostDirRe limits the pod-host directory to characters socat and the
-// shell pass through untouched.
+// hostDirRe limits the pod-host directory to characters the shell
+// passes through untouched.
 var hostDirRe = regexp.MustCompile(`^/[A-Za-z0-9_./-]+$`)
+
+// controlSuffix is what ssh appends to a ControlPath while it binds
+// the multiplexing socket (".<16 random chars>"); the whole name must
+// still fit sun_path.
+const controlSuffix = 17
+
+// controlPath is the ssh multiplexing socket next to the local one.
+func controlPath(local string) string {
+	return filepath.Join(filepath.Dir(local), "cm")
+}
 
 // SupervisorSpec names the sandbox whose supervisor pod manages.
 type SupervisorSpec struct {
@@ -53,7 +63,8 @@ func (s SupervisorSpec) instance(rt string) string {
 // supervisor. Every command runs on the pod host through the
 // Connector; none of them prints the bearer token.
 type SupervisorTarget struct {
-	// ReadyCmd exits 0 once the supervisor's /ready answers 200.
+	// ReadyCmd exits 0 once the supervisor's /ready answers 200
+	// (`hsd ready`, run inside the sandbox).
 	ReadyCmd string
 	// LogsCmd prints the supervisor's recent log, for failure notes.
 	LogsCmd string
@@ -65,27 +76,27 @@ type SupervisorTarget struct {
 	// host, redirecting on the pod host so the secret never reaches
 	// the command's stdout.
 	FetchCmd func(hostFile string) string
-	// BridgeCmd connects its stdio to the supervisor socket. Empty
-	// means the socket is already on the pod host at Socket.
+	// BridgeCmd runs on the pod host and connects its stdio to the
+	// supervisor socket (`hsd bridge --socket ...`, through whatever
+	// boundary the runtime has). pod runs it over ssh once per
+	// connection to the local socket.
 	BridgeCmd string
-	// Socket is the supervisor socket on the pod host when BridgeCmd
-	// is empty.
-	Socket string
 }
 
 // SupervisorSandbox is the optional half of a Runtime that can host
 // the harness session supervisor (hsd). The runtime owns how hsd is
 // started inside its boundary; SupervisorService owns everything
-// pod-side (token, forward, registry).
+// pod-side (token, bridge, registry).
 type SupervisorSandbox interface {
 	Runtime
 	// Isolated reports whether the runtime separates the supervisor
 	// account from the harness account. A runtime returning false is
 	// refused unless SupervisorSpec.InsecureSameUser is set.
 	Isolated() bool
-	// NeedsRelay reports whether the supervisor socket lives inside
-	// the sandbox and must be bridged to a socket on the pod host.
-	NeedsRelay() bool
+	// ScratchHostDir reports whether the pod-host directory holds
+	// only pod's scratch files (the supervisor and its state live
+	// inside the sandbox), so Stop may remove it whole.
+	ScratchHostDir() bool
 	// SupervisorUp makes sure the sandbox runs hsd, starting it when
 	// absent, and returns the commands to drive it. hostDir is the
 	// pod-host directory pod keeps this supervisor's files in.
@@ -100,16 +111,17 @@ type SupervisorSandbox interface {
 	) error
 }
 
-// Forwarder keeps a local unix socket forwarded to a socket on the
-// pod host, in a process that outlives the pod CLI.
-type Forwarder interface {
-	// Start returns the pid of the process that owns the forward
+// Bridge keeps a local unix socket connected to the supervisor, in a
+// process that outlives the pod CLI: each connection to local runs
+// bridgeCmd on the pod host over ssh and pipes to its stdio.
+type Bridge interface {
+	// Start returns the pid of the process that owns the bridge
 	// once local exists, mode 0600.
 	Start(
-		ctx context.Context, cfg *domain.SSHConfig, local, remote string,
+		ctx context.Context, cfg *domain.SSHConfig, local, bridgeCmd string,
 	) (pid int, err error)
-	// Stop ends the forward owned by pid and removes local. It never
-	// signals a pid that is not that forwarder; gone is success.
+	// Stop ends the bridge owned by pid and removes local. It never
+	// signals a pid that is not that bridge; gone is success.
 	Stop(pid int, local string) error
 }
 
@@ -122,7 +134,7 @@ type SupervisorConfig struct {
 	// RegistryPath is hop's registry.json. Default: XDG state "hop",
 	// registry/registry.json.
 	RegistryPath string
-	Forwarder    Forwarder
+	Bridge       Bridge
 	Now          func() time.Time
 	Sleep        func(time.Duration)
 	// ReadyTimeout bounds the wait for /ready (default 60s).
@@ -137,23 +149,23 @@ type SupervisorInfo struct {
 	Instance string `json:"instance"`
 	// Runtime is the runtime that hosts it.
 	Runtime string `json:"runtime"`
-	// Socket is the local, forwarded unix socket (mode 0600).
+	// Socket is the local, bridged unix socket (mode 0600).
 	Socket string `json:"socket"`
 	// TokenRef is the registry token reference (a file reference).
 	TokenRef string `json:"token_ref"`
-	// PID is the forwarder process that keeps the endpoint true.
+	// PID is the bridge helper process that keeps the endpoint true.
 	PID int `json:"pid"`
 }
 
 // SupervisorService installs and starts the supervisor in a sandbox,
-// forwards its socket to the local machine and publishes the endpoint
+// bridges its socket to the local machine and publishes the endpoint
 // in hop's service registry.
 type SupervisorService struct{ cfg SupervisorConfig }
 
 // NewSupervisorService returns a service with defaults filled in.
 func NewSupervisorService(cfg SupervisorConfig) *SupervisorService {
-	if cfg.Forwarder == nil {
-		cfg.Forwarder = SSHForwarder{}
+	if cfg.Bridge == nil {
+		cfg.Bridge = SSHBridge{}
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -219,10 +231,10 @@ func sandboxOf(rt Runtime) (SupervisorSandbox, error) {
 }
 
 // Start runs the supervisor in rt, waits for /ready, mints a token
-// into a 0600 file, forwards the socket to a 0600 local socket and
+// into a 0600 file, bridges the socket to a 0600 local socket and
 // publishes the registry entry. On any failure it undoes what it
-// did here (forward, token, relay, entry); the sandbox itself is
-// left for inspection.
+// did here (bridge, token, entry); the sandbox itself is left for
+// inspection.
 func (s *SupervisorService) Start(
 	ctx context.Context, rt Runtime, conn domain.Connector, spec SupervisorSpec,
 ) (SupervisorInfo, error) {
@@ -249,7 +261,7 @@ func (s *SupervisorService) Start(
 	}
 	if conn == nil || conn.SSHConfig() == nil {
 		return zero, errors.New(
-			"the supervisor endpoint is forwarded over SSH: this pod has no SSH transport")
+			"the supervisor endpoint is bridged over SSH: this pod has no SSH transport")
 	}
 	name := spec.Name()
 	dir, err := s.localDir(name)
@@ -257,10 +269,10 @@ func (s *SupervisorService) Start(
 		return zero, err
 	}
 	sock := filepath.Join(dir, "hsd.sock")
-	if len(sock) > maxSocketPath {
+	if n := max(len(sock), len(controlPath(sock))+controlSuffix); n > maxSocketPath {
 		return zero, fmt.Errorf(
 			"local socket path too long (%d > %d bytes): %s; set a shorter XDG_STATE_HOME",
-			len(sock), maxSocketPath, sock)
+			n, maxSocketPath, sock)
 	}
 	store, err := s.registry()
 	if err != nil {
@@ -275,16 +287,6 @@ func (s *SupervisorService) Start(
 	if !hostDirRe.MatchString(hostDir) {
 		return zero, fmt.Errorf("pod host home %q has characters pod does not pass through a shell", home)
 	}
-	if sb.NeedsRelay() {
-		if _, _, err := conn.Exec(ctx, "command -v socat"); err != nil {
-			return zero, &output.Error{
-				Code:         output.CodeNotFound,
-				Message:      "socat not found on the pod host (it relays the supervisor socket)",
-				SuggestedFix: "install socat on the pod host, then retry",
-				ExitCode:     3,
-			}
-		}
-	}
 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return zero, err
@@ -292,10 +294,10 @@ func (s *SupervisorService) Start(
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return zero, err
 	}
-	// A restart retires the forwarder of the previous start first.
+	// A restart retires the bridge of the previous start first.
 	if old, ok := readSupState(dir); ok && old.PID > 0 {
-		if err := s.cfg.Forwarder.Stop(old.PID, old.Socket); err != nil {
-			s.cfg.Note("stop previous forwarder: %v\n", err)
+		if err := s.cfg.Bridge.Stop(old.PID, old.Socket); err != nil {
+			s.cfg.Note("stop previous bridge: %v\n", err)
 		}
 	}
 
@@ -315,27 +317,17 @@ func (s *SupervisorService) Start(
 		return fail(err)
 	}
 
-	remote := t.Socket
-	if t.BridgeCmd != "" {
-		remote = hostDir + "/hsd.sock"
-		undo = append(undo, func() { _, _, _ = conn.Exec(ctx, relayStopCmd(hostDir)) })
-		if _, stderr, err := conn.Exec(ctx, relayStartCmd(hostDir, t.BridgeCmd)); err != nil {
-			return fail(fmt.Errorf("start relay on the pod host: %w %s",
-				err, clip(stderr)))
-		}
-	}
-
 	tokPath := filepath.Join(dir, "token")
 	undo = append(undo, func() { _ = os.Remove(tokPath) })
 	if err := s.fetchToken(ctx, conn, rt.Name(), t, hostDir, dir, tokPath); err != nil {
 		return fail(err)
 	}
 
-	pid, err := s.cfg.Forwarder.Start(ctx, conn.SSHConfig(), sock, remote)
+	pid, err := s.cfg.Bridge.Start(ctx, conn.SSHConfig(), sock, t.BridgeCmd)
 	if err != nil {
-		return fail(fmt.Errorf("forward supervisor socket: %w", err))
+		return fail(fmt.Errorf("bridge supervisor socket: %w", err))
 	}
-	undo = append(undo, func() { _ = s.cfg.Forwarder.Stop(pid, sock) })
+	undo = append(undo, func() { _ = s.cfg.Bridge.Stop(pid, sock) })
 	if err := os.Chmod(sock, 0o600); err != nil {
 		return fail(fmt.Errorf("local socket: %w", err))
 	}
@@ -368,10 +360,10 @@ func (s *SupervisorService) Start(
 	}, nil
 }
 
-// Stop retires the forward, removes the registry entry and the local
-// files, stops the relay and the sandbox side. Every step runs even
-// when an earlier one fails; the registry entry is removed first so a
-// half-failed stop never leaves a published endpoint behind.
+// Stop removes the registry entry, retires the bridge, removes the
+// local files and stops the sandbox side. Every step runs even when an
+// earlier one fails; the registry entry goes first so a half-failed
+// stop never leaves a published endpoint behind.
 func (s *SupervisorService) Stop(
 	ctx context.Context, rt Runtime, conn domain.Connector, spec SupervisorSpec,
 ) error {
@@ -393,18 +385,15 @@ func (s *SupervisorService) Stop(
 		errs = append(errs, fmt.Errorf("remove registry entry: %w", err))
 	}
 	if st, ok := readSupState(dir); ok && st.PID > 0 {
-		if err := s.cfg.Forwarder.Stop(st.PID, st.Socket); err != nil {
-			errs = append(errs, fmt.Errorf("stop forwarder: %w", err))
+		if err := s.cfg.Bridge.Stop(st.PID, st.Socket); err != nil {
+			errs = append(errs, fmt.Errorf("stop bridge: %w", err))
 		}
 	}
-	if sb.NeedsRelay() && conn != nil {
+	if sb.ScratchHostDir() && conn != nil {
 		if home, err := podHome(ctx, conn); err != nil {
 			errs = append(errs, err)
 		} else {
 			hostDir := home + "/.pod/supervisor/" + name
-			if _, _, err := conn.Exec(ctx, relayStopCmd(hostDir)); err != nil {
-				errs = append(errs, fmt.Errorf("stop relay: %w", err))
-			}
 			if hostDirRe.MatchString(hostDir) {
 				if _, _, err := conn.Exec(ctx, "rm -rf "+hostDir); err != nil {
 					errs = append(errs, fmt.Errorf("remove pod host dir: %w", err))
@@ -507,33 +496,6 @@ func podHome(ctx context.Context, conn domain.Connector) (string, error) {
 		return "", errors.New("cannot resolve the home directory on the pod host")
 	}
 	return strings.TrimRight(home, "/"), nil
-}
-
-// relayStartCmd runs on the pod host: it writes a bridge script,
-// starts socat listening on hostDir/hsd.sock (0600) in the background
-// and waits for the socket. The script keeps the bridge command out of
-// socat's own address parsing.
-func relayStartCmd(hostDir, bridge string) string {
-	sock := hostDir + "/hsd.sock"
-	return "mkdir -p " + hostDir + " && chmod 700 " + hostDir + " && " +
-		relayStopCmd(hostDir) + " && " +
-		"printf '%s\\n' " + Quote("#!/bin/sh") + " " + Quote("exec "+bridge) +
-		" > " + hostDir + "/bridge.sh && chmod 700 " + hostDir + "/bridge.sh && " +
-		"(nohup socat UNIX-LISTEN:" + sock + ",fork,mode=0600 EXEC:" +
-		hostDir + "/bridge.sh </dev/null >" + hostDir + "/relay.log 2>&1 & " +
-		"echo $! > " + hostDir + "/relay.pid) && " +
-		"i=0; while [ ! -S " + sock + " ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done; " +
-		"test -S " + sock
-}
-
-// relayStopCmd kills the relay recorded in hostDir/relay.pid when the
-// pid still names a socat on that socket, then removes its files.
-func relayStopCmd(hostDir string) string {
-	sock := hostDir + "/hsd.sock"
-	return "if [ -f " + hostDir + "/relay.pid ]; then p=$(cat " + hostDir + "/relay.pid); " +
-		`case "$(ps -o command= -p "$p" 2>/dev/null)" in *` + sock +
-		`*) kill "$p" 2>/dev/null;; esac; fi; ` +
-		"rm -f " + hostDir + "/relay.pid " + sock
 }
 
 func clip(s string) string {

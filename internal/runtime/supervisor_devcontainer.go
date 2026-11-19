@@ -25,8 +25,8 @@ const (
 // chown.
 var supervisorCaps = []string{"SETUID", "SETGID", "KILL", "CHOWN"}
 
-func (devcontainer) Isolated() bool   { return true }
-func (devcontainer) NeedsRelay() bool { return true }
+func (devcontainer) Isolated() bool       { return true }
+func (devcontainer) ScratchHostDir() bool { return true }
 
 // SupervisorUp reuses a running supervisor container, starts a
 // stopped one, or creates it. The container runs as root with minimal
@@ -110,17 +110,16 @@ func (d devcontainer) ensureSupervisorContainer(
 
 func (devcontainer) supervisorTarget(name string) SupervisorTarget {
 	return SupervisorTarget{
-		ReadyCmd: "docker exec " + name + " curl -fsS --unix-socket " +
-			containerSock + " http://hsd/ready",
-		LogsCmd: "docker logs --tail 20 " + name + " 2>&1",
-		DropCmd: "docker exec " + name + " rm -f " + containerToken,
+		ReadyCmd: "docker exec " + name + " hsd ready --socket " + containerSock,
+		LogsCmd:  "docker logs --tail 20 " + name + " 2>&1",
+		DropCmd:  "docker exec " + name + " rm -f " + containerToken,
 		MintCmd: "docker exec " + name + " hsd token create --principal user" +
 			" --label pod --out " + containerToken,
 		FetchCmd: func(hostFile string) string {
 			return "umask 077; docker exec " + name + " cat " + containerToken +
 				" > " + Word(hostFile)
 		},
-		BridgeCmd: "docker exec -i " + name + " socat - UNIX-CONNECT:" + containerSock,
+		BridgeCmd: "docker exec -i " + name + " hsd bridge --socket " + containerSock,
 	}
 }
 

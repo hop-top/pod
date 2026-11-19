@@ -31,7 +31,9 @@ the named build context `hsd` (see [Build](#build)).
 | Go toolchain for hsd (`GOTOOLCHAIN`) | 1.27.4 | 2026-11-02 |
 
 Also installed from Debian bookworm: curl, git, openssh-client,
-ripgrep, socat, tmux, ca-certificates. Harness account `pod`, uid
+ripgrep, tmux, ca-certificates. (No socat: `hsd bridge` pipes stdio
+to the supervisor socket. curl stays for the harnesses; pod itself no
+longer uses it, readiness is `hsd ready`.) Harness account `pod`, uid
 1001; `/var/lib/hsd` (supervisor state) is root-only, 0700. The
 supervisor binary is `/usr/local/bin/hsd`, its entrypoint
 `/usr/local/bin/hsd-entrypoint`. No credentials baked in.

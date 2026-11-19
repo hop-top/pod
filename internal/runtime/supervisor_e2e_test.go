@@ -159,7 +159,20 @@ func TestSupervisorE2E(t *testing.T) {
 		t.Error("harness uid can list /var/lib/hsd")
 	}
 
-	// stop: entry, socket, forwarder, relay, container all gone
+	// a second concurrent connection works and leaves no ssh behind
+	if c := get("/ready", ""); c != 200 {
+		t.Errorf("second /ready = %d", c)
+	}
+	// every per-connection ssh is a child of the helper and ends with
+	// its connection; the multiplexing master (ControlPersist) is
+	// detached from the helper and retired on Stop
+	client.CloseIdleConnections() // keep-alive holds a bridged connection open
+	time.Sleep(3 * time.Second)
+	if out, _ := exec.Command("pgrep", "-P", strconv.Itoa(info.PID)).Output(); strings.TrimSpace(string(out)) != "" {
+		t.Errorf("per-connection ssh leaked: %s", out)
+	}
+
+	// stop: entry, socket, bridge helper, container all gone
 	if err := svc.Stop(ctx, rt, h, spec); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
@@ -170,13 +183,16 @@ func TestSupervisorE2E(t *testing.T) {
 		t.Error("local socket survived stop")
 	}
 	if err := exec.Command("kill", "-0", strconv.Itoa(info.PID)).Run(); err == nil {
-		t.Error("forwarder still running")
+		t.Error("bridge helper still running")
 	}
 	if out, _, _ := h.Exec(ctx, "docker inspect --format '{{.State.Running}}' "+name); strings.TrimSpace(out) == "true" {
 		t.Error("container still running")
 	}
-	if out, _, _ := h.Exec(ctx, "ls $HOME/.pod/supervisor/"+name+" 2>/dev/null"); strings.Contains(out, "hsd.sock") {
-		t.Errorf("relay socket survived stop: %s", out)
+	if out, _, _ := h.Exec(ctx, "ls $HOME/.pod/supervisor/"+name+" 2>/dev/null"); strings.TrimSpace(out) != "" {
+		t.Errorf("pod host scratch dir survived stop: %s", out)
+	}
+	if out, _ := exec.Command("pgrep", "-f", "ssh.*"+name+" hsd bridge").Output(); strings.TrimSpace(string(out)) != "" {
+		t.Errorf("bridge ssh processes survived stop: %s", out)
 	}
 }
 

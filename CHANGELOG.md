@@ -12,10 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Session supervisor seam (`internal/runtime`): start the hsd
   supervisor in a devcontainer (devvm wired, unverified; host only
   with an explicit insecure flag), wait for ready, mint a token to a
-  0600 file, forward its socket over SSH to a 0600 local socket and
-  publish/remove a hop service-registry entry (`internal/svcreg`).
+  0600 file, bridge its socket over SSH (a detached pod helper runs
+  `ssh <host> <hsd bridge>` per connection; no socat, curl or `ssh -L`
+  on the pod host) to a 0600 local socket and publish/remove a hop
+  service-registry entry (`internal/svcreg`).
   See [docs/pod/supervisor.md](docs/pod/supervisor.md).
-- Harness image: supervisor binary, harness account uid 1001, root-only
+- Harness image: supervisor binary (readiness via `hsd ready`, no
+  socat), harness account uid 1001, root-only
   `/var/lib/hsd`; `POD_HSD_SRC` points the image build at an hsd
   checkout on the pod host.
 

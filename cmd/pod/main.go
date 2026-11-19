@@ -30,9 +30,21 @@ import (
 	"hop.top/pod/internal/adapter/sshonly"
 	"hop.top/pod/internal/cli"
 	"hop.top/pod/internal/domain"
+	podruntime "hop.top/pod/internal/runtime"
 )
 
 func main() {
+	// Internal helper, not a CLI verb: the detached process
+	// SupervisorService starts to bridge the supervisor socket over
+	// ssh. It needs no database, adapters or policy wiring, so it is
+	// handled before any of that is built.
+	if len(os.Args) > 2 && os.Args[1] == "supervisor" && os.Args[2] == "bridge" {
+		if err := podruntime.BridgeMain(os.Args[3:]); err != nil {
+			fmt.Fprintf(os.Stderr, "pod supervisor bridge: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		// Structured envelopes carry the authoritative exit code and
 		// were already rendered to stderr by kit's RunE middleware;

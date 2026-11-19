@@ -46,7 +46,6 @@ func newSupConn(extra ...runtimetest.Rule) *supConn {
 		runtimetest.Rule{Match: "docker info", Reply: runtimetest.Reply{Stdout: "29.8.2\n"}},
 		runtimetest.Rule{Match: "docker image inspect", Reply: runtimetest.Reply{Stdout: "sha256:abc\n"}},
 		runtimetest.Rule{Match: "docker inspect", Reply: runtimetest.Reply{Err: errExit}},
-		runtimetest.Rule{Match: "command -v socat", Reply: runtimetest.Reply{Stdout: "/usr/bin/socat\n"}},
 		runtimetest.Rule{Match: "command -v hsd", Reply: runtimetest.Reply{Stdout: "/usr/local/bin/hsd\n"}},
 		runtimetest.Rule{Match: "has-session", Reply: runtimetest.Reply{Stdout: "no\n"}},
 	)
@@ -59,13 +58,15 @@ type fakeFwd struct {
 	pid     int
 	startEr error
 	stopEr  error
+	// onStop runs at the top of Stop (to observe state at that moment).
+	onStop func()
 }
 
-func (f *fakeFwd) Start(_ context.Context, _ *domain.SSHConfig, local, remote string) (int, error) {
+func (f *fakeFwd) Start(_ context.Context, _ *domain.SSHConfig, local, bridgeCmd string) (int, error) {
 	if f.startEr != nil {
 		return 0, f.startEr
 	}
-	f.started = append(f.started, local+" <- "+remote)
+	f.started = append(f.started, local+" <- "+bridgeCmd)
 	if err := os.WriteFile(local, nil, 0o666); err != nil {
 		return 0, err
 	}
@@ -73,6 +74,9 @@ func (f *fakeFwd) Start(_ context.Context, _ *domain.SSHConfig, local, remote st
 }
 
 func (f *fakeFwd) Stop(pid int, local string) error {
+	if f.onStop != nil {
+		f.onStop()
+	}
 	f.stopped = append(f.stopped, pid)
 	_ = os.Remove(local)
 	return f.stopEr
@@ -100,7 +104,7 @@ func newSupEnv(t *testing.T) supEnv {
 	svc := runtime.NewSupervisorService(runtime.SupervisorConfig{
 		StateDir:     filepath.Join(dir, "state"),
 		RegistryPath: reg,
-		Forwarder:    fwd,
+		Bridge:       fwd,
 		Now:          func() time.Time { return time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC) },
 		Sleep:        func(time.Duration) {},
 		ReadyTimeout: time.Second,
@@ -165,7 +169,7 @@ func TestSupervisorStartDevcontainer(t *testing.T) {
 
 	// order: container, ready, mint, forward (registry written last)
 	iRun := strings.Index(all, "docker run")
-	iReady := strings.Index(all, "/ready")
+	iReady := strings.Index(all, "hsd ready")
 	iMint := strings.Index(all, "token create")
 	if !(iRun >= 0 && iRun < iReady && iReady < iMint) {
 		t.Errorf("order wrong run=%d ready=%d mint=%d:\n%s", iRun, iReady, iMint, all)
@@ -174,11 +178,19 @@ func TestSupervisorStartDevcontainer(t *testing.T) {
 		t.Errorf("token must go to a file in the sandbox:\n%s", all)
 	}
 
-	// forward from the pod-host relay socket to the local socket
+	// bridge: local socket <- ssh'd `docker exec -i <ctr> hsd bridge`
 	wantLocal := filepath.Join(e.state, "supervisor", "pod-alpha-hsd", "hsd.sock")
 	if len(e.fwd.started) != 1 ||
-		e.fwd.started[0] != wantLocal+" <- /home/u/.pod/supervisor/pod-alpha-hsd/hsd.sock" {
-		t.Errorf("forward = %v", e.fwd.started)
+		e.fwd.started[0] != wantLocal+" <- docker exec -i pod-alpha-hsd hsd bridge --socket /run/hsd/hsd.sock" {
+		t.Errorf("bridge = %v", e.fwd.started)
+	}
+	if !strings.Contains(all, "docker exec pod-alpha-hsd hsd ready --socket /run/hsd/hsd.sock") {
+		t.Errorf("readiness must use hsd ready:\n%s", all)
+	}
+	for _, gone := range []string{"socat", "curl", "nohup"} {
+		if strings.Contains(all, gone) {
+			t.Errorf("%s still used on the pod host or in the sandbox:\n%s", gone, all)
+		}
 	}
 	fi, err := os.Stat(wantLocal)
 	if err != nil || fi.Mode().Perm() != 0o600 {
@@ -268,7 +280,7 @@ func TestSupervisorReadyRetriesThenTimesOut(t *testing.T) {
 	e := newSupEnv(t)
 	c := newSupConn(
 		runtimetest.Rule{Match: "docker logs", Reply: runtimetest.Reply{Stdout: "hsd: boom"}},
-		runtimetest.Rule{Match: "/ready", Reply: runtimetest.Reply{Err: errExit}},
+		runtimetest.Rule{Match: "hsd ready", Reply: runtimetest.Reply{Err: errExit}},
 	)
 	svc := e.svc
 	_, err := svc.Start(context.Background(), dcSup(), c, supSpec())
@@ -301,8 +313,35 @@ func TestSupervisorForwardFailureRollsBack(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(e.state, "supervisor", "pod-alpha-hsd", "token")); err == nil {
 		t.Error("token file left after failed start")
 	}
-	if !strings.Contains(c.Joined(), "kill") {
-		t.Errorf("relay not stopped on rollback:\n%s", c.Joined())
+	if strings.Contains(c.Joined(), "relay") {
+		t.Errorf("no relay left to stop:\n%s", c.Joined())
+	}
+}
+
+func TestSupervisorRegistryFailureStopsBridge(t *testing.T) {
+	e := newSupEnv(t)
+	// a registry path that cannot be created: its parent is a file
+	blocker := filepath.Join(e.state, "blocker")
+	if err := os.MkdirAll(e.state, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bad := runtime.NewSupervisorService(runtime.SupervisorConfig{
+		StateDir:     e.state,
+		RegistryPath: filepath.Join(blocker, "registry.json"),
+		Bridge:       e.fwd,
+		Sleep:        func(time.Duration) {},
+	})
+	if _, err := bad.Start(context.Background(), dcSup(), newSupConn(), supSpec()); err == nil {
+		t.Fatal("want registry failure")
+	}
+	if len(e.fwd.stopped) != 1 || e.fwd.stopped[0] != 4242 {
+		t.Errorf("bridge not stopped on rollback: %v", e.fwd.stopped)
+	}
+	if _, err := os.Stat(filepath.Join(e.state, "supervisor", "pod-alpha-hsd", "token")); err == nil {
+		t.Error("token left")
 	}
 }
 
@@ -319,7 +358,7 @@ func TestSupervisorStopRemovesEntry(t *testing.T) {
 		t.Fatalf("entry survived stop: %+v", r.Entries)
 	}
 	if len(e.fwd.stopped) != 1 || e.fwd.stopped[0] != 4242 {
-		t.Errorf("forwarder stops = %v", e.fwd.stopped)
+		t.Errorf("bridge stops = %v", e.fwd.stopped)
 	}
 	if !strings.Contains(c.Joined(), "docker stop") {
 		t.Errorf("container not stopped:\n%s", c.Joined())
@@ -329,6 +368,34 @@ func TestSupervisorStopRemovesEntry(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(e.state, "supervisor", "pod-alpha-hsd")); err == nil {
 		t.Error("local supervisor dir (token, socket) survived stop")
+	}
+}
+
+func TestSupervisorStopRemovesEntryBeforeKillingBridge(t *testing.T) {
+	e := newSupEnv(t)
+	c := newSupConn()
+	if _, err := e.svc.Start(context.Background(), dcSup(), c, supSpec()); err != nil {
+		t.Fatal(err)
+	}
+	var entriesAtKill = -1
+	e.fwd.onStop = func() { entriesAtKill = len(readReg(t, e.reg).Entries) }
+	if err := e.svc.Stop(context.Background(), dcSup(), c, supSpec()); err != nil {
+		t.Fatal(err)
+	}
+	if entriesAtKill != 0 {
+		t.Fatalf("registry still listed the endpoint when the bridge was killed (%d entries)", entriesAtKill)
+	}
+}
+
+func TestSupervisorOwnerPIDIsBridgePID(t *testing.T) {
+	e := newSupEnv(t)
+	e.fwd.pid = 31337
+	if _, err := e.svc.Start(context.Background(), dcSup(), newSupConn(), supSpec()); err != nil {
+		t.Fatal(err)
+	}
+	ent, _ := readReg(t, e.reg).Get("hsd", "alpha/devcontainer")
+	if ent.Owner.PID != 31337 {
+		t.Fatalf("owner pid = %d, want the bridge helper's", ent.Owner.PID)
 	}
 }
 
@@ -410,8 +477,16 @@ func TestSupervisorHostWithInsecureFlag(t *testing.T) {
 	if !strings.Contains(all, "hsd serve --insecure-same-user") {
 		t.Errorf("host serve must pass the insecure flag:\n%s", all)
 	}
-	if strings.Contains(all, "socat UNIX-LISTEN") {
-		t.Errorf("host socket is reachable directly, no relay:\n%s", all)
+	if strings.Contains(all, "socat") || strings.Contains(all, "curl") {
+		t.Errorf("host needs neither socat nor curl:\n%s", all)
+	}
+	wantSock := "/home/u/.pod/supervisor/pod-alpha-hsd/hsd.sock"
+	if len(e.fwd.started) != 1 || !strings.Contains(e.fwd.started[0],
+		"hsd bridge --socket "+wantSock) {
+		t.Errorf("host bridge = %v", e.fwd.started)
+	}
+	if !strings.Contains(all, "hsd ready --socket "+wantSock) {
+		t.Errorf("host readiness must use hsd ready:\n%s", all)
 	}
 	if info.Instance != "alpha/host" {
 		t.Errorf("instance = %q", info.Instance)
@@ -444,16 +519,17 @@ type noSSHConn struct{ *supConn }
 
 func (*noSSHConn) SSHConfig() *domain.SSHConfig { return nil }
 
-func TestSupervisorNeedsSocatOnPodHost(t *testing.T) {
+func TestSupervisorNeedsNeitherSocatNorCurlOnPodHost(t *testing.T) {
 	e := newSupEnv(t)
-	c := newSupConn(runtimetest.Rule{Match: "command -v socat",
-		Reply: runtimetest.Reply{Err: errExit}})
-	_, err := e.svc.Start(context.Background(), dcSup(), c, supSpec())
-	if err == nil || !strings.Contains(err.Error(), "socat") {
-		t.Fatalf("err = %v", err)
+	c := newSupConn(
+		runtimetest.Rule{Match: "socat", Reply: runtimetest.Reply{Err: errExit}},
+		runtimetest.Rule{Match: "curl", Reply: runtimetest.Reply{Err: errExit}},
+	)
+	if _, err := e.svc.Start(context.Background(), dcSup(), c, supSpec()); err != nil {
+		t.Fatal(err)
 	}
-	if strings.Contains(c.Joined(), "docker run") {
-		t.Error("started the container before the prerequisite check")
+	if strings.Contains(c.Joined(), "command -v") {
+		t.Errorf("pod host tool probe left:\n%s", c.Joined())
 	}
 }
 
@@ -481,7 +557,7 @@ func TestSupervisorSocketPathTooLong(t *testing.T) {
 	long := runtime.NewSupervisorService(runtime.SupervisorConfig{
 		StateDir:     "/tmp/" + strings.Repeat("a", 120),
 		RegistryPath: e.reg,
-		Forwarder:    e.fwd,
+		Bridge:       e.fwd,
 		Sleep:        func(time.Duration) {},
 	})
 	c := newSupConn()
@@ -516,15 +592,20 @@ func TestSupervisorDevvmWired(t *testing.T) {
 		"devvm-proj",
 		"systemctl",
 		"hsd",
-		"UNIX-LISTEN:/home/u/.pod/supervisor/pod-alpha-hsd/hsd.sock",
+		"hsd ready --socket /run/hsd/hsd.sock",
 		"--out /tmp/pod-token",
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("missing %q in:\n%s", want, all)
 		}
 	}
-	if strings.Contains(all, "docker") {
-		t.Errorf("devvm must not use docker:\n%s", all)
+	if strings.Contains(all, "docker") || strings.Contains(all, "socat") ||
+		strings.Contains(all, "curl") {
+		t.Errorf("devvm must use neither docker, socat nor curl:\n%s", all)
+	}
+	if len(e.fwd.started) != 1 ||
+		!strings.Contains(e.fwd.started[0], "sudo -n -u hsd hsd bridge --socket /run/hsd/hsd.sock") {
+		t.Errorf("devvm bridge = %v", e.fwd.started)
 	}
 	if info.Instance != "alpha/devvm" {
 		t.Errorf("instance = %q", info.Instance)
@@ -589,6 +670,13 @@ func TestHarnessImageAccountSplit(t *testing.T) {
 	}
 }
 
+func TestHarnessImageHasNoSocat(t *testing.T) {
+	// the bridge is `hsd bridge`; socat has no job in the image
+	if strings.Contains(runtime.HarnessDockerfile(), "socat") {
+		t.Error("socat still installed in the harness image")
+	}
+}
+
 func TestHarnessImagePinsEveryBase(t *testing.T) {
 	for _, l := range strings.Split(runtime.HarnessDockerfile(), "\n") {
 		if !strings.HasPrefix(l, "FROM ") {
@@ -634,29 +722,5 @@ func TestDevcontainerBuildNeedsHSDSource(t *testing.T) {
 	ok, why := rt.Available(context.Background(), c, &domain.Pod{})
 	if ok || !strings.Contains(why, runtime.EnvHSDSrc) {
 		t.Errorf("Available: ok=%v why=%q", ok, why)
-	}
-}
-
-// --- ssh forwarder ---------------------------------------------------
-
-func TestSSHForwardArgs(t *testing.T) {
-	args := runtime.SSHForwardArgs(
-		&domain.SSHConfig{Host: "h", User: "u", Port: 2222, KeyPath: "/k"},
-		"/l/hsd.sock", "/r/hsd.sock")
-	joined := strings.Join(args, " ")
-	for _, want := range []string{
-		"-N",
-		"-o ExitOnForwardFailure=yes",
-		"-o StreamLocalBindUnlink=yes",
-		"-o BatchMode=yes",
-		"-L /l/hsd.sock:/r/hsd.sock",
-		"-p 2222", "-i /k",
-	} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("missing %q in %s", want, joined)
-		}
-	}
-	if args[len(args)-1] != "u@h" {
-		t.Errorf("target not last: %v", args)
 	}
 }
