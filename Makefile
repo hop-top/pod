@@ -29,7 +29,7 @@ else
   CASK := $(PKG)
 endif
 
-.PHONY: help os build test test-e2e test-aws-emulator test-drift lint lint-md lint-prose lint-links \
+.PHONY: help os build test test-e2e test-aws-emulator test-drift check-hsd-env-tablelint lint-md lint-prose lint-links \
         vale-sync check dev dev-all dev-lint dev-daytona dev-aws \
         dev-digitalocean dev-gcloud dev-hetzner dev-skypilot dev-docker \
         docs-list docs-stats
@@ -68,6 +68,18 @@ test-aws-emulator: ## Run the aws adapter against the aws-emulator.
 # `check` -- it fails on upstream's schedule, not on a change here.
 test-drift: ## Check provider CLIs for subcommand drift.
 	$(GO) test $(GOFLAGS) -tags=drift -count=1 ./tests/drift/
+
+# Compares the secret env table with an hsd checkout's driver AllowEnv
+# lists. Usage: make check-hsd-env-table HSD_SRC=/path/to/hsd
+# A skipped test is a failure here: the point is that the check ran.
+check-hsd-env-table: ## Check the secret env table against an hsd checkout (HSD_SRC=).
+	@test -n "$(HSD_SRC)" || { echo "HSD_SRC=<hsd checkout> required" >&2; exit 2; }
+	@out=$$(POD_HSD_SRC="$(HSD_SRC)" $(GO) test $(GOFLAGS) -count=1 -v \
+	    -run '^TestSecretEnvTableMatchesHSD$$' ./internal/runtime/ 2>&1); rc=$$?; \
+	  echo "$$out"; \
+	  [ $$rc -eq 0 ] || exit $$rc; \
+	  echo "$$out" | grep -q -e '--- PASS: TestSecretEnvTableMatchesHSD' \
+	    || { echo "check-hsd-env-table: test did not run to PASS" >&2; exit 1; }
 
 # === Dev dependencies ===
 #

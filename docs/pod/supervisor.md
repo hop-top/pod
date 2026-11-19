@@ -180,6 +180,18 @@ list is refused, never dropped (hsd would refuse the session):
 `HSD_*` is reserved. With `POD_HSD_SRC` set, a test compares this table
 with the checkout's `internal/driver/*/cred.go`.
 
+### Drift check
+
+`make check-hsd-env-table HSD_SRC=/path/to/hsd` runs that test and fails
+when it skips, when a driver's `cred.go` or `AllowEnv` list is missing,
+or when either side has a name the other lacks.
+
+The `hsd-env-table` workflow runs it nightly and on changes to
+`internal/runtime/credentials*.go`, against hsd `main`. hsd is private,
+so the workflow needs the repository secret `HSD_READ_TOKEN`: a
+fine-grained token with `Contents: read` on `hop-top/hsd` only. Without
+the secret (forks) the job logs a notice and skips the check.
+
 `runtime.SessionCredentials(declared, harness)` returns the
 `[{env, file}]` list for a session spec: paths only.
 
