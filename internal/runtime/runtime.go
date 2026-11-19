@@ -84,6 +84,17 @@ type Session struct {
 	ViewCmd string `json:"view_cmd"`
 }
 
+// ToolFilter is an OPTIONAL interface a Runtime implements when it
+// cannot host every harness (a VM image that ships only some tools).
+// [Select] consults it: auto-selection skips the runtime with the
+// reason, a forced `--runtime` fails with it. A Runtime that does not
+// implement ToolFilter supports every tool.
+type ToolFilter interface {
+	// Supports reports whether the runtime can host tool; false
+	// carries a one-line reason. It is read-only.
+	Supports(tool string) (ok bool, reason string)
+}
+
 // Runtime is one place on the pod where a harness can run.
 type Runtime interface {
 	// Name is the stable identifier (host, devvm, devcontainer).

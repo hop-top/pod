@@ -24,13 +24,14 @@ type Selection struct {
 //
 // requested is the already-merged choice (flag over config): empty
 // or "auto" walks AutoOrder (devvm, devcontainer, host) and takes
-// the first available; any other value forces that runtime and fails
+// the first available that supports tool (see [ToolFilter]); any other value forces that runtime and fails
 // with its reason when it is unavailable, never falling back.
 func Select(
 	ctx context.Context,
 	reg *Registry,
 	conn domain.Connector,
 	pod *domain.Pod,
+	tool string,
 	requested string,
 ) (*Selection, error) {
 	if requested != "" && requested != AutoName {
@@ -41,6 +42,16 @@ func Select(
 				Message:      err.Error(),
 				SuggestedFix: "pick one of: " + strings.Join(reg.Names(), ", "),
 				ExitCode:     2,
+			}
+		}
+		if ok, why := supports(rt, tool); !ok {
+			return nil, &output.Error{
+				Code: output.CodeGeneric,
+				Message: fmt.Sprintf(
+					"runtime %q cannot run %q: %s",
+					requested, tool, why),
+				SuggestedFix: "drop --runtime to auto-select, or pick another runtime",
+				ExitCode:     1,
 			}
 		}
 		if ok, why := rt.Available(ctx, conn, pod); !ok {
@@ -63,7 +74,10 @@ func Select(
 		if err != nil {
 			continue
 		}
-		ok, why := rt.Available(ctx, conn, pod)
+		ok, why := supports(rt, tool)
+		if ok {
+			ok, why = rt.Available(ctx, conn, pod)
+		}
 		if ok {
 			return &Selection{Runtime: rt, Skipped: skipped}, nil
 		}
@@ -77,4 +91,13 @@ func Select(
 		SuggestedFix: "install tmux on the pod host, or see `pod launch --help` for runtimes",
 		ExitCode:     1,
 	}
+}
+
+// supports applies the optional ToolFilter; runtimes without it
+// support every tool.
+func supports(rt Runtime, tool string) (bool, string) {
+	if f, ok := rt.(ToolFilter); ok {
+		return f.Supports(tool)
+	}
+	return true, ""
 }

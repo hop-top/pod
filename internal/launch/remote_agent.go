@@ -54,7 +54,7 @@ func (l *RemoteAgentLauncher) Launch(
 		return rep, nil
 	}
 
-	sel, err := runtime.Select(ctx, l.Runtimes, l.Conn, pod, want)
+	sel, err := runtime.Select(ctx, l.Runtimes, l.Conn, pod, tool.Name, want)
 	if err != nil {
 		return rep, err
 	}
