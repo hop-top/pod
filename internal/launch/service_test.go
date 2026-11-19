@@ -97,6 +97,7 @@ func TestService_Launch_localAgent(t *testing.T) {
 	err := svc.Launch(context.Background(), LaunchOptions{
 		Tool:      "claude",
 		ModelName: "qwen-32b",
+		Local:     true,
 	})
 	if err != nil {
 		t.Fatalf("Launch: %v", err)

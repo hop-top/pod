@@ -3,12 +3,14 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
 
 	"github.com/spf13/cobra"
 
 	kitcli "hop.top/kit/go/console/cli"
+	"hop.top/kit/go/console/output"
 	"hop.top/pod/internal/computeruse"
 	"hop.top/pod/internal/domain"
 	"hop.top/pod/internal/launch"
@@ -26,8 +28,20 @@ func (a *App) newLaunchCmd() *cobra.Command {
 For remote IDEs (vscode, cursor, jetbrains, zed): updates
 SSH config, installs remote server, and opens the IDE.
 
-For local agents (claude, codex, aider, opencode): forwards
-the model port, sets env vars, and spawns the process.
+For agent harnesses (claude, codex, opencode, aider, pi): runs
+the harness ON the pod, in a tmux session inside the selected
+runtime, and attaches this terminal. The harness logs in on the
+pod with its own CLI flow; pod never carries tokens. Missing
+binary on the pod is an error, never a silent install. Re-running
+reattaches to the live session.
+
+  --runtime <name>   force devvm, devcontainer or host
+                     (default: launch.runtime, else auto:
+                     devvm, then devcontainer, then host)
+  --local            run the harness on this machine instead:
+                     forwards the model port, sets env vars,
+                     spawns the process
+  --detach           start the session, print attach/view commands
 
 For the viewer: opens the pod's view-only display in a
 browser at the forwarded local URL, or attaches read-only to
@@ -48,6 +62,18 @@ Use --dry-run to preview steps without executing.`,
 	cmd.Flags().String(
 		"pod", "",
 		"explicit pod name",
+	)
+	cmd.Flags().Bool(
+		"local", false,
+		"agent: run the harness on this machine (port forward + env + local spawn)",
+	)
+	cmd.Flags().String(
+		"runtime", "",
+		"agent: pod-side runtime (auto, host, devvm, devcontainer; default launch.runtime or auto)",
+	)
+	cmd.Flags().Bool(
+		"detach", false,
+		"agent: start the pod-side session without attaching; print how to attach and view",
 	)
 	cmd.Flags().Bool(
 		"terminal", false,
@@ -92,7 +118,11 @@ func (a *App) runLaunch(
 	podName, _ := cmd.Flags().GetString("pod")
 	terminal, _ := cmd.Flags().GetBool("terminal")
 	noOpen, _ := cmd.Flags().GetBool("no-open")
+	local, _ := cmd.Flags().GetBool("local")
+	rtName, _ := cmd.Flags().GetString("runtime")
+	detach, _ := cmd.Flags().GetBool("detach")
 	dryRun := kitcli.IsDryRun(cmd)
+	format := a.Root.Viper.GetString("format")
 
 	svc := a.launchService(cmd)
 
@@ -104,6 +134,9 @@ func (a *App) runLaunch(
 		ModelName: modelName,
 		DryRun:    dryRun,
 		ExtraArgs: extra,
+		Local:     local,
+		Runtime:   rtName,
+		Attach:    !detach && isTerminalFormat(format) && stdinIsTTY(),
 		Viewer: launch.ViewerOptions{
 			Terminal: terminal,
 			NoOpen:   noOpen,
@@ -150,12 +183,66 @@ func (a *App) launchService(cmd *cobra.Command) *launch.Service {
 		nil, // port forwarder — wired when available
 	)
 	svc.ViewerLauncher = a.viewerLauncher(cmd)
+	svc.DefaultRuntime = a.Root.Viper.GetString("launch.runtime")
+	svc.Connect = func(
+		ctx context.Context, pod *domain.Pod,
+	) (domain.Connector, error) {
+		r, err := resolveConnector(ctx, a.Comp, pod.Name)
+		if err != nil {
+			return nil, err
+		}
+		return r.Conn, nil
+	}
+	svc.Report = func(r launch.Report) {
+		format := a.Root.Viper.GetString("format")
+		if !isTerminalFormat(format) {
+			_ = output.Render(cmd.OutOrStdout(), format, r)
+			return
+		}
+		printReport(cmd, r)
+	}
 	// Notes land on stderr: stdout carries the verb's own result, and
 	// a JSON consumer parses stdout.
 	svc.Note = func(format string, args ...any) {
 		cmd.PrintErrf(format, args...)
 	}
 	return svc
+}
+
+// isTerminalFormat reports whether the output is for a human
+// (table/empty), which is the only case that may take the terminal
+// over for an interactive attach.
+func isTerminalFormat(format string) bool {
+	return format == "" || format == "table"
+}
+
+func stdinIsTTY() bool {
+	st, err := os.Stdin.Stat()
+	return err == nil && st.Mode()&os.ModeCharDevice != 0
+}
+
+// printReport renders a pod-side launch for a human. Attached
+// sessions print nothing: the harness owns the terminal.
+func printReport(cmd *cobra.Command, r launch.Report) {
+	if r.DryRun {
+		cmd.Printf("Tool: %s (agent on pod)\nPod: %s\n", r.Tool, r.Pod)
+		cmd.Println("Steps:")
+		for i, s := range r.Steps {
+			cmd.Printf("  %d. %s\n", i+1, s)
+		}
+		return
+	}
+	if r.Attached {
+		return
+	}
+	verb := "Started"
+	if r.Reused {
+		verb = "Reusing"
+	}
+	cmd.Printf("%s %s on pod %q (runtime %s, session %s)\n",
+		verb, r.Tool, r.Pod, r.Runtime, r.Session)
+	cmd.Printf("  attach: %s\n", r.Attach)
+	cmd.Printf("  view:   %s\n", r.View)
 }
 
 // viewerLauncher wires the viewer tool. Everything it depends on is
