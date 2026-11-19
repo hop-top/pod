@@ -146,6 +146,50 @@ The harness logs in on the pod with its own flow; pod sends no
 token. A missing harness binary exits 3 with the fix; pod never
 installs it. `--runtime` conflicts with `--local` (exit 2).
 
+#### `devvm` runtime
+
+Runs the harness in a [devvm](https://devvm.dev) VM (one VM per
+project folder) on the pod host, inside a tmux session in the VM.
+Preferred in auto selection: `devvm`, then `devcontainer`, then
+`host`.
+
+- **Requirements, on the pod host.** `devvm`, `ssh`, and a
+  virtualization backend: macOS (Apple Virtualization), or Linux
+  with `/dev/kvm` readable and writable. Most cloud VMs lack nested
+  virtualization; there the probe reports why and auto falls
+  through.
+- **Harnesses.** `claude`, `codex`, `opencode`. Others (`pi`,
+  `aider`) are unsupported: auto skips devvm for them, and
+  `--runtime devvm` fails with the reason. devvm's source at
+  v0.1.1-rc.3 also defines `pi` and `cursor` while its docs list
+  only the three; re-check the set when devvm is vetted.
+- **Project folder.** `~/.pod/devvm/<pod>` on the pod host, created
+  on first use. Pod runs `devvm host --here --no-input` there
+  (headless: readies and starts the VM, writes the ssh config).
+  The VM must already exist: run `devvm` once in that folder on the
+  pod (the first run asks questions), then `devvm setup --agents
+  <tool>` / `devvm tools add <tool>` for the harness.
+- **Reaching the VM.** From the pod host, `ssh -F
+  $XDG_DATA_HOME/devvm/ssh_config <alias>` (default
+  `~/.local/share/devvm/ssh_config`). The alias is parsed from the
+  "Connect with ssh <host>" line of `devvm host`; if that cannot be
+  parsed it falls back to `devvm-<folder>` by devvm's slug rules.
+  Pod always passes `-F` and never edits the pod's `~/.ssh/config`.
+- **Credentials.** Pod moves none. devvm keeps harness logins on the
+  pod host (`devvm agent login <tool>`); the VM holds placeholders
+  that devvm's host proxy replaces. Network tiers are devvm's.
+- **Stop.** Ends the tmux session only. The VM stays up: it holds
+  per-folder state other sessions may use, and stopping or removing
+  it (`devvm stop`, `devvm rm`) is the operator's call.
+- **Status.** Built against devvm's documented CLI with scripted
+  tests; its output transcripts are hand-written. devvm v0.1.1-rc.3
+  (2026-11-13) is under the 14-day dependency rule, so LIVE
+  VERIFICATION IS PENDING devvm vetting (not before 2026-11-27).
+  To check then: `devvm host` headless output and exit codes, the
+  Include prompt with `--no-input`, alias parsing, tmux available in
+  the VM image, binary on the VM's login PATH, idle VM behaviour,
+  the supported-harness set.
+
 ### `pod agent`
 
 Open an interactive chat session with a model. See
