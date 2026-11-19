@@ -67,9 +67,11 @@ Decisions that need to be made before or during implementation.
 - [ ] **Tool registry format.** How does pod know which tools
   are `remote-ide` vs `local-agent`? Hardcoded? Config?
   Plugin system?
-- [ ] **Tool detection.** Does pod check if the tool binary
-  exists locally before launching? Error message if not
-  installed?
+- [x] **Tool detection.** Agent harnesses run on the pod, and
+  pod checks the binary exists inside the selected runtime before
+  starting a session; a missing one is NOT_FOUND (exit 3) with the
+  fix, never a silent install. See
+  [ADR-007](adr-007-launch-unified-command.md).
 - [ ] **Env var convention.** `OPENAI_BASE_URL` for all tools?
   Per-tool env var overrides?
 

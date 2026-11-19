@@ -129,6 +129,23 @@ scripts).
 Attach a development tool to a running pod. See
 [../models.md](../models.md).
 
+Agent harnesses (`claude`, `codex`, `opencode`, `aider`, `pi`) run
+on the pod in a tmux session named `pod-<pod>-<tool>`; your
+terminal attaches when stdin is a terminal.
+
+| Flag | Effect |
+|------|--------|
+| `--pod <name>` | Pod to use (default: active pod) |
+| `--runtime <name>` | Force `host`, `devvm` or `devcontainer`. Default: `launch.runtime`, else the first available of devvm, devcontainer, host |
+| `--local` | Run the harness on this machine: forward the model port, set env, spawn locally |
+| `--detach` | Start the session and print how to attach and view it |
+| `--dry-run` | Print the plan; touch nothing |
+| `--format json` | Report `pod`, `tool`, `runtime`, `session`, `reused`, `attached`, `attach`, `view`, `dry_run` |
+
+The harness logs in on the pod with its own flow; pod sends no
+token. A missing harness binary exits 3 with the fix; pod never
+installs it. `--runtime` conflicts with `--local` (exit 2).
+
 ### `pod agent`
 
 Open an interactive chat session with a model. See

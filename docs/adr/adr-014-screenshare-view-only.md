@@ -17,7 +17,7 @@ pod create rig --gpu H100 --computer-use  # declare capability
 pod start rig      # pod + display stack up (idempotent)
 pod show rig       # reports "computer-use: on" + local view URL
 pod launch viewer  # opens the browser onto it
-pod launch claude  # local agent; does NOT drive that display
+pod launch claude  # agent on the pod; --local runs it here and does NOT drive that display
 pod stop rig       # stack down with the pod
 pod destroy rig    # torn down with the pod
 ```
@@ -37,9 +37,11 @@ Hard constraints:
   through the pod, never through the viewer.
 - **Only pod-side processes drive the display.** `DISPLAY` names
   an X server on the pod, so a process has to be executing on the
-  pod to draw on it. `pod launch <agent>` is a *local* agent
-  launcher — it forwards the model port and spawns the binary on
-  the user's own machine — so it cannot, and must not pretend to.
+  pod to draw on it. `pod launch <agent> --local` is a *local*
+  agent launcher — it forwards the model port and spawns the binary
+  on the user's own machine — so it cannot, and must not pretend
+  to. (Without `--local`, ADR-007's 2026-11-19 amendment runs the
+  agent on the pod, where `DISPLAY` is its own.)
   Exporting the pod's `DISPLAY` into a locally spawned process
   would name the *user's* X server: the agent would draw on the
   wrong screen or fail with an error naming neither machine. The
