@@ -339,8 +339,10 @@ connect and writes two files under `~/.runloop/ssh_keys/`
 - `<devbox-id>.conf` -- a ready-to-use `ssh_config` snippet
 
 Runloop SSH is unreachable without a TLS ProxyCommand to their
-gateway, and the SSH config pod passes around carries no
-ProxyCommand field. The snippet is the working form:
+gateway. The `SSHConfig` the connector returns carries it in its
+`ProxyCommand` field, and every pod ssh/scp/rsync/forward builder
+passes it as `-o ProxyCommand=...`. The snippet is the standalone
+form for use outside pod:
 
 ```bash
 ssh -F ~/.runloop/ssh_keys/<devbox-id>.conf <host-from-snippet>
