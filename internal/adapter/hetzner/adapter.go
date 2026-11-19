@@ -154,6 +154,9 @@ func (a *Adapter) Destroy(ctx context.Context, id string, opts poddomain.Destroy
 	if err != nil {
 		return fmt.Errorf("hcloud delete: %w\nstderr: %s", err, stderr)
 	}
+	if err := sshconn.ForgetHostKeys("hetzner", id); err != nil {
+		return fmt.Errorf("hetzner: destroyed, but clearing pinned host keys failed: %w", err)
+	}
 	return nil
 }
 
@@ -194,10 +197,14 @@ func (a *Adapter) Connect(ctx context.Context, id string) (poddomain.Connector, 
 	if user == "" {
 		user = "root"
 	}
-	return sshconn.New(poddomain.SSHConfig{
+	conn, err := sshconn.New("hetzner", id, poddomain.SSHConfig{
 		Host: host, Port: 22, User: user,
 		KeyPath: sshconn.Str(ov, "hetzner.ssh_key"),
-	}, a.run), nil
+	}, a.run)
+	if err != nil {
+		return nil, fmt.Errorf("hetzner connect: %w", err)
+	}
+	return conn, nil
 }
 
 func parseServerID(stdout string) string {

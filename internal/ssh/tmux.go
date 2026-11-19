@@ -178,11 +178,7 @@ func BaseArgs(cfg *domain.SSHConfig) []string { return sshBaseArgs(cfg) }
 // sshBaseArgs builds common SSH flags for non-interactive
 // commands.
 func sshBaseArgs(cfg *domain.SSHConfig) []string {
-	args := []string{
-		"-o", "StrictHostKeyChecking=no",
-		"-o", "UserKnownHostsFile=/dev/null",
-		"-o", "LogLevel=ERROR",
-	}
+	args := append(cfg.HostKeyArgs(), "-o", "LogLevel=ERROR")
 	if cfg.Port != 0 && cfg.Port != 22 {
 		args = append(
 			args, "-p", fmt.Sprintf("%d", cfg.Port),

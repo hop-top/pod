@@ -197,6 +197,9 @@ func (a *Adapter) Destroy(ctx context.Context, id string, opts poddomain.Destroy
 	if err != nil {
 		return fmt.Errorf("gcloud delete: %w\nstderr: %s", err, stderr)
 	}
+	if err := sshconn.ForgetHostKeys("gcloud", id); err != nil {
+		return fmt.Errorf("gcloud: destroyed, but clearing pinned host keys failed: %w", err)
+	}
 	return nil
 }
 
@@ -271,7 +274,11 @@ func (a *Adapter) Connect(ctx context.Context, id string) (poddomain.Connector, 
 			key = filepath.Join(home, ".ssh", "google_compute_engine")
 		}
 	}
-	return sshconn.New(poddomain.SSHConfig{
+	conn, err := sshconn.New("gcloud", id, poddomain.SSHConfig{
 		Host: host, Port: 22, User: user, KeyPath: key,
-	}, a.run), nil
+	}, a.run)
+	if err != nil {
+		return nil, fmt.Errorf("gcloud connect: %w", err)
+	}
+	return conn, nil
 }

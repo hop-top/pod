@@ -82,11 +82,8 @@ func sshBaseArgs(conn *domain.SSHConfig) []string {
 			"-p", fmt.Sprintf("%d", conn.Port),
 		)
 	}
-	args = append(args,
-		"-o", "StrictHostKeyChecking=no",
-		"-o", "UserKnownHostsFile=/dev/null",
-		"-o", "LogLevel=ERROR",
-	)
+	args = append(args, conn.HostKeyArgs()...)
+	args = append(args, "-o", "LogLevel=ERROR")
 	return append(args, conn.ProxyArgs()...)
 }
 

@@ -141,6 +141,9 @@ func (a *Adapter) Destroy(ctx context.Context, id string, opts poddomain.Destroy
 	if err != nil {
 		return fmt.Errorf("aws terminate: %w\nstderr: %s", err, stderr)
 	}
+	if err := sshconn.ForgetHostKeys("aws", id); err != nil {
+		return fmt.Errorf("aws: destroyed, but clearing pinned host keys failed: %w", err)
+	}
 	return nil
 }
 
@@ -189,10 +192,14 @@ func (a *Adapter) Connect(ctx context.Context, id string) (poddomain.Connector, 
 	if user == "" {
 		user = "ubuntu"
 	}
-	return sshconn.New(poddomain.SSHConfig{
+	conn, err := sshconn.New("aws", id, poddomain.SSHConfig{
 		Host: host, Port: 22, User: user,
 		KeyPath: sshconn.Str(ov, "aws.ssh_key"),
-	}, a.run), nil
+	}, a.run)
+	if err != nil {
+		return nil, fmt.Errorf("aws connect: %w", err)
+	}
+	return conn, nil
 }
 
 func parseInstanceID(stdout string) string {

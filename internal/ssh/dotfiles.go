@@ -124,11 +124,7 @@ func (d *DotfileSyncer) upload(
 func (d *DotfileSyncer) sshArgs(
 	cfg *domain.SSHConfig,
 ) []string {
-	args := []string{
-		"-o", "StrictHostKeyChecking=no",
-		"-o", "UserKnownHostsFile=/dev/null",
-		"-o", "LogLevel=ERROR",
-	}
+	args := append(cfg.HostKeyArgs(), "-o", "LogLevel=ERROR")
 	if cfg.Port != 0 && cfg.Port != 22 {
 		args = append(args, "-p", fmt.Sprintf("%d", cfg.Port))
 	}
@@ -142,11 +138,7 @@ func (d *DotfileSyncer) sshArgs(
 func (d *DotfileSyncer) scpArgs(
 	cfg *domain.SSHConfig,
 ) []string {
-	args := []string{
-		"-o", "StrictHostKeyChecking=no",
-		"-o", "UserKnownHostsFile=/dev/null",
-		"-o", "LogLevel=ERROR",
-	}
+	args := append(cfg.HostKeyArgs(), "-o", "LogLevel=ERROR")
 	if cfg.Port != 0 && cfg.Port != 22 {
 		args = append(args, "-P", fmt.Sprintf("%d", cfg.Port))
 	}
