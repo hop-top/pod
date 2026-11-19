@@ -16,7 +16,44 @@ CLI --> PodService --> Adapter
                         +-- Runpod     (GPU pods)
                         +-- Modal      (per-second sandboxes)
                         +-- exe.dev    (persistent Linux VMs)
+                        +-- AWS, DigitalOcean, GCP, Hetzner (cloud VMs)
 ```
+
+## Cloud VM SSH connector
+
+AWS, DigitalOcean, GCP and Hetzner are plain cloud VMs. Each
+adapter shells out to its provider CLI, and `Connect` resolves the
+VM's public address with the same CLI, then returns the shared ssh
+connector (`internal/adapter/sshconn`): Exec over `ssh`, files over
+`scp`, `Forward` as `ssh -L`. `SSHConfig` is non-nil and
+`CanForward` is true, so the supervisor seam, `pod ssh`, sync and
+the terminal view work. A VM with no public address (stopped, or no
+public IP assigned) makes `Connect` fail with that reason instead
+of returning a connector. Create and Start return no connector on
+these adapters; `Connect` is what `pod` resolves through.
+
+Host keys are pinned per instance, trust-on-first-use. First
+contact records the key in
+`<state>/ssh/known_hosts/<provider>-<id>` (file 0600, directory
+0700; `<state>` is pod's XDG state dir), keyed by
+`HostKeyAlias=<provider>-<id>` so an address change can neither
+evade nor inherit a pin. Every ssh, scp, rsync, forward and
+ssh_config builder carries `StrictHostKeyChecking=accept-new`,
+`UserKnownHostsFile=<that file>` and the alias, and a later key
+change for the same instance is refused. `pod destroy` deletes the
+file. All four use `accept-new` with no pre-seed: no provider CLI
+hands over the sshd host key without extra setup.
+
+## AWS
+
+EC2 instances through the `aws` CLI. See
+[Cloud VM SSH connector](#cloud-vm-ssh-connector).
+
+- Address: `aws ec2 describe-instances` (public IP, else public
+  DNS).
+- Login: `ubuntu` (the Ubuntu AMIs' default).
+- Override keys: `aws.ssh_user`, `aws.ssh_key` (default: ssh's own
+  identities and agent), `aws.region`.
 
 ## Daytona
 
@@ -42,6 +79,28 @@ to the `daytona` CLI for provisioning and lifecycle.
 
 Configure the Daytona target (local Docker, remote SSH,
 cloud) through `daytona target set` before creating pods.
+
+### No SSH transport
+
+The connector's `SSHConfig()` is nil and `CanForward` is false.
+`daytona ssh <sandbox>` is a launcher that mints a short-lived
+token and runs ssh itself: it takes exactly one argument and
+rejects tunnel flags (`unknown shorthand flag: 'L'`, probed on
+CLI v0.231.1), and a sandbox id is not a resolvable ssh host.
+Anything that needs a tunnel -- the supervisor seam, `pod ssh`,
+the terminal view -- therefore refuses up front ("this pod has no
+SSH transport") instead of failing late. Exec rides
+`daytona exec`.
+
+## DigitalOcean
+
+Droplets through `doctl`. See
+[Cloud VM SSH connector](#cloud-vm-ssh-connector).
+
+- Address: `doctl compute droplet get <id> --format PublicIPv4`.
+- Login: `root` -- DigitalOcean Ubuntu images log in as root, not
+  `ubuntu`.
+- Override keys: `do.ssh_user`, `do.ssh_key` (default: ssh's own).
 
 ## E2B
 
@@ -169,6 +228,32 @@ container names.
 
 Host key checking is off: a fresh VM means a fresh hostname and a
 fresh sshd key, the same trade the runpod adapter documents.
+
+## GCP
+
+Compute Engine instances through `gcloud`. See
+[Cloud VM SSH connector](#cloud-vm-ssh-connector).
+
+- Address: `gcloud compute instances describe` (external NAT IP),
+  zone resolved first, `gcp.project` honored.
+- Login and key follow `gcloud compute ssh`: the local username and
+  `~/.ssh/google_compute_engine`. The key must already be
+  authorized on the VM (metadata or OS Login); run
+  `gcloud compute ssh <vm>` once to install it.
+- Override keys: `gcp.ssh_user`, `gcp.ssh_key`, `gcp.project`.
+- Host key: `accept-new`. Pre-seeding from guest attributes
+  (`hostkeys/`) would need `enable-guest-attributes` at create,
+  which pod does not set.
+
+## Hetzner
+
+Cloud servers through `hcloud`. See
+[Cloud VM SSH connector](#cloud-vm-ssh-connector).
+
+- Address: `hcloud server ip <id>` (public IPv4).
+- Login: `root` -- Hetzner Ubuntu images log in as root.
+- Override keys: `hetzner.ssh_user`, `hetzner.ssh_key` (default:
+  ssh's own).
 
 ## Mock
 
@@ -487,6 +572,14 @@ pod create --provider skypilot --gpu H100 --gpu-count 2
 SkyPilot handles spot/on-demand selection, region failover,
 and auto-shutdown. Pod shells out to the `sky` CLI.
 
+### SSH access
+
+`sky launch` writes an `ssh_config` entry named after the
+cluster (user, key and proxy included). The connector's
+`SSHConfig` is alias-only: `Host` is the cluster name and `User`
+is empty, so every ssh/scp/rsync/forward builder emits the bare
+alias (`ssh my-cluster`), never `@my-cluster`.
+
 ### Installing SkyPilot
 
 If `sky` is not in PATH, install manually before running
@@ -644,10 +737,14 @@ view needs a shell to attach tmux over, so its gate is a non-nil
 
 | Adapter  | GUI display                       | Terminal view    |
 |----------|-----------------------------------|------------------|
-| Daytona  | Full (persistent workspace)       | Full             |
+| AWS      | Full (ssh -L)                     | Full             |
+| Daytona  | Unsupported (no SSH transport) -- errors | Unsupported (no SSH) |
+| DigitalOcean | Full (ssh -L)                 | Full             |
 | Docker   | Image-dependent (needs X11 libs)  | Unsupported (no SSH) |
 | E2B      | Unsupported (ephemeral) — errors  | Full             |
 | exe.dev  | Full (ssh -L, measured)           | Full             |
+| GCP      | Full (ssh -L)                     | Full             |
+| Hetzner  | Full (ssh -L)                     | Full             |
 | Mock     | Simulated                         | Simulated        |
 | Modal    | Opt-in (public tunnel; declared ports) | Unsupported (no SSH) |
 | Runloop  | Full (ssh -L, measured)           | Config written; see below |

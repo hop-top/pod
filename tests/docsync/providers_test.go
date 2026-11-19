@@ -22,11 +22,9 @@ import (
 // coverage without shrinking these fails the exact-match check.
 var (
 	adaptersDocMissing = []string{
-		"AWS", "DigitalOcean", "Docker", "GCP", "Hetzner",
+		"Docker",
 	}
-	computerUseMissing = []string{
-		"AWS", "DigitalOcean", "GCP", "Hetzner",
-	}
+	computerUseMissing = []string{}
 	installInfoMissing = []string{
 		"aws", "digitalocean", "gcp", "hetzner",
 	}
