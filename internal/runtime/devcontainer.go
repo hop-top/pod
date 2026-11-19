@@ -26,6 +26,12 @@ const (
 	// EnvDevcontainerBuild allows Prepare to build the image on the
 	// pod host when it is missing (1, true or yes).
 	EnvDevcontainerBuild = "POD_DEVCONTAINER_BUILD"
+	// EnvHSDSrc is the path, on the pod host, of a checkout of the
+	// supervisor (hsd) source. The image build compiles the
+	// supervisor from it as the named build context "hsd". Once hsd
+	// publishes releases the image downloads the pinned release
+	// instead and this variable goes away.
+	EnvHSDSrc = "POD_HSD_SRC"
 )
 
 // Output shapes of the read-only probes. A transport that echoes or
@@ -36,11 +42,20 @@ var (
 	imageID       = regexp.MustCompile(`^sha256:[0-9a-f]+$`)
 )
 
-// harnessDockerfile is the one image all harnesses run from. It has
-// no COPY/ADD, so it is piped to `docker build -` on the pod host.
+// harnessDockerfile is the one image all harnesses and the supervisor
+// run from. It carries no build context of its own, so it is piped
+// to `docker build -` on the pod host with the supervisor source as
+// the named context "hsd".
 //
 //go:embed harnessimage/Dockerfile
 var harnessDockerfile string
+
+// HarnessDockerfile returns the embedded harness image definition.
+func HarnessDockerfile() string { return harnessDockerfile }
+
+// harnessUID is the uid of the unprivileged harness account in the
+// image (the supervisor drops harness children to it).
+const harnessUID = "1001"
 
 // harnessHome maps a supported harness to the directory its login
 // state lives in. Each gets its own named volume, created by docker
@@ -64,6 +79,9 @@ type DevcontainerConfig struct {
 	// AllowBuild lets Prepare build Image on the pod host when it
 	// is missing.
 	AllowBuild bool
+	// HSDSrc is the hsd source checkout on the pod host, passed to
+	// the build as the named context "hsd". Required to build.
+	HSDSrc string
 }
 
 // DefaultHarnessImage is pod-harness:<12 hex of the Dockerfile
@@ -78,6 +96,7 @@ func init() {
 	Register(NewDevcontainer(DevcontainerConfig{
 		Image:      os.Getenv(EnvDevcontainerImage),
 		AllowBuild: truthy(os.Getenv(EnvDevcontainerBuild)),
+		HSDSrc:     os.Getenv(EnvHSDSrc),
 	}))
 }
 
@@ -118,6 +137,11 @@ func (d devcontainer) Available(
 		return true, "image " + d.cfg.Image + " present"
 	}
 	if d.cfg.AllowBuild {
+		if d.cfg.HSDSrc == "" {
+			return false, fmt.Sprintf(
+				"image %s absent and %s (supervisor source) is not set",
+				d.cfg.Image, EnvHSDSrc)
+		}
 		return true, "image " + d.cfg.Image + " absent; will build it"
 	}
 	return false, fmt.Sprintf(
@@ -237,8 +261,21 @@ func (d devcontainer) ensureImage(
 			ExitCode: 3,
 		}
 	}
+	if !strings.HasPrefix(d.cfg.HSDSrc, "/") {
+		return &output.Error{
+			Code: output.CodeUsage,
+			Message: fmt.Sprintf(
+				"cannot build %s: %s (path of the hsd source on the pod host) is not set",
+				d.cfg.Image, EnvHSDSrc),
+			SuggestedFix: "check out the hsd repo on the pod host and set " +
+				EnvHSDSrc + "=/abs/path; until hsd has a release the " +
+				"image compiles it from source",
+			ExitCode: 2,
+		}
+	}
 	cmd := "printf %s " + Quote(harnessDockerfile) +
-		" | docker build -t " + Word(d.cfg.Image) + " -"
+		" | docker build --build-context hsd=" + Word(d.cfg.HSDSrc) +
+		" -t " + Word(d.cfg.Image) + " -"
 	if _, stderr, err := conn.Exec(ctx, cmd); err != nil {
 		return fmt.Errorf("build image %s: %w %s", d.cfg.Image, err,
 			strings.TrimSpace(stderr))
@@ -277,6 +314,13 @@ func (d devcontainer) ensureContainer(
 	run += " " + Word(d.cfg.Image) + " sleep infinity"
 	if _, stderr, err := conn.Exec(ctx, run); err != nil {
 		return fmt.Errorf("create container %s: %w %s", name, err,
+			strings.TrimSpace(stderr))
+	}
+	// Volumes filled by an earlier image belong to uid 1000; the
+	// harness account is uid 1001 now.
+	if _, stderr, err := conn.Exec(ctx, "docker exec -u 0 "+name+
+		" chown -R "+harnessUID+":"+harnessUID+" "+home); err != nil {
+		return fmt.Errorf("chown %s in %s: %w %s", home, name, err,
 			strings.TrimSpace(stderr))
 	}
 	return nil

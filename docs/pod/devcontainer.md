@@ -16,7 +16,9 @@ with the reason and never falls back.
 ## Image
 
 Definition: `internal/runtime/harnessimage/Dockerfile`, embedded in
-the pod binary. Self-contained (no COPY/ADD).
+the pod binary and piped to `docker build -` on the pod host. It has
+no build context of its own; the supervisor (hsd) source comes in as
+the named build context `hsd` (see [Build](#build)).
 
 | Part | Pin | Released |
 |------|-----|----------|
@@ -25,10 +27,14 @@ the pod binary. Self-contained (no COPY/ADD).
 | `@openai/codex` | 0.166.0 | 2026-10-29 |
 | `opencode-ai` | 1.19.5 | 2026-10-28 |
 | `@earendil-works/pi-coding-agent` | 1.5.0 | 2026-11-02 |
+| build stage `golang:1.27.2-bookworm` (digest-pinned) | 1.27.2 | 2026-10-08 |
+| Go toolchain for hsd (`GOTOOLCHAIN`) | 1.27.4 | 2026-11-02 |
 
-Also installed from Debian bookworm: git, openssh-client, ripgrep,
-tmux, ca-certificates. Unprivileged user `pod` (uid 1000), no
-credentials baked in.
+Also installed from Debian bookworm: curl, git, openssh-client,
+ripgrep, socat, tmux, ca-certificates. Harness account `pod`, uid
+1001; `/var/lib/hsd` (supervisor state) is root-only, 0700. The
+supervisor binary is `/usr/local/bin/hsd`, its entrypoint
+`/usr/local/bin/hsd-entrypoint`. No credentials baked in.
 
 Pin rule: exact versions, each at least 14 days old when pinned
 unless a security fix. Bump all together and update the dates.
@@ -42,10 +48,17 @@ Pod never builds implicitly. Missing image and no opt-in: `Available`
 reports false (auto-selection skips it); a forced launch exits 3 with
 the fix.
 
+- Supervisor source: hsd has no published release, so the image
+  compiles it from a checkout on the pod host. Set
+  `POD_HSD_SRC=/abs/path/to/hsd` (path on the pod host). Without it a
+  build is refused (`Available` reports false, Prepare exits 2). When
+  hsd publishes a release, the two hsd stages in the Dockerfile switch
+  to a pinned, checksummed download and this variable goes away.
 - Opt in: `POD_DEVCONTAINER_BUILD=1`. Prepare pipes the embedded
-  Dockerfile to `docker build -t <tag> -` on the pod host.
-- By hand on the pod host: `docker build -t <tag> - <
-  internal/runtime/harnessimage/Dockerfile`.
+  Dockerfile to `docker build --build-context hsd=$POD_HSD_SRC -t
+  <tag> -` on the pod host.
+- By hand on the pod host: `docker build --build-context
+  hsd=/path/to/hsd -t <tag> - < internal/runtime/harnessimage/Dockerfile`.
 - `POD_DEVCONTAINER_IMAGE=<ref>` uses another image (it needs tmux
   and the harness binaries).
 
@@ -73,8 +86,11 @@ First login: attach, run the harness's login. Other harnesses
 (aider, ...) are not supported here; use `--runtime host`.
 
 Bind-mounted files keep the host owner. The container user is uid
-1000; on a Linux host with a different uid, files in the workdir may
-not be writable.
+1001; on a Linux host with a different uid, files in the workdir may
+not be writable. Volumes filled by an earlier image (uid 1000) are
+chowned to 1001 when a container is created.
+
+The session supervisor in this image: [supervisor](supervisor.md).
 
 ## Attach, view, stop
 

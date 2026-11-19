@@ -19,7 +19,7 @@ var errExit = errors.New("exit status 1")
 
 func dcRT(allowBuild bool) runtime.Runtime {
 	return runtime.NewDevcontainer(runtime.DevcontainerConfig{
-		Image: testImage, AllowBuild: allowBuild,
+		Image: testImage, AllowBuild: allowBuild, HSDSrc: "/opt/hsd",
 	})
 }
 
