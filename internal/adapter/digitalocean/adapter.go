@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"hop.top/pod/internal/adapter/sshconn"
 	poddomain "hop.top/pod/internal/domain"
 )
 
@@ -171,8 +172,33 @@ func (a *Adapter) Stop(ctx context.Context, id string) error {
 	return nil
 }
 
+// Connect resolves the droplet's public IPv4 through doctl and
+// returns an SSH connector. DigitalOcean images, Ubuntu included,
+// log in as `root`; do.ssh_user overrides it and do.ssh_key picks
+// the identity file (default: ssh's own).
 func (a *Adapter) Connect(ctx context.Context, id string) (poddomain.Connector, error) {
-	return nil, nil
+	if err := sshconn.ValidID(id); err != nil {
+		return nil, fmt.Errorf("doctl connect: %w", err)
+	}
+	ov := poddomain.OverridesFromContext(ctx)
+	stdout, stderr, err := a.run.Run(ctx, "doctl",
+		"compute", "droplet", "get", id,
+		"--format", "PublicIPv4", "--no-header")
+	if err != nil {
+		return nil, fmt.Errorf("doctl droplet get: %w\nstderr: %s", err, stderr)
+	}
+	host := sshconn.Address(stdout)
+	if host == "" {
+		return nil, fmt.Errorf("doctl: droplet %q has no public IPv4", id)
+	}
+	user := sshconn.Str(ov, "do.ssh_user")
+	if user == "" {
+		user = "root"
+	}
+	return sshconn.New(poddomain.SSHConfig{
+		Host: host, Port: 22, User: user,
+		KeyPath: sshconn.Str(ov, "do.ssh_key"),
+	}, a.run), nil
 }
 
 func parseDropletID(stdout string) string {
