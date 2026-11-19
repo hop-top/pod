@@ -7,10 +7,35 @@ import (
 
 // SSHConfig holds SSH connection details for SSH-capable adapters.
 type SSHConfig struct {
-	Host    string
-	Port    int
+	Host string
+	Port int
+	// User is the login name. Empty means Host is an ssh_config
+	// alias (or the ssh default user applies): destinations are
+	// then rendered without a "user@" prefix.
 	User    string
 	KeyPath string
+	// ProxyCommand is passed to ssh as -o ProxyCommand=... for
+	// transports that cannot be reached with a plain TCP dial
+	// (for example a TLS gateway). Empty means direct.
+	ProxyCommand string
+}
+
+// Target returns the ssh destination: user@host, or just host
+// when User is empty (alias-only config).
+func (c *SSHConfig) Target() string {
+	if c.User == "" {
+		return c.Host
+	}
+	return c.User + "@" + c.Host
+}
+
+// ProxyArgs returns the ssh option pair carrying ProxyCommand,
+// or nil when the config is direct.
+func (c *SSHConfig) ProxyArgs() []string {
+	if c.ProxyCommand == "" {
+		return nil
+	}
+	return []string{"-o", "ProxyCommand=" + c.ProxyCommand}
 }
 
 // Connector abstracts the transport layer between the local

@@ -42,11 +42,7 @@ func (s *RsyncService) Push(
 	args := s.rsyncArgs(conn, opts)
 	args = append(args,
 		trailingSlash(local),
-		fmt.Sprintf(
-			"%s@%s:%s",
-			conn.User, conn.Host,
-			trailingSlash(remote),
-		),
+		conn.Target()+":"+trailingSlash(remote),
 	)
 
 	start := time.Now()
@@ -100,6 +96,9 @@ func sshCommand(conn *domain.SSHConfig) string {
 		"-o", "UserKnownHostsFile=/dev/null",
 		"-o", "LogLevel=ERROR",
 	)
+	for _, a := range conn.ProxyArgs() {
+		parts = append(parts, shellQuote(a))
+	}
 	return strings.Join(parts, " ")
 }
 
@@ -120,10 +119,17 @@ func sshArgs(
 		"-o", "StrictHostKeyChecking=no",
 		"-o", "UserKnownHostsFile=/dev/null",
 		"-o", "LogLevel=ERROR",
-		fmt.Sprintf("%s@%s", conn.User, conn.Host),
 	)
+	args = append(args, conn.ProxyArgs()...)
+	args = append(args, conn.Target())
 	args = append(args, cmd...)
 	return args
+}
+
+// shellQuote single-quotes s for the shell-style word splitting
+// rsync applies to its -e value.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // trailingSlash ensures the path ends with /.

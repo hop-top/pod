@@ -53,7 +53,7 @@ func (m *TmuxManager) HasSession(
 
 	args := sshBaseArgs(cfg)
 	args = append(args,
-		fmt.Sprintf("%s@%s", cfg.User, cfg.Host),
+		cfg.Target(),
 		fmt.Sprintf(
 			"tmux has-session -t %s", session,
 		),
@@ -163,7 +163,7 @@ func (m *TmuxManager) Kill(
 
 	args := sshBaseArgs(cfg)
 	args = append(args,
-		fmt.Sprintf("%s@%s", cfg.User, cfg.Host),
+		cfg.Target(),
 		fmt.Sprintf("tmux kill-session -t %s", session),
 	)
 
@@ -191,7 +191,7 @@ func sshBaseArgs(cfg *domain.SSHConfig) []string {
 	if cfg.KeyPath != "" {
 		args = append(args, "-i", cfg.KeyPath)
 	}
-	return args
+	return append(args, cfg.ProxyArgs()...)
 }
 
 // exitCoder is implemented by errors that carry a process

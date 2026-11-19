@@ -18,11 +18,7 @@ func (s *RsyncService) Pull(
 ) (Stats, error) {
 	args := s.rsyncArgs(conn, opts)
 	args = append(args,
-		fmt.Sprintf(
-			"%s@%s:%s",
-			conn.User, conn.Host,
-			trailingSlash(remote),
-		),
+		conn.Target()+":"+trailingSlash(remote),
 		trailingSlash(local),
 	)
 

@@ -183,7 +183,7 @@ func (l *ViewerLauncher) launchTerminal(
 	}
 
 	sshArgs := append(
-		[]string{fmt.Sprintf("%s@%s", cfg.User, cfg.Host)}, args...,
+		[]string{cfg.Target()}, args...,
 	)
 	return l.Runner.Interactive(ctx, "ssh", sshArgs...)
 }

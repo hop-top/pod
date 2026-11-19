@@ -125,7 +125,7 @@ func sshArgs(cfg *domain.SSHConfig, remoteCmd string) []string {
 	args := []string{"-t"}
 	args = append(args, ssh.BaseArgs(cfg)...)
 	return append(args,
-		fmt.Sprintf("%s@%s", cfg.User, cfg.Host), remoteCmd)
+		cfg.Target(), remoteCmd)
 }
 
 // sshLine renders sshArgs as a command line for the user.

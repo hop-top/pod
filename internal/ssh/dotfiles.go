@@ -86,7 +86,7 @@ func (d *DotfileSyncer) needsSync(
 
 	args := d.sshArgs(cfg)
 	args = append(args,
-		fmt.Sprintf("%s@%s", cfg.User, cfg.Host),
+		cfg.Target(),
 		fmt.Sprintf("md5sum ~/%s 2>/dev/null", remoteName),
 	)
 
@@ -113,9 +113,7 @@ func (d *DotfileSyncer) upload(
 	args := d.scpArgs(cfg)
 	args = append(args,
 		localPath,
-		fmt.Sprintf(
-			"%s@%s:~/%s", cfg.User, cfg.Host, remoteName,
-		),
+		cfg.Target()+":~/"+remoteName,
 	)
 
 	_, err := d.Runner.Run(ctx, "scp", args...)
@@ -137,7 +135,7 @@ func (d *DotfileSyncer) sshArgs(
 	if cfg.KeyPath != "" {
 		args = append(args, "-i", cfg.KeyPath)
 	}
-	return args
+	return append(args, cfg.ProxyArgs()...)
 }
 
 // scpArgs builds common SCP flags.
@@ -155,7 +153,7 @@ func (d *DotfileSyncer) scpArgs(
 	if cfg.KeyPath != "" {
 		args = append(args, "-i", cfg.KeyPath)
 	}
-	return args
+	return append(args, cfg.ProxyArgs()...)
 }
 
 // localMD5 returns the hex md5 of a local file.

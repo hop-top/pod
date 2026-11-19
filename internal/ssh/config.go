@@ -198,10 +198,15 @@ func (m *ConfigManager) buildEntry(
 	var b strings.Builder
 	fmt.Fprintf(&b, "Host %s\n", host)
 	fmt.Fprintf(&b, "  HostName %s\n", cfg.Host)
-	fmt.Fprintf(&b, "  User %s\n", cfg.User)
+	if cfg.User != "" {
+		fmt.Fprintf(&b, "  User %s\n", cfg.User)
+	}
 	fmt.Fprintf(&b, "  Port %d\n", port)
 	if cfg.KeyPath != "" {
 		fmt.Fprintf(&b, "  IdentityFile %s\n", cfg.KeyPath)
+	}
+	if cfg.ProxyCommand != "" {
+		fmt.Fprintf(&b, "  ProxyCommand %s\n", cfg.ProxyCommand)
 	}
 	b.WriteString("  StrictHostKeyChecking no\n")
 	b.WriteString("  UserKnownHostsFile /dev/null")

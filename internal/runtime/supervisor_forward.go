@@ -29,7 +29,7 @@ func SSHForwardArgs(cfg *domain.SSHConfig, local, remote string) []string {
 		"-L", local + ":" + remote,
 	}
 	args = append(args, ssh.BaseArgs(cfg)...)
-	return append(args, fmt.Sprintf("%s@%s", cfg.User, cfg.Host))
+	return append(args, cfg.Target())
 }
 
 // SSHForwarder is the real Forwarder: one detached ssh process per
