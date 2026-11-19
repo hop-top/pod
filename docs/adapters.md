@@ -107,10 +107,28 @@ SSH transport") instead of failing late. Exec rides
 Droplets through `doctl`. See
 [Cloud VM SSH connector](#cloud-vm-ssh-connector).
 
+- Create: `doctl compute droplet create --wait --output json`, then
+  poll `ssh true` through the pinned connector until it answers;
+  `Create` returns the pod and a ready connector. A droplet that is
+  not reachable within the budget (or whose create is cancelled) is
+  destroyed.
+- Defaults: region `nyc1`, image `ubuntu-24-04-x64`, size from
+  `spec.CPU`/`spec.RAM` (smallest Basic slug that covers it, else
+  `s-2vcpu-4gb`; beyond `s-8vcpu-16gb` set `do.size`).
+- SSH keys: `do.ssh_keys` is required (ids or fingerprints from
+  `doctl compute ssh-key list`; list or comma-separated). Without it
+  `Create` refuses before calling doctl.
+- Errors: doctl failures surface its message with a suggested fix
+  (auth, size/image/region, droplet limit, rate limit).
+- Destroy: `doctl compute droplet delete --force`, then the pinned
+  host keys are forgotten. A droplet that is already gone counts as
+  destroyed.
 - Address: `doctl compute droplet get <id> --format PublicIPv4`.
 - Login: `root` -- DigitalOcean Ubuntu images log in as root, not
   `ubuntu`.
-- Override keys: `do.ssh_user`, `do.ssh_key` (default: ssh's own).
+- Override keys: `do.region`, `do.size`, `do.image`, `do.ssh_keys`,
+  `do.ready_timeout` (Go duration, default `5m`), `do.ssh_user`,
+  `do.ssh_key` (default: ssh's own).
 
 ## E2B
 
@@ -269,10 +287,30 @@ Compute Engine instances through `gcloud`. See
 Cloud servers through `hcloud`. See
 [Cloud VM SSH connector](#cloud-vm-ssh-connector).
 
+- Create: `hcloud server create -o json` (waits for the server to
+  start), then poll `ssh true` through the pinned connector until it
+  answers; `Create` returns the pod and a ready connector. A server
+  that is not reachable within the budget (or whose create is
+  cancelled) is deleted.
+- Defaults: location `fsn1`, image `ubuntu-24.04`, type from
+  `spec.CPU`/`spec.RAM` (smallest shared `cx23`..`cx53` that covers
+  it, else `cx23`; use `hetzner.type` for `cpx*`/`cax*`).
+- SSH keys: `hetzner.ssh_keys` is required (names or ids from
+  `hcloud ssh-key list`; list or comma-separated). Without it
+  `Create` refuses before calling hcloud.
+- Errors: hcloud failures surface its message with a suggested fix
+  (auth, type/image/location, limit or name taken, rate limit).
+- Destroy: `hcloud server delete`, then the pinned host keys are
+  forgotten. A server that is already gone counts as destroyed.
+- No nested virtualization: Hetzner Cloud servers cannot run KVM
+  guests (provider FAQ), so they host devcontainers only. There is
+  no capability field to record this yet; the KVM capability work
+  owns it.
 - Address: `hcloud server ip <id>` (public IPv4).
 - Login: `root` -- Hetzner Ubuntu images log in as root.
-- Override keys: `hetzner.ssh_user`, `hetzner.ssh_key` (default:
-  ssh's own).
+- Override keys: `hetzner.location`, `hetzner.type`, `hetzner.image`,
+  `hetzner.ssh_keys`, `hetzner.ready_timeout` (Go duration, default
+  `5m`), `hetzner.ssh_user`, `hetzner.ssh_key` (default: ssh's own).
 
 ## Mock
 

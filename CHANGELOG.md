@@ -62,6 +62,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `docs/pod/cli-reference.md` — per-subcommand flag tables
   including the new `--note` rows.
 
+### Fixed
+
+- DigitalOcean and Hetzner `Create`: current defaults (droplet
+  `ubuntu-24-04-x64` / `s-2vcpu-4gb`, server `ubuntu-24.04` / `cx23`
+  instead of removed `cx11`/`cx21`; size from CPU/RAM via real slug
+  tables), a required `do.ssh_keys` / `hetzner.ssh_keys` with a clear
+  error, return only once the VM is ssh-reachable (bounded by
+  `*.ready_timeout`, default 5m, cancel-aware, host key pinned; an
+  unreachable VM is destroyed), the new id parsed from JSON output
+  (it was empty), CLI failures mapped to errors with the provider
+  message and a suggested fix, and `Destroy` treating an already-gone
+  VM as success.
+
 ### Security
 
 - Runloop, Runpod and exe.dev connectors pin SSH host keys per
