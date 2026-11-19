@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"hop.top/pod/internal/adapter/sshconn"
 	poddomain "hop.top/pod/internal/domain"
 )
 
@@ -159,8 +160,39 @@ func (a *Adapter) Stop(ctx context.Context, id string) error {
 	return nil
 }
 
+// Connect resolves the instance's public address through the aws
+// CLI and returns an SSH connector. The login is `ubuntu` (the
+// Ubuntu AMIs' default) unless aws.ssh_user overrides it; the key
+// comes from aws.ssh_key, else ssh's default identities.
 func (a *Adapter) Connect(ctx context.Context, id string) (poddomain.Connector, error) {
-	return nil, nil
+	if err := sshconn.ValidID(id); err != nil {
+		return nil, fmt.Errorf("aws connect: %w", err)
+	}
+	ov := poddomain.OverridesFromContext(ctx)
+	args := []string{
+		"ec2", "describe-instances", "--instance-ids", id,
+		"--query", "Reservations[0].Instances[0].[PublicIpAddress,PublicDnsName]",
+		"--output", "text",
+	}
+	if region := sshconn.Str(ov, "aws.region"); region != "" {
+		args = append(args, "--region", region)
+	}
+	stdout, stderr, err := a.run.Run(ctx, "aws", args...)
+	if err != nil {
+		return nil, fmt.Errorf("aws describe-instances: %w\nstderr: %s", err, stderr)
+	}
+	host := sshconn.Address(stdout)
+	if host == "" {
+		return nil, fmt.Errorf("aws: instance %q has no public address (stopped, or no public IP assigned)", id)
+	}
+	user := sshconn.Str(ov, "aws.ssh_user")
+	if user == "" {
+		user = "ubuntu"
+	}
+	return sshconn.New(poddomain.SSHConfig{
+		Host: host, Port: 22, User: user,
+		KeyPath: sshconn.Str(ov, "aws.ssh_key"),
+	}, a.run), nil
 }
 
 func parseInstanceID(stdout string) string {
