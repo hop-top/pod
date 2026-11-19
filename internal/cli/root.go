@@ -13,6 +13,7 @@ import (
 	"hop.top/pod/internal/computeruse"
 	"hop.top/pod/internal/domain"
 	"hop.top/pod/internal/launch"
+	"hop.top/pod/internal/runtime"
 )
 
 // version is set at build time via ldflags.
@@ -34,6 +35,12 @@ type App struct {
 	// Nil resolves the platform handler. Tests set it so the suite
 	// never launches a real browser.
 	Browser launch.BrowserOpener
+	// Secrets overrides the declared-secret store. Nil resolves the
+	// XDG state default.
+	Secrets *runtime.SecretStore
+	// SecretHost overrides how `pod secret` reaches a pod's sandbox.
+	// Nil resolves the pod's connector and the named runtime.
+	SecretHost SecretHost
 }
 
 // New creates the CLI application, wiring all commands to
@@ -49,8 +56,10 @@ func New(comp *domain.Components) *App {
 		Accent:  "#7ED957",
 		// The pod lifecycle surface sits exactly at kit's default
 		// cap of 10 depth-1 verbs; `capabilities` (the factor-1
-		// contract surface) is the deliberate 11th.
-		MaxTopLevelVerbs: 11,
+		// contract surface) is the deliberate 11th and `secret`
+		// (declared harness secrets, a noun group of its own: no
+		// existing group fits) the 12th.
+		MaxTopLevelVerbs: 12,
 	}, cli.WithStatus(cli.StatusConfig{
 		ExtraEnvKeys: []string{"POD_*"},
 	}))
@@ -82,6 +91,7 @@ func (a *App) register() {
 		stopCmd,
 		useCmd,
 		a.newAdapterCmd(),
+		a.newSecretCmd(),
 		launchCmd,
 		agentCmd,
 		a.newCapabilitiesCmd(),
