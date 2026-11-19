@@ -1,0 +1,47 @@
+name: aws-emulator
+
+on:
+  pull_request:
+    paths:
+      - "internal/adapter/aws/**"
+      - ".github/workflows/aws-emulator.yaml"
+  push:
+    branches: [main]
+    paths:
+      - "internal/adapter/aws/**"
+      - ".github/workflows/aws-emulator.yaml"
+
+permissions:
+  contents: read
+
+env:
+  EMULATOR_VERSION: "1.0.523"
+  # Telemetry off for the install step and every test process.
+  EMULATOR_TELEMETRY: "off"
+
+jobs:
+  adapter:
+    name: aws adapter against aws-emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # The vendor publishes Linux packages only (no image). The
+      # runner's preinstalled AWS CLI v2 drives the emulator.
+      - name: Install aws-emulator
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/aws-emulator.deb" \
+            "https://downloads.aws.com/aws-emulator/packages/aws-emulator/LTS/aws-emulator_${EMULATOR_VERSION}-1_amd64.deb"
+          sudo dpkg -i "$RUNNER_TEMP/aws-emulator.deb"
+          aws-emulator --version
+          aws --version
+
+      - name: Test
+        run: make test-aws-emulator
+        env:
+          AWSEMU_MODE: native

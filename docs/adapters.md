@@ -61,6 +61,10 @@ EC2 instances through the `aws` CLI. See
 - Override keys: `aws.ssh_user`, `aws.ssh_key` (default: ssh's own
   identities and agent), `aws.region`.
 
+Integration tests run the adapter and the real `aws` CLI against the
+[aws-emulator](https://github.com/aws/aws-emulator) (pinned 1.0.523),
+not against AWS. See [aws emulator tests](pod/aws-emulator-tests.md).
+
 ## Daytona
 
 Persistent development environments with workspace templates.

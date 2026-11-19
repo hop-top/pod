@@ -29,7 +29,7 @@ else
   CASK := $(PKG)
 endif
 
-.PHONY: help os build test test-e2e test-drift lint lint-md lint-prose lint-links \
+.PHONY: help os build test test-e2e test-aws-emulator test-drift lint lint-md lint-prose lint-links \
         vale-sync check dev dev-all dev-lint dev-daytona dev-aws \
         dev-digitalocean dev-gcloud dev-hetzner dev-skypilot dev-docker \
         docs-list docs-stats
@@ -53,6 +53,14 @@ test: ## Run unit tests.
 # For a remote daemon: DOCKER_HOST=ssh://<host> make test-e2e
 test-e2e: ## Run the e2e suite.
 	$(GO) test $(GOFLAGS) -tags=e2e ./...
+
+# aws adapter against the aws-emulator (no AWS account, no network
+# after the first image build). Uses aws-emulator + aws on PATH when
+# both exist, else builds the pinned image and drives the CLI inside
+# the container; skips when neither is possible. Telemetry is off.
+# Force a backend with AWSEMU_MODE=native|docker.
+test-aws-emulator: ## Run the aws adapter against the aws-emulator.
+	$(GO) test $(GOFLAGS) -tags=aws_emulator_e2e -count=1 -v ./internal/adapter/aws/...
 
 # Asks the installed provider CLIs whether the subcommands the
 # adapters call still exist. Needs the CLIs on PATH (skips what is
