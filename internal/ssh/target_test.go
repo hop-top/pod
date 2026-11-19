@@ -104,7 +104,7 @@ func TestBuildEntryAliasAndProxy(t *testing.T) {
 		t.Errorf("alias entry has User line:\n%s", e)
 	}
 	e = m.buildEntry("pod-a", proxyCfg())
-	if !strings.Contains(e, "  ProxyCommand "+testProxy+"\n") {
+	if !strings.Contains(e, "  ProxyCommand "+testProxy) {
 		t.Errorf("entry lacks ProxyCommand:\n%s", e)
 	}
 	if !strings.Contains(e, "  User user\n") {

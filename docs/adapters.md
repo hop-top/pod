@@ -42,7 +42,13 @@ ssh_config builder carries `StrictHostKeyChecking=accept-new`,
 `UserKnownHostsFile=<that file>` and the alias, and a later key
 change for the same instance is refused. `pod destroy` deletes the
 file. All four use `accept-new` with no pre-seed: no provider CLI
-hands over the sshd host key without extra setup.
+hands over the sshd host key without extra setup. Runloop, Runpod
+and exe.dev pin the same way, each in its own section below; the
+legacy unverified mode (`StrictHostKeyChecking=no` with
+`UserKnownHostsFile=/dev/null`) no longer exists anywhere in pod.
+An `SSHConfig` without a pin (SSH-only, SkyPilot's ssh_config
+alias) adds no host-key options, so ssh applies the user's own
+policy.
 
 ## AWS
 
@@ -226,8 +232,17 @@ container names.
 
 ### Host keys
 
-Host key checking is off: a fresh VM means a fresh hostname and a
-fresh sshd key, the same trade the runpod adapter documents.
+Host keys are pinned per VM, trust-on-first-use (`accept-new`, no
+pre-seed: the `exe.dev` control plane does not report the sshd
+key). First contact records the key in
+`<state>/ssh/known_hosts/exedev-<vm-name>` (0600, directory 0700)
+under `HostKeyAlias=exedev-<vm-name>`; ssh, scp and `Forward` all
+carry the pin, and a changed key is refused. `pod destroy`
+deletes the pin once the VM is confirmed gone (including the
+forced "already absent" path), so a recreated VM with the same
+name starts clean. If a VM is removed outside pod and recreated
+under the same name, the next connection fails with an error
+naming the pin file; delete that file and retry.
 
 ## GCP
 
@@ -437,6 +452,17 @@ Key materialization is best-effort. Exec and file transfer ride
 the HTTP API and still work when it fails; only SSH-dependent
 paths go dark.
 
+Host keys are pinned per devbox, trust-on-first-use (`accept-new`,
+no pre-seed: the Runloop API exposes no sshd host key). The
+returned `SSHConfig`, and the `.conf` snippet, carry
+`StrictHostKeyChecking accept-new`,
+`HostKeyAlias runloop-<devbox-id>` and
+`UserKnownHostsFile <state>/ssh/known_hosts/runloop-<devbox-id>`
+(0600). A changed key is refused; `Forward` fails immediately
+with the pin file path instead of waiting out the gateway
+readiness window. `pod destroy` deletes the pin after the
+shutdown succeeds (an already-terminal devbox counts).
+
 ### Port forwarding
 
 Supported. `ssh -L` through the TLS ProxyCommand was measured
@@ -517,7 +543,17 @@ endpoints the API reports:
   only (no SCP, SFTP, or port forwarding), so it backs
   `pod ssh` as a fallback and nothing else.
 
-Host key checking is off: a fresh pod means a fresh sshd key.
+Host keys are pinned per pod, trust-on-first-use (`accept-new`,
+no pre-seed: the Runpod API exposes no sshd host key). Exec,
+upload, download, forward and `pod ssh` carry
+`StrictHostKeyChecking=accept-new`, `HostKeyAlias=runpod-<id>`
+and `UserKnownHostsFile=<state>/ssh/known_hosts/runpod-<id>`
+(0600); the proxy gateway, which presents a different key, uses
+the alias `runpod-<id>-proxy` in the same file. A changed key is
+refused with an error naming the pin file. Stopping a pod wipes
+its container disk, sshd key included, so `pod stop` and
+`pod destroy` (also when the pod is already gone) delete the pin
+after the provider call succeeds.
 
 ### Port forwarding not yet measured
 
@@ -709,6 +745,9 @@ pod create -f pod.yaml
 - `stop` is advisory (no-op on remote side)
 - `destroy` removes pod from local store only; the machine
   is not terminated
+- Host keys: your own machine, so pod adds no host-key options.
+  ssh uses your normal `known_hosts` and `StrictHostKeyChecking`
+  setting (and `~/.ssh/config`), exactly as a plain `ssh` would
 
 ## Candidates
 

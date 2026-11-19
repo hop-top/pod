@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"time"
 
+	"hop.top/pod/internal/adapter/sshconn"
 	poddomain "hop.top/pod/internal/domain"
 )
 
@@ -265,6 +266,14 @@ func (c *runloopConnector) waitSSHReady(
 		err := check(ctx, c.sshConf, c.ssh.Host)
 		if err == nil {
 			return nil
+		}
+		// ssh's refusal text rides in err (checkSSHOnce keeps
+		// stderr). A changed key never heals by waiting.
+		var hk *sshconn.HostKeyError
+		if herr := sshconn.WrapHostKeyError(
+			*c.ssh, "", err,
+		); errors.As(herr, &hk) {
+			return fmt.Errorf("runloop forward: %w", herr)
 		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr

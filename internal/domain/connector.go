@@ -19,9 +19,10 @@ type SSHConfig struct {
 	// (for example a TLS gateway). Empty means direct.
 	ProxyCommand string
 
-	// KnownHostsFile pins host keys for this endpoint. Empty keeps
-	// the legacy behavior (no verification, /dev/null) used by
-	// connectors that predate pinning.
+	// KnownHostsFile pins host keys for this endpoint. Empty adds
+	// no host-key options: ssh applies the user's own known_hosts
+	// and StrictHostKeyChecking policy (own machines, ssh_config
+	// aliases).
 	KnownHostsFile string
 	// HostKeyPolicy is the StrictHostKeyChecking value used with
 	// KnownHostsFile: "accept-new" pins on first contact and
@@ -35,14 +36,11 @@ type SSHConfig struct {
 }
 
 // HostKeyArgs returns the ssh/scp options that verify the host
-// key: the pinned known_hosts file when set, otherwise the legacy
-// unverified pair.
+// key: the pinned known_hosts file when set, otherwise none (ssh
+// defaults and the user's ssh_config decide).
 func (c *SSHConfig) HostKeyArgs() []string {
 	if c.KnownHostsFile == "" {
-		return []string{
-			"-o", "StrictHostKeyChecking=no",
-			"-o", "UserKnownHostsFile=/dev/null",
-		}
+		return nil
 	}
 	policy := c.HostKeyPolicy
 	if policy == "" {

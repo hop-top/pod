@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"hop.top/pod/internal/adapter/sshconn"
 	poddomain "hop.top/pod/internal/domain"
 )
 
@@ -370,11 +371,25 @@ func (a *Adapter) Destroy(
 	var apiErr *APIError
 	if errors.As(err, &apiErr) &&
 		apiErr.StatusCode == http.StatusNotFound {
-		return nil
+		return a.forgetHostKeys(id, "already gone")
 	}
 	if err != nil {
 		return fmt.Errorf(
 			"runpod: terminate pod: %w", err,
+		)
+	}
+	return a.forgetHostKeys(id, "destroyed")
+}
+
+// forgetHostKeys drops the pod's pinned host keys after the
+// provider call succeeded. A recycled id then starts clean, and a
+// resumed pod (Stop wipes the container disk, sshd key included)
+// is trusted afresh on first contact.
+func (a *Adapter) forgetHostKeys(id, what string) error {
+	if err := sshconn.ForgetHostKeys("runpod", id); err != nil {
+		return fmt.Errorf(
+			"runpod: pod %s %s, but clearing pinned host "+
+				"keys failed: %w", id, what, err,
 		)
 	}
 	return nil
@@ -402,13 +417,13 @@ func (a *Adapter) Stop(
 		apiErr.StatusCode == http.StatusConflict {
 		pod, getErr := a.client.GetPod(ctx, id)
 		if getErr == nil && pod.Status == StatusExited {
-			return nil
+			return a.forgetHostKeys(id, "stopped")
 		}
 	}
 	if err != nil {
 		return fmt.Errorf("runpod: stop pod: %w", err)
 	}
-	return nil
+	return a.forgetHostKeys(id, "stopped")
 }
 
 // Start resumes a stopped pod and waits for it to reach RUNNING.

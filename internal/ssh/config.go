@@ -209,9 +209,7 @@ func (m *ConfigManager) buildEntry(
 		fmt.Fprintf(&b, "  ProxyCommand %s\n", cfg.ProxyCommand)
 	}
 	if cfg.KnownHostsFile == "" {
-		b.WriteString("  StrictHostKeyChecking no\n")
-		b.WriteString("  UserKnownHostsFile /dev/null")
-		return b.String()
+		return strings.TrimRight(b.String(), "\n")
 	}
 	policy := cfg.HostKeyPolicy
 	if policy == "" {

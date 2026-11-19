@@ -67,7 +67,7 @@ var (
 func New(
 	provider, id string, cfg poddomain.SSHConfig, r Runner,
 ) (*Connector, error) {
-	path, err := pin(provider, id)
+	cfg, err := Pin(provider, id, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -77,10 +77,64 @@ func New(
 	if cfg.Port == 0 {
 		cfg.Port = 22
 	}
+	return &Connector{cfg: cfg, run: r}, nil
+}
+
+// Pin returns cfg with per-instance host-key pinning applied:
+// the instance's 0600 known_hosts file (created on demand),
+// accept-new, and HostKeyAlias=<provider>-<id>. Adapters that own
+// their transport (runpod, runloop, exedev) call it so every
+// ssh/scp/rsync/forward builder consuming SSHConfig.HostKeyArgs
+// verifies the same pin.
+func Pin(
+	provider, id string, cfg poddomain.SSHConfig,
+) (poddomain.SSHConfig, error) {
+	path, err := pin(provider, id)
+	if err != nil {
+		return cfg, err
+	}
 	cfg.KnownHostsFile = path
 	cfg.HostKeyPolicy = "accept-new"
 	cfg.HostKeyAlias = provider + "-" + id
-	return &Connector{cfg: cfg, run: r}, nil
+	return cfg, nil
+}
+
+// HostKeyError reports that ssh refused a pinned host key. The
+// message names the pin file so a recreate-without-destroy is
+// fixable without reading ssh's wall of warnings.
+type HostKeyError struct {
+	File string
+	Err  error
+}
+
+func (e *HostKeyError) Error() string {
+	return fmt.Sprintf(
+		"host key changed for a pinned instance (possible "+
+			"impersonation); if this instance was recreated "+
+			"under the same id without a successful destroy, "+
+			"delete %s and retry: %v", e.File, e.Err,
+	)
+}
+
+func (e *HostKeyError) Unwrap() error { return e.Err }
+
+// WrapHostKeyError turns ssh's host-key refusal (found in
+// stderr or in err's text) into a *HostKeyError naming
+// cfg.KnownHostsFile. Any other error, a nil error and an
+// unpinned cfg pass through unchanged.
+func WrapHostKeyError(
+	cfg poddomain.SSHConfig, stderr string, err error,
+) error {
+	if err == nil || cfg.KnownHostsFile == "" {
+		return err
+	}
+	for _, s := range []string{stderr, err.Error()} {
+		if strings.Contains(s, "REMOTE HOST IDENTIFICATION HAS CHANGED") ||
+			strings.Contains(s, "Host key verification failed") {
+			return &HostKeyError{File: cfg.KnownHostsFile, Err: err}
+		}
+	}
+	return err
 }
 
 // knownHostsPath is <state>/ssh/known_hosts/<provider>-<id>.
@@ -221,7 +275,7 @@ func Address(out string) string {
 	return ""
 }
 
-var validID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]*$`)
+var validID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]*$`)
 
 // ValidID rejects ids that provider CLIs could parse as flags or
 // that could escape the known_hosts directory.

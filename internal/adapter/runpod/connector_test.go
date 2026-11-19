@@ -68,7 +68,7 @@ func TestExecRidesDirectSSH(t *testing.T) {
 		"-p 34446",
 		"-i /keys/k",
 		"root@195.26.233.3 uname -a",
-		"StrictHostKeyChecking=no",
+		"StrictHostKeyChecking=accept-new",
 		"BatchMode=yes",
 		"ConnectTimeout=10",
 	} {
@@ -186,7 +186,11 @@ func TestForwardArgsBindLoopbackOnly(t *testing.T) {
 	c := &runpodConnector{
 		podID: "p1", direct: direct(), keyPath: "/keys/k",
 	}
-	got := strings.Join(c.forwardArgs(8080, 80), " ")
+	args, err := c.forwardArgs(8080, 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(args, " ")
 	for _, want := range []string{
 		"-L 127.0.0.1:8080:127.0.0.1:80",
 		"-o ExitOnForwardFailure=yes",

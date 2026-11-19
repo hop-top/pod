@@ -3,7 +3,10 @@ package sshonly
 import (
 	"context"
 	"errors"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	poddomain "hop.top/pod/internal/domain"
 )
@@ -285,4 +288,46 @@ func TestConnectorDeclaresForwarding(t *testing.T) {
 	if !poddomain.CanForward(conn) {
 		t.Error("CanForward = false; ssh -L forwards")
 	}
+}
+
+// sshonly is the user's own machine: no host-key override at the
+// connector, and the SSHConfig consumers (tmux, sync, forward,
+// ssh_config entries) derive none either, so the user's normal
+// known_hosts and StrictHostKeyChecking policy apply.
+func TestUserOwnedHostKeepsNormalHostKeyPolicy(t *testing.T) {
+	f := &fakeRunnerHK{}
+	conn := newSSHConnector(poddomain.SSHConfig{
+		Host: "box", Port: 22, User: "me",
+	}, f)
+	_, _, _ = conn.Exec(context.Background(), "true")
+	_ = conn.Upload(context.Background(), "/l", "/r")
+	_ = conn.Download(context.Background(), "/r", "/l")
+	_, _ = conn.Forward(context.Background(), 1, 2)
+	time.Sleep(50 * time.Millisecond) // Forward runs ssh in a goroutine
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.calls) != 4 {
+		t.Fatalf("calls = %v", f.calls)
+	}
+	for _, c := range f.calls {
+		if strings.Contains(c, "HostKeyChecking") || strings.Contains(c, "UserKnownHostsFile") ||
+			strings.Contains(c, "/dev/null") {
+			t.Errorf("host-key override in %q", c)
+		}
+	}
+	if got := conn.SSHConfig().HostKeyArgs(); len(got) != 0 {
+		t.Errorf("SSHConfig.HostKeyArgs = %v, want none", got)
+	}
+}
+
+type fakeRunnerHK struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (f *fakeRunnerHK) Run(_ context.Context, name string, args ...string) (string, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, name+" "+strings.Join(args, " "))
+	return "", "", nil
 }

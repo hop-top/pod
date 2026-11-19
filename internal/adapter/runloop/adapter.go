@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"hop.top/pod/internal/adapter/sshconn"
 	poddomain "hop.top/pod/internal/domain"
 )
 
@@ -211,13 +212,18 @@ func (a *Adapter) Destroy(
 ) error {
 	_, err := a.client.ShutdownDevbox(ctx, id)
 	var apiErr *APIError
-	if errors.As(err, &apiErr) &&
-		apiErr.StatusCode == http.StatusConflict {
-		return nil
-	}
-	if err != nil {
+	if err != nil && !(errors.As(err, &apiErr) &&
+		apiErr.StatusCode == http.StatusConflict) {
 		return fmt.Errorf(
 			"runloop: shutdown devbox: %w", err,
+		)
+	}
+	// Shut down (or already terminal): drop the pinned host keys
+	// so a recycled id starts clean.
+	if err := sshconn.ForgetHostKeys("runloop", id); err != nil {
+		return fmt.Errorf(
+			"runloop: devbox %s shut down, but clearing "+
+				"pinned host keys failed: %w", id, err,
 		)
 	}
 	return nil

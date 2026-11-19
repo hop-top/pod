@@ -50,6 +50,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `docs/pod/cli-reference.md` — per-subcommand flag tables
   including the new `--note` rows.
 
+### Security
+
+- Runloop, Runpod and exe.dev connectors pin SSH host keys per
+  instance (trust-on-first-use, `accept-new`) in
+  `<state>/ssh/known_hosts/<provider>-<id>` instead of disabling
+  host-key checking; a changed key is refused, with the pin file
+  named in the error. Destroy (and Runpod stop, which wipes the
+  sshd key) deletes the pin after the provider call succeeds.
+  exe.dev scp previously carried no host-key options at all.
+- The unverified `StrictHostKeyChecking=no` /
+  `UserKnownHostsFile=/dev/null` fallback is removed: an
+  `SSHConfig` without a pin (SSH-only, SkyPilot alias) adds no
+  host-key options, so the user's known_hosts and ssh config
+  apply. Generated ssh_config entries no longer write them.
+
 ### Changed
 
 - `LifecycleRepository.Update` now dispatches `adapter.Stop`

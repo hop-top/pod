@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"regexp"
-	"strings"
 
 	"hop.top/kit/go/console/output"
 	"hop.top/pod/internal/domain"
@@ -203,13 +202,4 @@ func isExitCode(err error, code int) bool {
 		return ec.ExitCode() == code
 	}
 	return false
-}
-
-// sshBaseArgsStr is a helper used in tests to validate
-// base args are included.
-func containsSSHBaseArgs(args []string) bool {
-	joined := strings.Join(args, " ")
-	return strings.Contains(
-		joined, "StrictHostKeyChecking=no",
-	)
 }

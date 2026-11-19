@@ -9,6 +9,7 @@ import (
 	"io"
 	"os/exec"
 
+	"hop.top/pod/internal/adapter/sshconn"
 	poddomain "hop.top/pod/internal/domain"
 )
 
@@ -65,7 +66,9 @@ type sshConnector struct {
 }
 
 // newSSHConnector builds the exe.dev data-plane connector from
-// the VM's SSH coordinates.
+// the VM's SSH coordinates. cfg carries the host-key pin
+// (connectorFor sets it); every ssh, scp and forward below
+// verifies it.
 func newSSHConnector(
 	cfg poddomain.SSHConfig,
 ) poddomain.Connector {
@@ -76,16 +79,25 @@ func newSSHConnector(
 	}
 }
 
-// connBaseArgs returns common ssh flags. Host keys are per-VM
-// ephemera on exe.dev — a fresh VM means a fresh hostname and a
-// fresh sshd key — so strict checking is off, same trade the
-// runpod and runloop adapters document.
+// connBaseArgs returns common ssh flags, host-key pin first.
+// Host keys are per-VM on exe.dev and the control plane exposes
+// none, so the pin is trust-on-first-use (accept-new) in the VM's
+// own known_hosts file; a changed key is refused.
 func (c *sshConnector) connBaseArgs() []string {
-	args := []string{
+	args := append(c.cfg.HostKeyArgs(),
 		"-p", fmt.Sprintf("%d", c.cfg.Port),
-		"-o", "StrictHostKeyChecking=no",
-		"-o", "UserKnownHostsFile=/dev/null",
+	)
+	if c.cfg.KeyPath != "" {
+		args = append(args, "-i", c.cfg.KeyPath)
 	}
+	return args
+}
+
+// scpBaseArgs is connBaseArgs with scp's -P port flag.
+func (c *sshConnector) scpBaseArgs() []string {
+	args := append(c.cfg.HostKeyArgs(),
+		"-P", fmt.Sprintf("%d", c.cfg.Port),
+	)
 	if c.cfg.KeyPath != "" {
 		args = append(args, "-i", c.cfg.KeyPath)
 	}
@@ -102,24 +114,25 @@ func (c *sshConnector) Exec(
 ) (string, string, error) {
 	args := c.connBaseArgs()
 	args = append(args, c.connTarget(), cmd)
-	return c.run.Run(ctx, "ssh", args...)
+	stdout, stderr, err := c.run.Run(ctx, "ssh", args...)
+	return stdout, stderr, sshconn.WrapHostKeyError(
+		c.cfg, stderr, err,
+	)
 }
 
 func (c *sshConnector) Upload(
 	ctx context.Context, local, remote string,
 ) error {
-	args := []string{
-		"-P", fmt.Sprintf("%d", c.cfg.Port),
-	}
-	if c.cfg.KeyPath != "" {
-		args = append(args, "-i", c.cfg.KeyPath)
-	}
+	args := c.scpBaseArgs()
 	dst := fmt.Sprintf("%s:%s", c.connTarget(), remote)
 	args = append(args, local, dst)
 
 	_, stderr, err := c.run.Run(ctx, "scp", args...)
 	if err != nil {
-		return fmt.Errorf("scp upload: %s: %w", stderr, err)
+		return fmt.Errorf(
+			"scp upload: %s: %w", stderr,
+			sshconn.WrapHostKeyError(c.cfg, stderr, err),
+		)
 	}
 	return nil
 }
@@ -127,18 +140,16 @@ func (c *sshConnector) Upload(
 func (c *sshConnector) Download(
 	ctx context.Context, remote, local string,
 ) error {
-	args := []string{
-		"-P", fmt.Sprintf("%d", c.cfg.Port),
-	}
-	if c.cfg.KeyPath != "" {
-		args = append(args, "-i", c.cfg.KeyPath)
-	}
+	args := c.scpBaseArgs()
 	src := fmt.Sprintf("%s:%s", c.connTarget(), remote)
 	args = append(args, src, local)
 
 	_, stderr, err := c.run.Run(ctx, "scp", args...)
 	if err != nil {
-		return fmt.Errorf("scp download: %s: %w", stderr, err)
+		return fmt.Errorf(
+			"scp download: %s: %w", stderr,
+			sshconn.WrapHostKeyError(c.cfg, stderr, err),
+		)
 	}
 	return nil
 }
@@ -154,15 +165,13 @@ func (c *sshConnector) Download(
 func forwardArgs(
 	cfg poddomain.SSHConfig, localPort, remotePort int,
 ) []string {
-	args := []string{
+	args := append(cfg.HostKeyArgs(),
 		"-p", fmt.Sprintf("%d", cfg.Port),
-	}
+	)
 	if cfg.KeyPath != "" {
 		args = append(args, "-i", cfg.KeyPath)
 	}
 	return append(args,
-		"-o", "StrictHostKeyChecking=no",
-		"-o", "UserKnownHostsFile=/dev/null",
 		"-o", "BatchMode=yes",
 		"-o", "ExitOnForwardFailure=yes",
 		"-o", "ConnectTimeout=20",

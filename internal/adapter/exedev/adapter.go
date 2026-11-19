@@ -7,6 +7,7 @@ import (
 
 	"hop.top/kit/go/runtime/domain"
 
+	"hop.top/pod/internal/adapter/sshconn"
 	poddomain "hop.top/pod/internal/domain"
 )
 
@@ -76,7 +77,11 @@ func (a *Adapter) Create(
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	return pod, connectorFor(*info), nil
+	conn, err := connectorFor(*info)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pod, conn, nil
 }
 
 // Destroy tears the VM down via `rm`. With Force the verb is
@@ -91,7 +96,10 @@ func (a *Adapter) Destroy(
 	opts poddomain.DestroyOpts,
 ) error {
 	err := removeVM(ctx, a.client, id)
-	if err == nil || !opts.Force {
+	if err == nil {
+		return a.forgetHostKeys(id)
+	}
+	if !opts.Force {
 		return err
 	}
 
@@ -104,6 +112,18 @@ func (a *Adapter) Destroy(
 		if vm.VMName == id {
 			return err
 		}
+	}
+	return a.forgetHostKeys(id)
+}
+
+// forgetHostKeys drops the VM's pinned host keys once the VM is
+// confirmed gone, so a later VM reusing the name starts clean.
+func (a *Adapter) forgetHostKeys(id string) error {
+	if err := sshconn.ForgetHostKeys("exedev", id); err != nil {
+		return fmt.Errorf(
+			"exedev: vm %s removed, but clearing pinned host "+
+				"keys failed: %w", id, err,
+		)
 	}
 	return nil
 }
@@ -144,7 +164,7 @@ func (a *Adapter) lookup(
 	}
 	for _, vm := range vms {
 		if vm.VMName == id {
-			return connectorFor(vm), nil
+			return connectorFor(vm)
 		}
 	}
 	return nil, domain.ErrNotFound
@@ -152,17 +172,23 @@ func (a *Adapter) lookup(
 
 // connectorFor builds the direct-SSH connector for a VM from its
 // payload coordinates, defaulting the port when the payload
-// omitted it.
-func connectorFor(info vmInfo) poddomain.Connector {
+// omitted it. The host key is pinned per VM name (exedev-<name>).
+func connectorFor(
+	info vmInfo,
+) (poddomain.Connector, error) {
 	port := info.SSHPort
 	if port == 0 {
 		port = defaultSSHPort
 	}
-	return newSSHConnector(poddomain.SSHConfig{
+	cfg, err := sshconn.Pin("exedev", info.VMName, poddomain.SSHConfig{
 		Host: info.SSHHost,
 		Port: port,
 		User: sshUser,
 	})
+	if err != nil {
+		return nil, fmt.Errorf("exedev: host-key pin: %w", err)
+	}
+	return newSSHConnector(cfg), nil
 }
 
 // mapStatus converts exe.dev's lifecycle string to the domain

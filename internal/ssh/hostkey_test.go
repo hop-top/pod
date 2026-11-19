@@ -63,3 +63,24 @@ func TestPinnedHostKeysInConfigEntry(t *testing.T) {
 		t.Errorf("entry has lax known hosts:\n%s", e)
 	}
 }
+
+// Unpinned configs (own machine, ssh_config alias) leave host-key
+// policy to the user's ssh setup in every builder and in the
+// generated entry.
+func TestUnpinnedConfigAddsNoHostKeyOptions(t *testing.T) {
+	cfg := &domain.SSHConfig{Host: "h", User: "u"}
+	for _, a := range BaseArgs(cfg) {
+		if strings.Contains(a, "HostKeyChecking") || strings.Contains(a, "UserKnownHostsFile") {
+			t.Errorf("BaseArgs carries %q: %v", a, BaseArgs(cfg))
+		}
+	}
+	e := (&ConfigManager{}).buildEntry("pod-a", cfg)
+	for _, bad := range []string{"StrictHostKeyChecking", "UserKnownHostsFile", "/dev/null"} {
+		if strings.Contains(e, bad) {
+			t.Errorf("entry carries %q:\n%s", bad, e)
+		}
+	}
+	if !strings.Contains(e, "HostName h") {
+		t.Errorf("entry lost its body:\n%s", e)
+	}
+}

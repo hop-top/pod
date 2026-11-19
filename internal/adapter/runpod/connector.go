@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strconv"
 
+	"hop.top/pod/internal/adapter/sshconn"
 	poddomain "hop.top/pod/internal/domain"
 )
 
@@ -98,22 +99,32 @@ func (c *runpodConnector) errNoDirectSSH(
 	)
 }
 
-// sshArgs builds the common ssh flags for the direct endpoint.
-// Host keys are per-pod ephemera on Runpod — a fresh pod means a
-// fresh sshd key — so strict checking is off, same trade the
-// runloop adapter documents.
-func (c *runpodConnector) sshArgs() []string {
-	args := []string{
+// pinned returns the host-key pinning for this pod's direct
+// endpoint: trust-on-first-use (accept-new) in the pod's own
+// known_hosts file, keyed by HostKeyAlias=runpod-<id>. Runpod's
+// API exposes no sshd host key, so there is nothing to pre-seed.
+// A changed key is refused; destroy (and stop, which wipes the
+// container disk and with it the sshd key) deletes the pin.
+func (c *runpodConnector) pinned() (poddomain.SSHConfig, error) {
+	return sshconn.Pin("runpod", c.podID, poddomain.SSHConfig{})
+}
+
+// sshArgs builds the common ssh flags for the direct endpoint,
+// host-key pinning included.
+func (c *runpodConnector) sshArgs() ([]string, error) {
+	pin, err := c.pinned()
+	if err != nil {
+		return nil, fmt.Errorf("runpod: host-key pin: %w", err)
+	}
+	args := append(pin.HostKeyArgs(),
 		"-p", strconv.Itoa(c.direct.Port),
-		"-o", "StrictHostKeyChecking=no",
-		"-o", "UserKnownHostsFile=/dev/null",
 		"-o", "BatchMode=yes",
 		"-o", "ConnectTimeout=10",
-	}
+	)
 	if c.keyPath != "" {
 		args = append(args, "-i", c.keyPath)
 	}
-	return args
+	return args, nil
 }
 
 func (c *runpodConnector) target() string {
@@ -133,24 +144,46 @@ func (c *runpodConnector) Exec(
 	if c.direct == nil {
 		return "", "", c.errNoDirectSSH("exec")
 	}
-	args := append(c.sshArgs(), c.target(), cmd)
-	return c.runner().Run(ctx, "ssh", args...)
+	args, err := c.sshArgs()
+	if err != nil {
+		return "", "", err
+	}
+	args = append(args, c.target(), cmd)
+	stdout, stderr, err := c.runner().Run(ctx, "ssh", args...)
+	return stdout, stderr, c.hostKeyErr(stderr, err)
+}
+
+// hostKeyErr rewrites ssh's host-key refusal into an error that
+// names the pin file to delete.
+func (c *runpodConnector) hostKeyErr(
+	stderr string, err error,
+) error {
+	if err == nil {
+		return nil
+	}
+	pin, perr := c.pinned()
+	if perr != nil {
+		return err
+	}
+	return sshconn.WrapHostKeyError(pin, stderr, err)
 }
 
 // scpArgs builds the common scp flags (scp spells the port flag
 // -P where ssh spells it -p).
-func (c *runpodConnector) scpArgs() []string {
-	args := []string{
+func (c *runpodConnector) scpArgs() ([]string, error) {
+	pin, err := c.pinned()
+	if err != nil {
+		return nil, fmt.Errorf("runpod: host-key pin: %w", err)
+	}
+	args := append(pin.HostKeyArgs(),
 		"-P", strconv.Itoa(c.direct.Port),
-		"-o", "StrictHostKeyChecking=no",
-		"-o", "UserKnownHostsFile=/dev/null",
 		"-o", "BatchMode=yes",
 		"-o", "ConnectTimeout=10",
-	}
+	)
 	if c.keyPath != "" {
 		args = append(args, "-i", c.keyPath)
 	}
-	return args
+	return args, nil
 }
 
 func (c *runpodConnector) Upload(
@@ -159,13 +192,16 @@ func (c *runpodConnector) Upload(
 	if c.direct == nil {
 		return c.errNoDirectSSH("upload")
 	}
-	args := append(
-		c.scpArgs(), local, c.target()+":"+remote,
-	)
+	args, err := c.scpArgs()
+	if err != nil {
+		return err
+	}
+	args = append(args, local, c.target()+":"+remote)
 	_, stderr, err := c.runner().Run(ctx, "scp", args...)
 	if err != nil {
 		return fmt.Errorf(
-			"runpod upload: %s: %w", stderr, err,
+			"runpod upload: %s: %w", stderr,
+			c.hostKeyErr(stderr, err),
 		)
 	}
 	return nil
@@ -177,13 +213,16 @@ func (c *runpodConnector) Download(
 	if c.direct == nil {
 		return c.errNoDirectSSH("download")
 	}
-	args := append(
-		c.scpArgs(), c.target()+":"+remote, local,
-	)
+	args, err := c.scpArgs()
+	if err != nil {
+		return err
+	}
+	args = append(args, c.target()+":"+remote, local)
 	_, stderr, err := c.runner().Run(ctx, "scp", args...)
 	if err != nil {
 		return fmt.Errorf(
-			"runpod download: %s: %w", stderr, err,
+			"runpod download: %s: %w", stderr,
+			c.hostKeyErr(stderr, err),
 		)
 	}
 	return nil
@@ -196,8 +235,11 @@ func (c *runpodConnector) Download(
 // the pod's port on the LAN — say it.
 func (c *runpodConnector) forwardArgs(
 	localPort, remotePort int,
-) []string {
-	args := c.sshArgs()
+) ([]string, error) {
+	args, err := c.sshArgs()
+	if err != nil {
+		return nil, err
+	}
 	return append(args,
 		"-o", "ExitOnForwardFailure=yes",
 		"-L", fmt.Sprintf(
@@ -205,7 +247,7 @@ func (c *runpodConnector) forwardArgs(
 			localPort, remotePort,
 		),
 		"-N", c.target(),
-	)
+	), nil
 }
 
 // processCloser kills the ssh process carrying a forward on
@@ -248,9 +290,11 @@ func (c *runpodConnector) Forward(
 	if start == nil {
 		start = startSSHForward
 	}
-	return start(
-		ctx, c.forwardArgs(localPort, remotePort),
-	)
+	args, err := c.forwardArgs(localPort, remotePort)
+	if err != nil {
+		return nil, err
+	}
+	return start(ctx, args)
 }
 
 // CanForward reports false, from a constant (nil receivers reach
@@ -272,8 +316,10 @@ func (c *runpodConnector) CanForward() bool { return false }
 // endpoint (interactive shell — the documented basic method),
 // otherwise nil.
 //
-// The domain struct carries host/port/user/key only; both
-// variants fit it. For the proxy, Username is the routing token
+// The domain struct carries host/port/user/key plus the host-key
+// pin; both variants fit it. The two endpoints present different
+// sshd keys, so the proxy gets its own HostKeyAlias
+// (runpod-<id>-proxy) in the same pin file. For the proxy, Username is the routing token
 // the API mints (podID-fragment), not a user account on the pod.
 func (c *runpodConnector) SSHConfig() *poddomain.SSHConfig {
 	ep := c.direct
@@ -283,10 +329,22 @@ func (c *runpodConnector) SSHConfig() *poddomain.SSHConfig {
 	if ep == nil {
 		return nil
 	}
-	return &poddomain.SSHConfig{
+	cfg := poddomain.SSHConfig{
 		Host:    ep.Host,
 		Port:    ep.Port,
 		User:    ep.Username,
 		KeyPath: c.keyPath,
 	}
+	// A pin that cannot be set up leaves the config unpinned:
+	// ssh then applies the user's own known_hosts policy, which
+	// fails closed in BatchMode.
+	if pin, err := sshconn.Pin(
+		"runpod", c.podID, cfg,
+	); err == nil {
+		cfg = pin
+		if c.direct == nil {
+			cfg.HostKeyAlias += "-proxy"
+		}
+	}
+	return &cfg
 }

@@ -37,6 +37,10 @@ func connTestConfig() poddomain.SSHConfig {
 		// Empty KeyPath is the normal case: the account's SSH
 		// keys / agent authenticate with zero config.
 		KeyPath: "",
+		// The pin connectorFor applies.
+		KnownHostsFile: "/s/kh/exedev-myvm",
+		HostKeyPolicy:  "accept-new",
+		HostKeyAlias:   "exedev-myvm",
 	}
 }
 
@@ -115,9 +119,10 @@ func TestConnExecArgs(t *testing.T) {
 		t.Errorf("command = %q, want ssh", f.lastName)
 	}
 	want := []string{
+		"-o", "StrictHostKeyChecking=accept-new",
+		"-o", "UserKnownHostsFile=/s/kh/exedev-myvm",
+		"-o", "HostKeyAlias=exedev-myvm",
 		"-p", "22",
-		"-o", "StrictHostKeyChecking=no",
-		"-o", "UserKnownHostsFile=/dev/null",
 		"exedev@myvm.exe.xyz", "uname -a",
 	}
 	if got := strings.Join(f.lastArgs, " "); got !=
@@ -163,7 +168,12 @@ func TestConnFileTransferArgs(t *testing.T) {
 	if f.lastName != "scp" {
 		t.Errorf("command = %q, want scp", f.lastName)
 	}
-	wantUp := "-P 22 /tmp/in exedev@myvm.exe.xyz:/opt/out"
+	// The pin args are required: scp used to carry none, which
+	// left host-key policy to the user's ssh config.
+	pin := "-o StrictHostKeyChecking=accept-new " +
+		"-o UserKnownHostsFile=/s/kh/exedev-myvm " +
+		"-o HostKeyAlias=exedev-myvm "
+	wantUp := pin + "-P 22 /tmp/in exedev@myvm.exe.xyz:/opt/out"
 	if got := strings.Join(f.lastArgs, " "); got != wantUp {
 		t.Errorf("upload args = %q, want %q", got, wantUp)
 	}
@@ -173,7 +183,7 @@ func TestConnFileTransferArgs(t *testing.T) {
 	); err != nil {
 		t.Fatalf("Download: %v", err)
 	}
-	wantDown := "-P 22 exedev@myvm.exe.xyz:/opt/out /tmp/back"
+	wantDown := pin + "-P 22 exedev@myvm.exe.xyz:/opt/out /tmp/back"
 	if got := strings.Join(f.lastArgs, " "); got != wantDown {
 		t.Errorf("download args = %q, want %q", got, wantDown)
 	}
@@ -206,8 +216,9 @@ func TestConnForwardArgs(t *testing.T) {
 	joined := strings.Join(gotArgs, " ")
 	for _, want := range []string{
 		"-p 22",
-		"-o StrictHostKeyChecking=no",
-		"-o UserKnownHostsFile=/dev/null",
+		"-o StrictHostKeyChecking=accept-new",
+		"-o UserKnownHostsFile=/s/kh/exedev-myvm",
+		"-o HostKeyAlias=exedev-myvm",
 		"-o BatchMode=yes",
 		"-o ExitOnForwardFailure=yes",
 		"-L 127.0.0.1:8080:127.0.0.1:80",

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"hop.top/pod/internal/adapter/sshconn"
 	poddomain "hop.top/pod/internal/domain"
 )
 
@@ -80,6 +81,23 @@ func materializeSSH(
 		)
 	}
 
+	// Trust-on-first-use pin of the devbox's sshd key. Runloop's
+	// API exposes no host key, so there is nothing to pre-seed.
+	cfg, err := sshconn.Pin("runloop", id, poddomain.SSHConfig{
+		Host: key.URL,
+		// ssh's own port is inert behind the ProxyCommand — the
+		// TLS gateway carries the traffic — so this is the
+		// protocol default consumers already assume.
+		Port:         22,
+		User:         key.User,
+		ProxyCommand: SSHProxyCommand(key.URL),
+	})
+	if err != nil {
+		return nil, "", fmt.Errorf(
+			"runloop: host-key pin: %w", err,
+		)
+	}
+
 	keyPath := filepath.Join(keyDir, id+".pem")
 	if err := os.WriteFile(
 		keyPath, []byte(key.PrivateKey), 0o600,
@@ -94,13 +112,16 @@ func materializeSSH(
   HostName %s
   User %s
   IdentityFile %s
-  StrictHostKeyChecking no
-  UserKnownHostsFile /dev/null
+  StrictHostKeyChecking %s
+  HostKeyAlias %s
+  UserKnownHostsFile %s
   ServerAliveInterval 60
   ProxyCommand %s
 `,
 		key.URL, key.URL, key.User, keyPath,
-		SSHProxyCommand(key.URL),
+		cfg.HostKeyPolicy, cfg.HostKeyAlias,
+		quoteConfValue(cfg.KnownHostsFile),
+		cfg.ProxyCommand,
 	)
 	confPath := filepath.Join(keyDir, id+".conf")
 	if err := os.WriteFile(
@@ -111,16 +132,16 @@ func materializeSSH(
 		)
 	}
 
-	return &poddomain.SSHConfig{
-		Host: key.URL,
-		// ssh's own port is inert behind the ProxyCommand — the
-		// TLS gateway carries the traffic — so this is the
-		// protocol default consumers already assume.
-		Port:         22,
-		User:         key.User,
-		KeyPath:      keyPath,
-		ProxyCommand: SSHProxyCommand(key.URL),
-	}, confPath, nil
+	cfg.KeyPath = keyPath
+	return &cfg, confPath, nil
+}
+
+// quoteConfValue quotes an ssh_config value containing blanks.
+func quoteConfValue(v string) string {
+	if strings.ContainsAny(v, " \t") {
+		return `"` + v + `"`
+	}
+	return v
 }
 
 // defaultSSHKeyDir is where materialized keys land when the

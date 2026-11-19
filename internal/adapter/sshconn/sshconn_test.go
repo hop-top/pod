@@ -2,6 +2,7 @@ package sshconn
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -188,5 +189,67 @@ func TestValidIDRejectsPathChars(t *testing.T) {
 		if ValidID(bad) == nil {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+func TestValidIDAllowsUnderscore(t *testing.T) {
+	if err := ValidID("dbx_31abc"); err != nil {
+		t.Errorf("provider id with underscore rejected: %v", err)
+	}
+	if ValidID("_x") == nil {
+		t.Error("leading underscore accepted")
+	}
+}
+
+func TestPinAppliesPerInstanceHostKeyConfig(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	cfg, err := Pin("runpod", "p1", poddomain.SSHConfig{Host: "h", User: "u"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(state, "pod", "ssh", "known_hosts", "runpod-p1")
+	if cfg.KnownHostsFile != want || cfg.HostKeyPolicy != "accept-new" ||
+		cfg.HostKeyAlias != "runpod-p1" {
+		t.Errorf("cfg = %+v", cfg)
+	}
+	if cfg.Host != "h" || cfg.User != "u" {
+		t.Errorf("Pin dropped fields: %+v", cfg)
+	}
+	fi, err := os.Stat(want)
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("pin file: %v %v", fi, err)
+	}
+	if _, err := Pin("runpod", "../x", poddomain.SSHConfig{}); err == nil {
+		t.Error("path-escaping id accepted")
+	}
+}
+
+func TestWrapHostKeyErrorNamesPinFile(t *testing.T) {
+	cfg := poddomain.SSHConfig{KnownHostsFile: "/s/kh/exedev-vm1"}
+	base := errors.New("exit status 255")
+	for _, stderr := range []string{
+		"@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost key verification failed.",
+		"Host key verification failed.",
+	} {
+		err := WrapHostKeyError(cfg, stderr, base)
+		var hk *HostKeyError
+		if !errors.As(err, &hk) || hk.File != cfg.KnownHostsFile {
+			t.Fatalf("stderr %q: err = %v", stderr, err)
+		}
+		if !strings.Contains(err.Error(), "/s/kh/exedev-vm1") ||
+			!errors.Is(err, base) {
+			t.Errorf("message/unwrap: %v", err)
+		}
+	}
+	// inverse direction: unrelated failures, nil and unpinned pass through.
+	if got := WrapHostKeyError(cfg, "Permission denied", base); got != base {
+		t.Errorf("unrelated error rewrapped: %v", got)
+	}
+	if WrapHostKeyError(cfg, "Host key verification failed.", nil) != nil {
+		t.Error("nil error wrapped")
+	}
+	if got := WrapHostKeyError(poddomain.SSHConfig{}, "Host key verification failed.", base); got != base {
+		t.Errorf("unpinned cfg wrapped: %v", got)
 	}
 }
