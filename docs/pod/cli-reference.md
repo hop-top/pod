@@ -142,6 +142,8 @@ terminal attaches when stdin is a terminal.
 | `--dry-run` | Print the plan; touch nothing |
 | `--format json` | Report `pod`, `tool`, `runtime`, `session`, `reused`, `attached`, `attach`, `view`, `dry_run` |
 
+Runtime details: [devcontainer](devcontainer.md).
+
 The harness logs in on the pod with its own flow; pod sends no
 token. A missing harness binary exits 3 with the fix; pod never
 installs it. `--runtime` conflicts with `--local` (exit 2).
