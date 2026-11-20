@@ -66,6 +66,9 @@ func addSpecFlags(cmd *cobra.Command) {
 		"Number of GPUs")
 	cmd.Flags().Bool("computer-use", false,
 		"Provision a virtual display an agent can drive")
+	cmd.Flags().Bool("supervisor", false,
+		"Opt in: start/stop/destroy manage the session supervisor "+
+			"(devcontainer runtime)")
 	cmd.Flags().String("region", "",
 		"Region for the pod (provider-specific)")
 	cmd.Flags().StringSlice("tag", nil,

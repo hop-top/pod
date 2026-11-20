@@ -208,3 +208,32 @@ func TestMergeNilSafe(t *testing.T) {
 	spec.Merge(&domain.PodSpec{}, nil)
 	spec.Merge(nil, &domain.PodSpec{})
 }
+
+func TestLoadSupervisorField(t *testing.T) {
+	dir := t.TempDir()
+	on := filepath.Join(dir, "on.yaml")
+	off := filepath.Join(dir, "off.yaml")
+	if err := os.WriteFile(on, []byte("name: a\nsupervisor: true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(off, []byte("name: a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r, err := spec.Load(on)
+	if err != nil || !r.Spec.Supervisor {
+		t.Fatalf("supervisor: true not loaded: %v %+v", err, r)
+	}
+	r, err = spec.Load(off)
+	if err != nil || r.Spec.Supervisor {
+		t.Fatalf("supervisor defaults on: %v %+v", err, r)
+	}
+	base := &domain.PodSpec{Supervisor: true}
+	spec.Merge(base, &domain.PodSpec{})
+	if !base.Supervisor {
+		t.Error("an unset flag cleared the spec file's supervisor")
+	}
+	spec.Merge(base, &domain.PodSpec{Supervisor: true})
+	if !base.Supervisor {
+		t.Error("flag did not set supervisor")
+	}
+}

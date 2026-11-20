@@ -36,6 +36,7 @@ type podDetail struct {
 	VLLMBuild   string            `table:"-"         json:"vllm_build" yaml:"vllm_build"`
 	ComputerUse string            `table:"-"         json:"computer_use" yaml:"computer_use"`
 	ViewURL     string            `table:"-"         json:"view_url,omitempty" yaml:"view_url,omitempty"`
+	Supervisor  *supervisorBrief  `table:"-"         json:"supervisor,omitempty" yaml:"supervisor,omitempty"`
 	CreatedAt   string            `table:"-"         json:"created_at" yaml:"created_at"`
 	UpdatedAt   string            `table:"-"         json:"updated_at" yaml:"updated_at"`
 	Metadata    map[string]string `table:"-"         json:"metadata,omitempty" yaml:"metadata,omitempty"`
@@ -91,7 +92,7 @@ func renderPods(w io.Writer, format string, pods []domain.Pod) error {
 
 // renderPod renders a single pod in the requested format.
 func renderPod(w io.Writer, format string, p domain.Pod) error {
-	return renderPodView(w, format, p, "")
+	return renderPodView(w, format, p, "", nil)
 }
 
 // renderPodView renders a single pod, reporting viewURL alongside the
@@ -99,19 +100,22 @@ func renderPod(w io.Writer, format string, p domain.Pod) error {
 // viewURL omits the field entirely rather than showing a dead URL.
 func renderPodView(
 	w io.Writer, format string, p domain.Pod, viewURL string,
+	sup *supervisorBrief,
 ) error {
 	switch format {
 	case "wide":
 		return output.Render(w, output.Table, toPodWide(p))
 	case output.JSON, output.YAML:
-		return output.Render(w, format, toPodDetailView(p, viewURL))
+		return output.Render(w, format, toPodDetailView(p, viewURL, sup))
 	default:
-		return renderDetailTable(w, p, viewURL)
+		return renderDetailTable(w, p, viewURL, sup)
 	}
 }
 
 // renderDetailTable prints key-value pairs for a single pod.
-func renderDetailTable(w io.Writer, p domain.Pod, viewURL string) error {
+func renderDetailTable(
+	w io.Writer, p domain.Pod, viewURL string, sup *supervisorBrief,
+) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	kv := func(k, v string) { fmt.Fprintf(tw, "%s\t%s\n", k, v) }
 
@@ -126,6 +130,9 @@ func renderDetailTable(w io.Writer, p domain.Pod, viewURL string) error {
 	kv("computer-use:", onOffStr(p.Spec.ComputerUse))
 	if viewURL != "" {
 		kv("View URL:", viewURL)
+	}
+	if sup != nil {
+		kv("supervisor:", supervisorLine(sup))
 	}
 	kv("Created:", p.CreatedAt.Format(time.RFC3339))
 	kv("Updated:", p.UpdatedAt.Format(time.RFC3339))
@@ -180,10 +187,12 @@ func toPodRow(p domain.Pod) podRow {
 }
 
 func toPodDetail(p domain.Pod) podDetail {
-	return toPodDetailView(p, "")
+	return toPodDetailView(p, "", nil)
 }
 
-func toPodDetailView(p domain.Pod, viewURL string) podDetail {
+func toPodDetailView(
+	p domain.Pod, viewURL string, sup *supervisorBrief,
+) podDetail {
 	return podDetail{
 		Name:        p.Name,
 		ID:          p.ID,
@@ -196,6 +205,7 @@ func toPodDetailView(p domain.Pod, viewURL string) podDetail {
 		VLLMBuild:   p.Spec.VLLMBuild,
 		ComputerUse: onOffStr(p.Spec.ComputerUse),
 		ViewURL:     viewURL,
+		Supervisor:  sup,
 		CreatedAt:   p.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:   p.UpdatedAt.Format(time.RFC3339),
 		Metadata:    p.Metadata,

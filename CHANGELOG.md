@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `pod supervisor up|down|status`: manual control of a pod's session
+  supervisor (write, destructive and read tiers; `--dry-run` on up and
+  down; `down` gated by `--confirm`; `status --format json`). Reports
+  the container image against the configured image (`outdated`).
+  The root command cap is now 13.
+- Opt-in supervisor lifecycle: `pod create --supervisor` (or
+  `supervisor: true` in a spec file, default off) makes `pod start`
+  bring the supervisor up after the adapter start, `pod stop` bring it
+  down before, and `pod destroy` release its bridge, registry entry and
+  token files. `pod show` reports a `supervisor` block for such pods.
+  See [docs/pod/supervisor.md](docs/pod/supervisor.md#control).
 - `pod secret set|list|rm`: declared harness secrets for the session
   supervisor. Sources: an aps profile secret or a local 0600 file.
   Written into the sandbox over stdin as a root-owned 0600 file under

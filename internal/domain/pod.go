@@ -140,7 +140,12 @@ type PodSpec struct {
 	// agent can drive and a viewer can watch view-only. Declared
 	// at create time; not every provider can host one.
 	ComputerUse bool
-	Overrides   map[string]any
+	// Supervisor opts the pod in to the session supervisor
+	// lifecycle: start brings it up after the adapter start, stop
+	// brings it down before the adapter stop, destroy releases its
+	// local state. Off by default; devcontainer runtime only.
+	Supervisor bool `json:"Supervisor,omitempty"`
+	Overrides  map[string]any
 }
 
 // Pod is the core domain entity.

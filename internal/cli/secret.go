@@ -14,8 +14,10 @@ import (
 	"hop.top/pod/internal/runtime"
 )
 
-// SecretHost resolves where a pod's secrets live: the runtime, the
-// pod-host connector and the supervisor spec. Tests replace it.
+// SecretHost resolves where a pod's supervisor sandbox lives: the
+// runtime, the pod-host connector and the supervisor spec. `pod
+// secret`, `pod supervisor` and the opt-in lifecycle hooks share it.
+// Tests replace it.
 type SecretHost func(
 	ctx context.Context, pod, runtimeName string,
 ) (runtime.Runtime, domain.Connector, runtime.SupervisorSpec, error)
@@ -47,7 +49,9 @@ func (a *App) secretStore() (*runtime.SecretStore, error) {
 	return runtime.DefaultSecretStore()
 }
 
-func (a *App) secretHost(
+// sandboxHost is the one resolution path to a pod's supervisor
+// sandbox: the named runtime plus the pod-host connector.
+func (a *App) sandboxHost(
 	ctx context.Context, pod, rtName string,
 ) (runtime.Runtime, domain.Connector, runtime.SupervisorSpec, error) {
 	if a.SecretHost != nil {
@@ -142,7 +146,8 @@ Exactly one source:
                                8 B to 8 KiB
 
 An existing sandbox secret is kept; --rotate replaces it. The
-supervisor sandbox must be running (pod start, then the supervisor).
+supervisor sandbox must be running (pod supervisor up, or pod start
+on a pod created with --supervisor).
 
 Use --dry-run to print the plan without reading or sending a value.`,
 		Args: cobra.ExactArgs(3),
@@ -208,7 +213,7 @@ func (a *App) runSecretSet(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	rt, conn, spec, err := a.secretHost(ctx, podName, rtName)
+	rt, conn, spec, err := a.sandboxHost(ctx, podName, rtName)
 	if err != nil {
 		return err
 	}
@@ -332,7 +337,7 @@ func (a *App) runSecretRm(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	rt, conn, spec, err := a.secretHost(ctx, podName, rtName)
+	rt, conn, spec, err := a.sandboxHost(ctx, podName, rtName)
 	if err != nil {
 		return err
 	}

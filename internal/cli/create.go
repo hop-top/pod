@@ -115,12 +115,16 @@ func (a *App) runCreate(cmd *cobra.Command, args []string) error {
 		if format != output.JSON && format != output.YAML {
 			cmd.PrintErrln("Dry run — no resources will be created.")
 		}
+		planArgs := map[string]any{
+			"name":     base.Name,
+			"provider": base.Provider.String(),
+		}
+		if base.Supervisor {
+			planArgs["supervisor"] = true
+		}
 		plan := cli.Plan{
 			Command: "pod create",
-			Args: map[string]any{
-				"name":     base.Name,
-				"provider": base.Provider.String(),
-			},
+			Args:    planArgs,
 			Effects: []cli.Effect{{
 				Kind:       "create",
 				Target:     "pod:" + target,
@@ -246,6 +250,9 @@ func specFromFlags(cmd *cobra.Command, args []string) *domain.PodSpec {
 	}
 	if v, _ := cmd.Flags().GetBool("computer-use"); v {
 		s.ComputerUse = true
+	}
+	if v, _ := cmd.Flags().GetBool("supervisor"); v {
+		s.Supervisor = true
 	}
 	if v, _ := cmd.Flags().GetString("region"); v != "" {
 		s.Region = v

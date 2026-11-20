@@ -85,6 +85,7 @@ func (a *App) runDestroy(cmd *cobra.Command, args []string) error {
 					"local viewer session",
 			})
 		}
+		effects = append(effects, supervisorDestroyEffect(pod)...)
 		plan := cli.Plan{
 			Command:     "pod destroy",
 			Args:        map[string]any{"name": pod.Name},
@@ -104,6 +105,11 @@ func (a *App) runDestroy(cmd *cobra.Command, args []string) error {
 	// session record names a pod that cannot be resolved, and the
 	// tunnel it describes has no owner left to close it.
 	a.manageDisplay(cmd, pod, false, computeruse.ReasonPodDestroyed)
+
+	// Opt-in supervisor: release the bridge helper, registry entry
+	// and token files while the pod is still resolvable, so no entry
+	// outlives it. Volumes follow the existing destroy semantics.
+	a.supervisorBeforeDestroy(cmd, pod)
 
 	// Route through Service.Delete so pre_validated and
 	// pre_persisted fire BEFORE LifecycleRepository.Delete

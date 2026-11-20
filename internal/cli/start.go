@@ -69,6 +69,7 @@ func (a *App) runStart(cmd *cobra.Command, args []string) error {
 					"local view forward",
 			})
 		}
+		effects = append(effects, supervisorEffect(pod, true)...)
 		plan := cli.Plan{
 			Command:     "pod start",
 			Args:        map[string]any{"name": pod.Name},
@@ -106,6 +107,13 @@ func (a *App) runStart(cmd *cobra.Command, args []string) error {
 	// the adapter just started, and it never changes the outcome of
 	// the start itself.
 	a.manageDisplay(cmd, pod, true, "")
+
+	// Opt-in supervisor: brought up after the adapter start, over
+	// the transport the adapter just started. Pods without the
+	// field never reach it.
+	if err := a.supervisorAfterStart(cmd, pod); err != nil {
+		return err
+	}
 
 	switch format {
 	case output.JSON, output.YAML:

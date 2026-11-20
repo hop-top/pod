@@ -8,6 +8,24 @@ sessions.
 Code: `internal/runtime/supervisor*.go`; registry writer:
 `internal/svcreg`.
 
+## Control
+
+Two surfaces drive one implementation (`SupervisorService`):
+
+- `pod supervisor up|down|status [pod]`: manual control of any pod.
+  See [cli-reference](cli-reference.md#pod-supervisor-updownstatus).
+- A pod created with `--supervisor` (or `supervisor: true` in its spec
+  file; default off): `pod start` runs `up` after the adapter start,
+  `pod stop` runs `down` before the adapter stop, `pod destroy`
+  releases the supervisor's bridge helper, registry entry and token
+  files before the pod is deleted. Pods without the field are
+  untouched.
+
+Both resolve the pod host and runtime the way `pod secret` does and
+pass the pod's declared secrets to `up`. `status` compares the image
+id of the supervisor container with the id the configured image
+resolves to on the pod host (`outdated`).
+
 ## Start
 
 `SupervisorService.Start(rt, conn, spec)`:
@@ -137,21 +155,23 @@ runs, keeps that image. Only creating the container picks the new tag.
 
 To roll a pod onto the new image:
 
-1. Stop the supervisor (`docker stop <sandbox>`, or the supervisor
-   stop of the pod).
+1. Stop the supervisor (`pod supervisor down <pod>`, which ends its
+   live sessions; or `docker stop <sandbox>`).
 2. Remove the container only: `docker rm <sandbox>`
    (`<sandbox>` is `pod-<pod>-hsd`). The state volume
    (`pod-hsd-state-<sandbox>`: journal, tokens, declared secrets) and
    the four home volumes stay.
-3. Start the supervisor again, with `POD_DEVCONTAINER_BUILD=1` and
-   `POD_HSD_SRC` set so the new image is built on the pod host when it
-   is missing.
+3. Start the supervisor again (`pod supervisor up <pod>`), with
+   `POD_DEVCONTAINER_BUILD=1` and `POD_HSD_SRC` set so the new image is
+   built on the pod host when it is missing.
 
 The start runs the prep container first: home roots become 1001:1001
 mode 0700, nested files owned by the old uid 1000 become 1001, file
 modes inside and all content are kept, and the secrets directory
 (root, 0700; files 0600) is untouched. Check which image a supervisor
-runs: `docker inspect --format '{{.Config.Image}}' <sandbox>`.
+runs: `pod supervisor status <pod>` (`outdated: yes` when it differs
+from the configured image), or `docker inspect --format
+'{{.Config.Image}}' <sandbox>`.
 
 ### Declared secrets
 

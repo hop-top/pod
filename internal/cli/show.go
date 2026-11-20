@@ -41,6 +41,7 @@ func (a *App) runShow(cmd *cobra.Command, args []string) error {
 
 	return renderPodView(
 		cmd.OutOrStdout(), format, *pod, a.viewURL(pod),
+		a.supervisorBriefFor(cmd, pod),
 	)
 }
 

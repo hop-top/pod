@@ -41,6 +41,9 @@ type App struct {
 	// SecretHost overrides how `pod secret` reaches a pod's sandbox.
 	// Nil resolves the pod's connector and the named runtime.
 	SecretHost SecretHost
+	// Supervisor overrides the service `pod supervisor` and the opt-in
+	// lifecycle hooks drive. Nil builds the real SupervisorService.
+	Supervisor SupervisorOps
 }
 
 // New creates the CLI application, wiring all commands to
@@ -54,16 +57,19 @@ func New(comp *domain.Components) *App {
 		Version: version,
 		Short:   "GPU pod lifecycle manager",
 		Accent:  "#7ED957",
-		// The cap is 12 depth-1 verbs: the lifecycle surface fills
+		// The cap is 13 depth-1 verbs: the lifecycle surface fills
 		// kit's default of 10, `capabilities` (the factor-1 contract
-		// surface) is the 11th and `secret` the 12th. `secret` stays
-		// top-level: declared secrets are a pod-scoped noun managed
-		// apart from the lifecycle, and a noun-verb group like
-		// `adapter` reads better than a verb nested under start or
-		// create. Raising the cap was chosen over hiding
-		// `capabilities` or `status`, or nesting `secret` under a
-		// lifecycle verb.
-		MaxTopLevelVerbs: 12,
+		// surface) is the 11th, `secret` the 12th and `supervisor`
+		// the 13th. `secret` stays top-level: declared secrets are a
+		// pod-scoped noun managed apart from the lifecycle, and a
+		// noun-verb group like `adapter` reads better than a verb
+		// nested under start or create. `supervisor` is a noun-verb
+		// group for the same reason: the owner chose both surfaces,
+		// an opt-in pod field that rides start, stop and destroy,
+		// plus explicit manual control (up, down, status) for any
+		// pod. Raising the cap was chosen over hiding `capabilities`
+		// or `status`, or nesting the group under a lifecycle verb.
+		MaxTopLevelVerbs: 13,
 	}, cli.WithStatus(cli.StatusConfig{
 		ExtraEnvKeys: []string{"POD_*"},
 	}))
@@ -96,6 +102,7 @@ func (a *App) register() {
 		useCmd,
 		a.newAdapterCmd(),
 		a.newSecretCmd(),
+		a.newSupervisorCmd(),
 		launchCmd,
 		agentCmd,
 		a.newCapabilitiesCmd(),

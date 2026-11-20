@@ -195,3 +195,38 @@ func (devcontainer) SupervisorDown(
 func sortedTools() []string {
 	return []string{"claude", "codex", "opencode", "pi"}
 }
+
+// SupervisorInspect reports whether the supervisor container exists,
+// runs, which image id it was created from and which id the
+// configured image resolves to now. Read-only. An absent container is
+// a state, not an error.
+func (d devcontainer) SupervisorInspect(
+	ctx context.Context, conn domain.Connector, spec SupervisorSpec,
+) (SandboxState, error) {
+	name := spec.Name()
+	if !ValidSession(name) {
+		return SandboxState{}, fmt.Errorf("invalid sandbox name %q", name)
+	}
+	var st SandboxState
+	out, stderr, err := conn.Exec(ctx, "docker container inspect --format "+
+		Quote("{{.State.Running}} {{.Image}}")+" "+name)
+	switch {
+	case err == nil:
+		run, img, _ := strings.Cut(strings.TrimSpace(out), " ")
+		st.Exists, st.Running = true, run == "true"
+		if imageID.MatchString(img) {
+			st.Image = img
+		}
+	case strings.Contains(stderr, "No such"):
+		// absent: Exists stays false
+	default:
+		return SandboxState{}, fmt.Errorf("inspect container %s: %w %s", name, err,
+			strings.TrimSpace(stderr))
+	}
+	cfg, _, cerr := conn.Exec(ctx,
+		"docker image inspect --format "+Quote("{{.Id}}")+" "+Word(d.cfg.Image))
+	if cerr == nil && imageID.MatchString(strings.TrimSpace(cfg)) {
+		st.ConfiguredImage = strings.TrimSpace(cfg)
+	}
+	return st, nil
+}

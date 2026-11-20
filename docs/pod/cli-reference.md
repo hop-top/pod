@@ -35,6 +35,7 @@ Provision a new pod via the configured provider.
 | `--gpu` | | — | GPU type (e.g. `A100`, `H100`) |
 | `--gpu-count` | | 0 | Number of GPUs |
 | `--region` | | — | Region (provider-specific). Triggers `cross-region-launch-requires-note` when set |
+| `--supervisor` | | false | Opt in to the [session supervisor](supervisor.md#control) lifecycle (`supervisor: true` in a spec file). Start, stop and destroy then manage it |
 | `--tag` | | — | Repeatable. `--tag prod --tag training`. Visible to policy CEL via `resource.fields.Spec.Tags` |
 | `--dry-run` | | false | Print plan without provisioning |
 | `--note` | `-n` | — | Reason note (recorded for audit; future policies may require it) |
@@ -69,6 +70,12 @@ Tear down a pod and release its resources.
 pod destroy trainer-1 --force --note "training complete; archiving outputs separately"
 ```
 
+On a pod created with `--supervisor`, destroy first releases the
+supervisor's bridge helper, registry entry and token files (also when
+the pod host is unreachable, so no registry entry outlives the pod).
+Volumes follow the existing destroy semantics: destroy does not
+delete them itself.
+
 ### `pod stop [name]`  *(down, halt)*
 
 Pause a running pod. Routes through `Service.Update` with a status
@@ -83,6 +90,10 @@ adapter call after pre-event guards run.
 pod stop trainer-1 --note "patching"
 ```
 
+On a pod created with `--supervisor`, the supervisor is brought down
+first, while the pod host is still reachable. A failure is reported as
+a warning and does not block the stop.
+
 ### `pod start [name]`  *(up, resume)*
 
 Resume a previously stopped pod. Same flow as `stop` with status
@@ -95,6 +106,11 @@ flip to `Running`.
 ```bash
 pod start trainer-1 -n "patch complete"
 ```
+
+On a pod created with `--supervisor`, the supervisor is brought up
+after the adapter start (same path as `pod supervisor up`). If it does
+not come up the command exits 1, names the failure and the retry
+(`pod supervisor up <pod>`); the pod stays running.
 
 ## Read-only subcommands
 
@@ -110,7 +126,10 @@ List all known pods.
 
 ### `pod show [name]`  *(info, inspect)*
 
-Render full detail for a single pod.
+Render full detail for a single pod. A pod created with
+`--supervisor` also reports a `supervisor` block (`enabled`,
+`running`, `outdated`; `error` when the pod host cannot be reached).
+Pods without the field render exactly as before.
 
 ### `pod use <name>`  *(switch, ctx)*
 
@@ -139,6 +158,27 @@ the provisioning flow: [supervisor](supervisor.md#credentials).
 `set` and `rm` prints the plan and reads or sends nothing. Refusals
 (undeclared env for the harness, unknown harness, rotating-login
 source, both or neither source) exit 2.
+
+### `pod supervisor up|down|status`
+
+Manual control of a pod's session supervisor (hsd), for any pod,
+independent of `--supervisor`. Without a pod argument the active pod
+is used. Details: [supervisor](supervisor.md#control).
+
+| Command | Tier | Effect |
+|---------|------|--------|
+| `pod supervisor up [pod]` | write | prepare homes, start or reuse the sandbox, wait for ready, provision declared secrets, mint a token, bridge the socket, publish the registry entry; safe to repeat |
+| `pod supervisor down [pod]` | destructive | stop the sandbox (ends live sessions), release the bridge, token and registry entry; gated by `--confirm` (non-TTY refuses without `--confirm=yes`) |
+| `pod supervisor status [pod]` | read | state, image against the configured image (`outdated`), endpoint, registry entry, declared secrets count |
+
+Flags: `--runtime` (default `devcontainer`; `devvm` is wired but
+unverified; `host` and unknown runtimes exit 2); `--note|-n` on `up`
+and `down`; `--dry-run` on `up` and `down` prints the plan and
+touches nothing. `status --format json` reports `pod`, `runtime`,
+`instance`, `enabled`, `exists`, `running`, `image`,
+`configured_image`, `outdated` (`null` when either image is unknown),
+`endpoint`, `registry`, `bridge_pid`, `secrets_declared`. No token
+or secret value is ever printed.
 
 ## Other subcommands
 

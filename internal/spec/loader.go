@@ -23,6 +23,7 @@ type File struct {
 	Env         map[string]string `yaml:"env,omitempty"`
 	VLLMBuild   string            `yaml:"vllm_build,omitempty"`
 	ComputerUse bool              `yaml:"computer_use,omitempty"`
+	Supervisor  bool              `yaml:"supervisor,omitempty"`
 	Overrides   map[string]any    `yaml:"overrides,omitempty"`
 }
 
@@ -75,6 +76,7 @@ func toSpec(f *File) (*domain.PodSpec, error) {
 		Tags:        append([]string(nil), f.Tags...),
 		VLLMBuild:   f.VLLMBuild,
 		ComputerUse: f.ComputerUse,
+		Supervisor:  f.Supervisor,
 		EnvVars:     f.Env,
 		Overrides:   f.Overrides,
 		GPUs: domain.GPUSpec{
@@ -134,6 +136,9 @@ func Merge(base *domain.PodSpec, flags *domain.PodSpec) {
 	// that already asked for it.
 	if flags.ComputerUse {
 		base.ComputerUse = true
+	}
+	if flags.Supervisor {
+		base.Supervisor = true
 	}
 	if len(flags.Storage) > 0 {
 		base.Storage = flags.Storage

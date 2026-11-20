@@ -72,6 +72,7 @@ func (a *App) runStop(cmd *cobra.Command, args []string) error {
 					"local view forward",
 			})
 		}
+		effects = append(effects, supervisorEffect(pod, false)...)
 		plan := cli.Plan{
 			Command:     "pod stop",
 			Args:        map[string]any{"name": pod.Name},
@@ -87,6 +88,9 @@ func (a *App) runStop(cmd *cobra.Command, args []string) error {
 	// whose display teardown failed is still the right outcome —
 	// the processes die with the pod either way.
 	a.manageDisplay(cmd, pod, false, computeruse.ReasonPodStopped)
+
+	// Opt-in supervisor: down while the pod host is still reachable.
+	a.supervisorBeforeStop(cmd, pod)
 
 	// Route through Service.Update so pre_validated +
 	// pre_persisted fire BEFORE LifecycleRepository.Update
