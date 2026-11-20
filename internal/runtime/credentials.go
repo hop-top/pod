@@ -392,6 +392,16 @@ type SecretSandbox interface {
 
 func secretSandboxOf(rt Runtime) (SecretSandbox, error) {
 	sb, ok := rt.(SecretSandbox)
+	if !ok && rt.Name() == DevvmName {
+		// The VM user has passwordless sudo, so no path in the VM is
+		// out of a harness's reach; devvm keeps logins on the pod host
+		// and hands the VM placeholders through its per-VM proxy.
+		return nil, fmt.Errorf(
+			"runtime %q does not take declared secrets: the VM user has root, "+
+				"so devvm keeps logins on the pod host; there, run "+
+				"`devvm agent login <tool>` (claude, codex, opencode) or "+
+				"`devvm secret set claude` (or use --runtime devcontainer)", rt.Name())
+	}
 	if !ok {
 		return nil, fmt.Errorf(
 			"runtime %q cannot hold declared secrets out of the harness's reach "+

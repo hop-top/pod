@@ -280,6 +280,15 @@ reach (root-only state volume). devvm and host are refused: in a devvm
 VM the harness user has root through sudo, so a root-only path does not
 hold anything back.
 
+For devvm, keep logins where devvm keeps them: on the pod host, outside
+the VM. There, `devvm agent login <tool>` (claude, codex, opencode; for
+opencode an API key with `--api-key --provider <name>`) or
+`devvm secret set claude` stores the login; the VM holds a placeholder
+that devvm's per-VM proxy swaps for the real value. On macOS that store
+is the Keychain, which needs a GUI session: run it at the pod host's own
+terminal, not over ssh. `pod secret set --runtime devvm` names these
+commands in its refusal.
+
 ## Image
 
 See [devcontainer](devcontainer.md#image). Needs `POD_HSD_SRC` until hsd
