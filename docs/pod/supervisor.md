@@ -260,6 +260,56 @@ list is refused, never dropped (hsd would refuse the session):
 `HSD_*` is reserved. With `POD_HSD_SRC` set, a test compares this table
 with the checkout's `internal/driver/*/cred.go`.
 
+### A session consumes a declared secret
+
+End to end, with the secret from `pod secret set claude
+CLAUDE_CODE_OAUTH_TOKEN ...` declared for the pod:
+
+1. `SupervisorService.Start` provisions the file
+   (`/var/lib/hsd/secrets/claude/CLAUDE_CODE_OAUTH_TOKEN`, `600 0:0`)
+   and publishes the bridged socket and the user token file in the
+   registry entry (`SupervisorInfo.Socket`, `TokenRef`).
+2. `NewSessionClient(socket, tokenRef)` calls the supervisor's session
+   API as that user. `Create` takes a `SessionSpec` whose `Credentials`
+   come from `SessionCredentials(declared, "claude")`: env names and
+   file paths, never a value. Create records intent only; nothing runs.
+3. `Start` makes the supervisor read each file (regular, no symlink,
+   `0600`, owner root, one line, 8 B to 8 KiB), arm the journal mask
+   with the values, and spawn the harness with each value in its
+   environment under the declared name. It waits for the harness
+   handshake: bound it with a context (the CLI default is 150 s).
+   `Stop` ends the process; both are idempotent.
+4. `Events` reads the journal. What the harness printed shows with the
+   value masked as `[redacted]`; the raw value is in no response.
+
+Failures come back as `*SessionError{Status, Code, Reason, Message}`.
+The message names the variable or path, never a value; a body that is
+not the API's error shape is not echoed.
+
+| Status | Code | Reason | Meaning |
+|--------|------|--------|---------|
+| 422 | `credentials_not_ready` | `credentials` | a declared file is missing, loose or unreadable; no process was started, the session is `failed` and restartable |
+| 501 | `harness_unsupported` | `no_driver` | no driver for the harness name |
+| 503 | `harness_unavailable` | `binary_not_found` | the harness binary is not on the supervisor's PATH |
+| 502 | `start_failed` | `handshake`, `spawn` | the harness did not come up |
+| 404 | `not_found` | | no such session |
+
+The session's `workspace` must exist in the sandbox and be writable by
+the harness account. A secret that is not provisioned yet fails at
+`Start`, not at `Create`: provision first (a supervisor `Start` with
+the spec's secrets does), then start the session.
+
+Open problem found there, not solved: a session start binds the
+harness home (`/home/pod/.claude`, ...) and chmods it as the
+supervisor. The container keeps `CHOWN` but not `FOWNER`, and the home
+is already owned by the harness uid, so the chmod is refused and the
+start fails with `credentials_not_ready` before any secret is read
+(the message is `chmod /home/pod/.claude: operation not permitted`).
+Granting `FOWNER` makes the whole flow pass; the alternative is for the
+supervisor to leave a home that already has the right owner and mode
+untouched. Until one of them lands, no session with credentials starts
+in a devcontainer sandbox.
+
 ### Drift check
 
 `make check-hsd-env-table HSD_SRC=/path/to/hsd` runs that test and fails
@@ -302,3 +352,16 @@ Against a real Docker host over SSH (not in the default suite):
 POD_E2E_SSH=user@host POD_E2E_HSD_SRC=/abs/hsd/checkout/on/host \
   go test -tags supervisor_e2e -run TestSupervisorE2E -v ./internal/runtime/
 ```
+
+The session flow above (declared secret provisioned, session created
+with `SessionCredentials`, started, value masked everywhere, stopped;
+and a missing secret refused with `credentials_not_ready`) runs against
+a fake `claude` baked into a test image:
+
+```sh
+POD_E2E_SSH=user@host POD_E2E_HSD_SRC=/abs/hsd/checkout/on/host \
+  go test -tags supervisor_e2e -run TestSupervisorSessionConsumesSecretE2E -v ./internal/runtime/
+```
+
+The fake answers the harness handshake only (no model, no login) and
+reports its environment; the test reads that from the session journal.
