@@ -173,8 +173,8 @@ is used. Details: [supervisor](supervisor.md#control).
 | `pod supervisor down [pod]` | destructive | stop the sandbox (ends live sessions), release the bridge, token and registry entry; gated by `--confirm` (non-TTY refuses without `--confirm=yes`) |
 | `pod supervisor status [pod]` | read | state, image against the configured image (`outdated`), endpoint, registry entry, declared secrets count |
 
-Flags: `--runtime` (default `devcontainer`; `devvm` is wired but
-unverified; `host` and unknown runtimes exit 2); `--note|-n` on `up`
+Flags: `--runtime` (default `devcontainer`; `devvm` needs hsd installed in the VM, see
+[devvm](devvm.md); `host` and unknown runtimes exit 2); `--note|-n` on `up`
 and `down`; `--recreate` on `up` removes the stopped supervisor
 container (never a volume) so it is created again on the configured
 image: a running supervisor is refused (exit 4, stop it with `down`
@@ -226,17 +226,15 @@ Preferred in auto selection: `devvm`, then `devcontainer`, then
   with `/dev/kvm` readable and writable. Most cloud VMs lack nested
   virtualization; there the probe reports why and auto falls
   through.
-- **Harnesses.** `claude`, `codex`, `opencode`. Others (`pi`,
-  `aider`) are unsupported: auto skips devvm for them, and
-  `--runtime devvm` fails with the reason. devvm's source at
-  v0.1.1-rc.3 also defines `pi` and `cursor` while its docs list
-  only the three; re-check the set when devvm is vetted.
+- **Harnesses.** `claude`, `codex`, `opencode` (what devvm 0.1.0
+  installs). Others (`pi`, `aider`) are unsupported: auto skips
+  devvm for them, and `--runtime devvm` fails with the reason.
 - **Project folder.** `~/.pod/devvm/<pod>` on the pod host, created
   on first use. Pod runs `devvm host --here --no-input` there
   (headless: readies and starts the VM, writes the ssh config).
-  The VM must already exist: run `devvm` once in that folder on the
-  pod (the first run asks questions), then `devvm setup --agents
-  <tool>` / `devvm tools add <tool>` for the harness.
+  The VM must already exist: `devvm host` never creates one. Create
+  it headless on the pod host: `devvm --here --no-input --agents
+  <tool>` in that folder (minutes the first time).
 - **Reaching the VM.** From the pod host, `ssh -F
   $XDG_DATA_HOME/devvm/ssh_config <alias>` (default
   `~/.local/share/devvm/ssh_config`). The alias is parsed from the
@@ -249,14 +247,10 @@ Preferred in auto selection: `devvm`, then `devcontainer`, then
 - **Stop.** Ends the tmux session only. The VM stays up: it holds
   per-folder state other sessions may use, and stopping or removing
   it (`devvm stop`, `devvm rm`) is the operator's call.
-- **Status.** Built against devvm's documented CLI with scripted
-  tests; its output transcripts are hand-written. devvm v0.1.1-rc.3
-  (2026-11-13) is under the 14-day dependency rule, so LIVE
-  VERIFICATION IS PENDING devvm vetting (not before 2026-11-27).
-  To check then: `devvm host` headless output and exit codes, the
-  Include prompt with `--no-input`, alias parsing, tmux available in
-  the VM image, binary on the VM's login PATH, idle VM behaviour,
-  the supported-harness set.
+- **Status.** Pinned to devvm 0.1.0 and checked live on macOS
+  (Apple Virtualization); Linux/KVM and a real harness login are not
+  checked. Requirements, vetting, what was verified and what was not:
+  [devvm](devvm.md).
 
 ### `pod agent`
 

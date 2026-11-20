@@ -84,7 +84,7 @@ so stale-entry pruning sees a dead bridge.
 | Runtime | Supervisor | Harness account | Verified |
 |---------|------------|-----------------|----------|
 | devcontainer | container `pod-<pod>-hsd`, `--user 0:0`, caps SETUID SETGID KILL CHOWN only, `no-new-privileges`, state volume `pod-hsd-state-<name>` at `/var/lib/hsd`, harness volumes mounted | `pod`, uid 1001 (hsd drops harness children to it) | yes, Linux container on an OrbStack host |
-| devvm | systemd unit `hsd` in the VM (deploy/hsd.service) | VM `agent` user | no: wired with fakes; devvm is not vettable before 2026-11-27 |
+| devvm | systemd unit `hsd` in the VM (deploy/hsd.service) | `agent` account, which the guest lacks (see below) | mechanics yes (devvm 0.1.0 on macOS, hsd built locally); harness account no |
 | host | `hsd serve --insecure-same-user` in a tmux session | same user | refused without the insecure flag |
 
 devcontainer reaches the supervisor socket (inside the container, never
@@ -94,10 +94,23 @@ macOS Docker host's VM boundary. host runs `hsd bridge --socket
 <pod host dir>/hsd.sock` the same way. Stop and container removal:
 `docker stop`; the container and volumes stay.
 
-devvm assumptions (unverified): systemd in the guest, user `hsd`
-running the unit, passwordless `sudo -u hsd` for the VM user, `hsd` on
-the guest PATH (`hsd ready`, `hsd bridge`; no curl or socat). pod never
-installs hsd.
+devvm, checked live on devvm 0.1.0 (see [devvm](devvm.md)): the guest
+is Ubuntu with systemd and cgroup v2, and the VM user has
+`NOPASSWD: ALL`. With hsd installed by hand (binary at
+`/usr/local/bin/hsd`, `deploy/hsd.service`, system account `hsd`) the
+unit runs, `/run/hsd` and `/var/lib/hsd` are 0700 `hsd`, and `sudo -n
+-u hsd hsd bridge|ready|token create` work through the VM ssh hop.
+pod never installs hsd or creates accounts.
+
+Open problems found there, not solved:
+
+- The guest has no `agent` account (the unit's `--agent-user`). One
+  made by hand cannot execute the harnesses (they sit under the VM
+  user's 0750 home) and cannot write the project folder (owned by
+  the VM user), so hsd-run harness sessions would fail.
+- Running them as the VM user instead removes the isolation: that
+  user has root through sudo and can read `/var/lib/hsd`. devvm's own
+  model treats the VM as untrusted, root included.
 
 ## Credentials
 
@@ -263,7 +276,9 @@ the secret (forks) the job logs a notice and skips the check.
 `[{env, file}]` list for a session spec: paths only.
 
 Only the devcontainer runtime holds secrets out of the harness's
-reach (root-only state volume). devvm and host are refused.
+reach (root-only state volume). devvm and host are refused: in a devvm
+VM the harness user has root through sudo, so a root-only path does not
+hold anything back.
 
 ## Image
 
