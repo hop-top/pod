@@ -9,13 +9,13 @@ import (
 	"hop.top/pod/internal/domain"
 )
 
-// Supervisor in a devvm VM. UNVERIFIED: devvm cannot be vetted before
-// 2026-11-27, so the guest's init system, accounts, sudo rules and
-// socket permissions are assumptions, covered by fakes only. They
-// follow hsd's deploy/hsd.service: a systemd unit `hsd` running as
-// user `hsd`, state /var/lib/hsd, socket /run/hsd/hsd.sock (both
-// closed to every other account), and passwordless sudo for the VM
-// user to run commands as `hsd`. The guest needs only hsd (`hsd ready`, `hsd bridge`).
+// Supervisor in a devvm VM. Checked live on devvm 0.1.0 (Ubuntu
+// guest, systemd, cgroup v2, passwordless sudo for the VM user): hsd
+// runs from deploy/hsd.service as user `hsd`, state /var/lib/hsd and
+// socket /run/hsd/hsd.sock both 0700 hsd, `sudo -n -u hsd` works, and
+// `hsd ready`, `hsd bridge` and `hsd token create` run through the VM
+// ssh hop. Not checked: harness sessions run by hsd as the `agent`
+// account (see docs/pod/supervisor.md). The guest needs only hsd.
 
 const (
 	vmSock  = "/run/hsd/hsd.sock"

@@ -1,12 +1,13 @@
 package runtime_test
 
-// The devvm CLI is not installed anywhere yet (release too young to
-// vet), so every transcript below is HAND-WRITTEN from devvm's
-// documented output (internal/msg ssh_host_info and docs/using/ssh),
-// not recorded. Live verification is pending devvm vetting.
+// Transcripts of devvm's own output are RECORDED from devvm 0.1.0
+// (testdata/devvm/*.txt: macOS, Apple Virtualization, Lima 2.3.0) with
+// host-specific values scrubbed. The one exception, rc3Host, is the
+// message text of v0.1.1-rc.3 read from its source, marked below.
 
 import (
 	"context"
+	"embed"
 	"errors"
 	"strings"
 	"testing"
@@ -17,10 +18,27 @@ import (
 	"hop.top/pod/internal/runtime/runtimetest"
 )
 
-const hostOut = "Connect with ssh devvm-website, or with Remote-SSH: " +
+//go:embed testdata/devvm/*.txt
+var devvmFixtures embed.FS
+
+// fixture is one recorded devvm transcript.
+func fixture(name string) string {
+	b, err := devvmFixtures.ReadFile("testdata/devvm/" + name)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+
+// hostOut is a recorded `devvm host --here --no-input` on a stopped VM
+// (it starts it), then the marker pod's own wrapper prints.
+var hostOut = fixture("host-start.txt") + "POD_DIR=/home/user/work/alpha\n"
+
+// rc3Host is the host line of v0.1.1-rc.3, from its source (not
+// recorded): it adds "or Cursor" to the first line.
+const rc3Host = "Connect with ssh devvm-alpha, or with Remote-SSH: " +
 	"Connect to Host in VS Code or Cursor.\n" +
-	"The project folder in the VM is /home/u/.pod/devvm/alpha.\n" +
-	"POD_DIR=/home/u/.pod/devvm/alpha\n"
+	"The project folder in the VM is /home/user/work/alpha.\n"
 
 func devvmRT(t *testing.T) runtime.Runtime {
 	t.Helper()
@@ -133,7 +151,7 @@ func TestDevvmPrepareHopsThroughAlias(t *testing.T) {
 	if sess.Reused || sess.Runtime != "devvm" {
 		t.Fatalf("sess = %+v", sess)
 	}
-	cfg := `-F "${XDG_DATA_HOME:-$HOME/.local/share}/devvm/ssh_config" devvm-website `
+	cfg := `-F "${XDG_DATA_HOME:-$HOME/.local/share}/devvm/ssh_config" devvm-alpha `
 	if !strings.Contains(sess.AttachCmd, "ssh -t "+cfg) ||
 		!strings.Contains(sess.AttachCmd, "tmux attach-session -t pod-alpha-claude") {
 		t.Fatalf("AttachCmd = %s", sess.AttachCmd)
@@ -156,7 +174,7 @@ func TestDevvmPrepareHopsThroughAlias(t *testing.T) {
 	}
 	// tmux session started in the VM, in the VM project folder.
 	if !strings.Contains(calls, "tmux new-session -d -s pod-alpha-claude") ||
-		!strings.Contains(calls, "/home/u/.pod/devvm/alpha") {
+		!strings.Contains(calls, "/home/user/work/alpha") {
 		t.Fatalf("session not started in VM folder:\n%s", calls)
 	}
 	// pod's own ssh config is never touched.
@@ -218,8 +236,71 @@ func TestDevvmPrepareHostFailure(t *testing.T) {
 	conn := &runtimetest.Conn{Rules: []runtimetest.Rule{failRule("devvm host")}}
 	_, err := devvmRT(t).Prepare(context.Background(), conn, devvmSpec())
 	var oe *output.Error
-	if !errors.As(err, &oe) || !strings.Contains(oe.SuggestedFix, "`devvm` once") {
+	if !errors.As(err, &oe) || oe.ExitCode != 1 {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// First run, recorded: a folder with no VM makes `devvm host` exit 1
+// with "There's no VM for <dir>. Run devvm to make one." The fix must
+// be the headless create, because `devvm` alone asks questions and
+// fails without a terminal.
+func TestDevvmPrepareNoVMSuggestsHeadlessCreate(t *testing.T) {
+	conn := &runtimetest.Conn{Rules: []runtimetest.Rule{{
+		Match: "devvm host",
+		Reply: runtimetest.Reply{
+			Stdout: fixture("host-no-vm.txt") + "POD_DIR=/home/user/work/alpha\n",
+			Err:    errors.New("exit 1")},
+	}}}
+	_, err := devvmRT(t).Prepare(context.Background(), conn, devvmSpec())
+	var oe *output.Error
+	if !errors.As(err, &oe) {
+		t.Fatalf("err = %v", err)
+	}
+	for _, want := range []string{
+		"devvm --here --no-input --agents claude",
+		"/home/user/work/alpha",
+		"pod ssh alpha",
+	} {
+		if !strings.Contains(oe.SuggestedFix, want) {
+			t.Errorf("fix lacks %q: %s", want, oe.SuggestedFix)
+		}
+	}
+	if strings.Contains(oe.SuggestedFix, "asks questions") {
+		t.Errorf("fix still points at the interactive first run: %s", oe.SuggestedFix)
+	}
+	if !strings.Contains(oe.Message, "There's no VM for") {
+		t.Errorf("devvm's own words missing: %s", oe.Message)
+	}
+}
+
+// The host line of v0.1.1-rc.3 (from source) parses like 0.1.0's.
+func TestDevvmParsesRC3HostLine(t *testing.T) {
+	conn := &runtimetest.Conn{Rules: []runtimetest.Rule{
+		rule("devvm host", rc3Host+"POD_DIR=/home/user/work/alpha\n"),
+		rule("command -v claude", "/usr/bin/claude\n"),
+		rule("has-session", "yes\n"),
+	}}
+	sess, err := devvmRT(t).Prepare(context.Background(), conn, devvmSpec())
+	if err != nil || !strings.Contains(sess.AttachCmd, " devvm-alpha ") {
+		t.Fatalf("sess=%+v err=%v", sess, err)
+	}
+}
+
+// Recorded: the warnings devvm host prints on stderr (no agent login,
+// ~/.ssh/config Include declined) do not break the parse, and the
+// no-login warning is not an error (exit 0).
+func TestDevvmParsesRecordedHostWarnings(t *testing.T) {
+	for _, name := range []string{"host-start.txt", "host-ready.txt"} {
+		conn := &runtimetest.Conn{Rules: []runtimetest.Rule{
+			rule("devvm host", fixture(name)+"POD_DIR=/home/user/work/alpha\n"),
+			rule("command -v claude", "/x/claude\n"),
+			rule("has-session", "yes\n"),
+		}}
+		sess, err := devvmRT(t).Prepare(context.Background(), conn, devvmSpec())
+		if err != nil || !strings.Contains(sess.AttachCmd, " devvm-alpha ") {
+			t.Fatalf("%s: sess=%+v err=%v", name, sess, err)
+		}
 	}
 }
 
@@ -239,7 +320,7 @@ func TestDevvmStopKillsTmuxOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := conn.Joined()
-	if !strings.Contains(got, "devvm-website") ||
+	if !strings.Contains(got, "devvm-alpha") ||
 		!strings.Contains(got, "kill-session -t pod-alpha-claude") {
 		t.Fatalf("stop = %s", got)
 	}
@@ -254,12 +335,30 @@ func TestDevvmStopGoneVMIsNoop(t *testing.T) {
 	conn := &runtimetest.Conn{Rules: []runtimetest.Rule{{
 		Match: "kill-session",
 		Reply: runtimetest.Reply{
-			Stderr: "ssh: Could not resolve hostname devvm-website",
+			Stderr: fixture("hop-stopped.txt"),
 			Err:    errors.New("exit 255")},
 	}}}
 	sess := runtime.Session{Name: "pod-alpha-claude",
-		AttachCmd: `ssh -t -F "x/ssh_config" devvm-website 'tmux attach-session -t pod-alpha-claude'`}
+		AttachCmd: `ssh -t -F "x/ssh_config" devvm-alpha 'tmux attach-session -t pod-alpha-claude'`}
 	if err := devvmRT(t).Stop(context.Background(), conn, sess); err != nil {
 		t.Fatalf("stopped VM must be a no-op: %v", err)
+	}
+}
+
+// The supervisor path has no harness: the fix drops --agents.
+func TestDevvmSupervisorNoVMFixHasNoAgents(t *testing.T) {
+	conn := &runtimetest.Conn{Rules: []runtimetest.Rule{{
+		Match: "devvm host",
+		Reply: runtimetest.Reply{
+			Stdout: fixture("host-no-vm.txt") + "POD_DIR=/home/user/work/alpha\n",
+			Err:    errors.New("exit 1")},
+	}}}
+	sb := devvmRT(t).(runtime.SupervisorSandbox)
+	_, err := sb.SupervisorUp(context.Background(), conn,
+		runtime.SupervisorSpec{Pod: "alpha"}, "")
+	var oe *output.Error
+	if !errors.As(err, &oe) ||
+		!strings.Contains(oe.SuggestedFix, "`devvm --here --no-input` in") {
+		t.Fatalf("err = %v", err)
 	}
 }

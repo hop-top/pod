@@ -17,12 +17,10 @@ const DevvmName = "devvm"
 func init() { Register(devvm{}) }
 
 // devvmSupported is the static set of harnesses pod runs in a devvm
-// VM: the three devvm's docs list as supported agents.
-//
-// devvm's source at v0.1.1-rc.3 (internal/agents) also defines pi
-// and cursor while its docs page lists only claude, codex and
-// opencode. Pod follows the docs until devvm is vetted: re-check
-// this set then, no earlier than 2026-11-27.
+// VM: the agents devvm 0.1.0 installs (`devvm --agents` takes claude,
+// codex, opencode; checked live). devvm v0.1.1-rc.2 and later also
+// define pi and rc.3 cursor; pod widens the set only when a stable
+// release carries them and they are checked live.
 var devvmSupported = map[string]bool{
 	"claude":   true,
 	"codex":    true,
@@ -286,15 +284,29 @@ func devvmBinaryMissing(spec Spec, dir string) error {
 	return err
 }
 
+// devvmHostError wraps a failed `devvm host`. The common first-run
+// failure is "There's no VM for <dir>": devvm host never creates a
+// VM, and bare `devvm` asks questions, so the fix is the headless
+// create, which --no-input makes fail instead of ask.
 func devvmHostError(spec Spec, err error, out string) error {
+	create := "devvm --here --no-input"
+	if spec.Tool != "" {
+		create += " --agents " + spec.Tool
+	}
+	fix := "on the pod (`pod ssh " + spec.Pod + "`) run `" + create + "` in "
+	if dir := devvmMarker(out, "POD_DIR"); dir != "" {
+		fix += dir
+	} else {
+		fix += "the project folder"
+	}
+	fix += " to create the VM (the first one builds the base image and " +
+		"takes minutes), then retry"
 	return &output.Error{
 		Code: output.CodeGeneric,
 		Message: fmt.Sprintf(
 			"devvm host failed on pod %q: %v: %s", spec.Pod, err,
 			strings.TrimSpace(out)),
-		SuggestedFix: "on the pod (`pod ssh " + spec.Pod + "`) run " +
-			"`devvm` once in the project folder to create the VM " +
-			"(first run asks questions), then retry",
-		ExitCode: 1,
+		SuggestedFix: fix,
+		ExitCode:     1,
 	}
 }

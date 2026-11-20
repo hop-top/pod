@@ -68,9 +68,9 @@ func (a *App) supervisorTarget(
 }
 
 // checkSupervisorRuntime refuses a runtime `pod supervisor` does not
-// drive, as a usage error (exit 2). devvm is wired in the service but
-// unverified; host needs an insecure same-user mode pod does not
-// expose here.
+// drive, as a usage error (exit 2). devvm needs hsd installed in the
+// VM (pod never installs it); host needs an insecure same-user mode
+// pod does not expose here.
 func checkSupervisorRuntime(name string) error {
 	switch name {
 	case runtime.DevcontainerName, runtime.DevvmName:
@@ -87,7 +87,7 @@ func checkSupervisorRuntime(name string) error {
 
 func addSupervisorRuntimeFlag(cmd *cobra.Command) {
 	cmd.Flags().String("runtime", runtime.DevcontainerName,
-		"sandbox runtime hosting the supervisor (devcontainer; devvm is unverified)")
+		"sandbox runtime hosting the supervisor (devcontainer; devvm needs hsd installed in the VM)")
 }
 
 // supervisorBrief is the supervisor block `pod show` adds for an

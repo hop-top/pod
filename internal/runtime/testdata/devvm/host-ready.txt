@@ -1,0 +1,8 @@
+devvm: devvm-alpha-0123456789abcd has no Claude Code login. Run devvm agent login claude in its folder.
+devvm: https://devvm.dev/docs/using/coding-agents/#claude-code-login
+To reach VMs by name with ssh or VS Code's Remote-SSH, ~/.ssh/config needs this line at the top:
+  Include /home/user/.local/share/devvm/ssh_config
+devvm: devvm couldn't ask here, so it didn't add the line. Add it yourself, or run the command again with --ssh-config.
+devvm: https://devvm.dev/docs/using/ssh/#ssh-access-by-name
+Connect with ssh devvm-alpha, or with Remote-SSH: Connect to Host in VS Code.
+The project folder in the VM is /home/user/work/alpha.

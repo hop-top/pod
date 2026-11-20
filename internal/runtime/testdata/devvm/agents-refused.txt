@@ -1,0 +1,3 @@
+devvm: There's no bogus for --agents. Choose from claude codex opencode, or none.
+devvm: https://devvm.dev/docs/using/images/#what-a-new-vm-gets
+Run devvm --help to see how to use it.

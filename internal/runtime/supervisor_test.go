@@ -570,13 +570,14 @@ func TestSupervisorSocketPathTooLong(t *testing.T) {
 	}
 }
 
-// devvm: wired through the VM ssh hop, never verified against a real
-// devvm (not vettable before 2026-11-27).
+// devvm: wired through the VM ssh hop. The host transcript is
+// recorded from devvm 0.1.0; hsd's own commands are checked live by
+// TestDevvmSupervisorE2E (tag devvm_e2e).
 func TestSupervisorDevvmWired(t *testing.T) {
 	e := newSupEnv(t)
 	c := newSupConn(
 		runtimetest.Rule{Match: "devvm host", Reply: runtimetest.Reply{
-			Stdout: "Connect with ssh devvm-proj, ok\nPOD_DIR=/home/u/.pod/devvm/alpha\n"}},
+			Stdout: fixture("host-ready.txt") + "POD_DIR=/home/user/work/alpha\n"}},
 	)
 	rt, err := runtime.Default().Get("devvm")
 	if err != nil {
@@ -589,7 +590,7 @@ func TestSupervisorDevvmWired(t *testing.T) {
 	all := c.Joined()
 	for _, want := range []string{
 		"-F",
-		"devvm-proj",
+		"devvm-alpha",
 		"systemctl",
 		"hsd",
 		"hsd ready --socket /run/hsd/hsd.sock",
