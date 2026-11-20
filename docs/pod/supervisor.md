@@ -299,16 +299,10 @@ the harness account. A secret that is not provisioned yet fails at
 `Start`, not at `Create`: provision first (a supervisor `Start` with
 the spec's secrets does), then start the session.
 
-Open problem found there, not solved: a session start binds the
-harness home (`/home/pod/.claude`, ...) and chmods it as the
-supervisor. The container keeps `CHOWN` but not `FOWNER`, and the home
-is already owned by the harness uid, so the chmod is refused and the
-start fails with `credentials_not_ready` before any secret is read
-(the message is `chmod /home/pod/.claude: operation not permitted`).
-Granting `FOWNER` makes the whole flow pass; the alternative is for the
-supervisor to leave a home that already has the right owner and mode
-untouched. Until one of them lands, no session with credentials starts
-in a devcontainer sandbox.
+A session start binds the harness home (`/home/pod/.claude`, ...). The
+supervisor leaves a home that pod prepared (already `0700`, owned by the
+harness uid) untouched, so the container needs no capability beyond
+`SETUID`, `SETGID`, `KILL` and `CHOWN`.
 
 ### Drift check
 
