@@ -159,9 +159,9 @@ type SupervisorInfo struct {
 	TokenRef string `json:"token_ref"`
 	// PID is the bridge helper process that keeps the endpoint true.
 	PID int `json:"pid"`
-	// Outdated reports the sandbox this Start reused was created from
-	// another image than the configured one. Nil when unknown or when
-	// the sandbox did not exist before.
+	// Outdated reports the sandbox runs another image than the
+	// configured one (a reused container keeps its image). False for a
+	// sandbox this Start created; nil when unknown.
 	Outdated *bool `json:"-"`
 }
 
@@ -320,11 +320,13 @@ func (s *SupervisorService) Start(
 		return zero, err
 	}
 
-	outdated := imageDrift(ctx, rt, conn, spec)
 	t, err := sb.SupervisorUp(ctx, conn, spec, hostDir)
 	if err != nil {
 		return fail(err)
 	}
+	// After the up: building the configured image is part of it, and a
+	// reused container keeps the image it was created from.
+	outdated := imageDrift(ctx, rt, conn, spec)
 	if err := s.waitReady(ctx, conn, rt.Name(), t); err != nil {
 		return fail(err)
 	}

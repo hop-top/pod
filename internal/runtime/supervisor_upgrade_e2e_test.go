@@ -5,12 +5,14 @@ package runtime_test
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"hop.top/kit/go/console/output"
 	"hop.top/pod/internal/runtime"
 )
 
@@ -23,8 +25,10 @@ var preHomeModeDockerfile string
 // optional POD_E2E_PATH). Only pod-sup-test-* objects are created and
 // they are removed by exact name.
 //
-// POD_E2E_STRICT_RECREATE=1 makes a plain Stop/Start that keeps the
-// old image a failure instead of an observation.
+// Rolling the new image is explicit: a plain Stop/Start reuses the old
+// container (Start reports the drift, which the CLI turns into a note);
+// Recreate removes the stopped container only, and the next Start
+// creates it on the new image.
 func TestSupervisorUpgradeE2E(t *testing.T) {
 	target, src := os.Getenv("POD_E2E_SSH"), os.Getenv("POD_E2E_HSD_SRC")
 	if target == "" || src == "" {
@@ -140,22 +144,45 @@ func TestSupervisorUpgradeE2E(t *testing.T) {
 	layout := secretLayout()
 	t.Logf("secret layout (old pod): %s", strings.ReplaceAll(layout, "\n", " | "))
 
-	// a running supervisor is left alone by a Start with the new image
-	if _, err := svc.Start(ctx, rtNew, h, spec); err != nil {
+	// a running supervisor is left alone by a Start with the new image,
+	// which reports the drift
+	info, err := svc.Start(ctx, rtNew, h, spec)
+	if err != nil {
 		t.Fatalf("Start while running: %v", err)
+	}
+	if info.Outdated == nil || !*info.Outdated {
+		t.Errorf("Start did not report the old container as outdated: %v", info.Outdated)
 	}
 	if sh("docker inspect --format '{{.State.Running}}' "+name) != "true" || imageOf() != imageID(oldImage) {
 		t.Errorf("running old supervisor was touched by Start")
 	}
-	t.Logf("running old supervisor after Start with new image: image unchanged (old)")
 
-	// plain Stop/Start with the new image over homes an old pod left
+	// recreate while running is refused and leaves everything as is
+	_, err = svc.Recreate(ctx, rtNew, h, spec)
+	var oe *output.Error
+	if !errors.As(err, &oe) || oe.Code != output.CodeConflict || oe.ExitCode != 4 {
+		t.Fatalf("Recreate while running = %v, want a conflict (exit 4)", err)
+	}
+	if sh("docker inspect --format '{{.State.Running}}' "+name) != "true" || imageOf() != imageID(oldImage) {
+		t.Errorf("refused Recreate touched the running supervisor")
+	}
+
+	// plain Stop/Start with the new image over homes an old pod left:
+	// the existing container is reused, so it stays on the old image and
+	// Start reports it
 	if err := svc.Stop(ctx, rtOld, h, spec); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
 	seed()
-	if _, err := svc.Start(ctx, rtNew, h, spec); err != nil {
+	info, err = svc.Start(ctx, rtNew, h, spec)
+	if err != nil {
 		t.Fatalf("Start (new image, existing container): %v", err)
+	}
+	if imageOf() != imageID(oldImage) {
+		t.Errorf("plain Stop/Start changed the container image")
+	}
+	if info.Outdated == nil || !*info.Outdated {
+		t.Errorf("plain Stop/Start did not report the outdated image: %v", info.Outdated)
 	}
 	verify := func(label string) {
 		t.Helper()
@@ -184,32 +211,40 @@ func TestSupervisorUpgradeE2E(t *testing.T) {
 	}
 	verify("stop/start")
 
-	if imageOf() == imageID(newImage) {
-		t.Log("stop/start recreated the supervisor on the new image")
-		return
-	}
-	msg := "plain Stop/Start keeps the supervisor container on the OLD image " +
-		"(docker start of the existing container); no pod verb recreates it"
-	if os.Getenv("POD_E2E_STRICT_RECREATE") == "1" {
-		t.Error(msg)
-	} else {
-		t.Log("GAP: " + msg)
-	}
-
-	// documented operator step: stop, remove the container only (state
-	// volume and homes stay), start again.
+	// explicit roll: stop, recreate (container only), start. Volumes
+	// (homes, hsd state, secrets) are untouched, the container is new.
 	if err := svc.Stop(ctx, rtNew, h, spec); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
-	sh("docker rm " + name)
+	oldID := sh("docker inspect --format '{{.Id}}' " + name)
+	stateBefore := sh("docker volume inspect --format '{{.CreatedAt}}' " + runtime.StateVolumePrefix + name)
+	res, err := svc.Recreate(ctx, rtNew, h, spec)
+	if err != nil {
+		t.Fatalf("Recreate: %v", err)
+	}
+	if !res.Existed || res.Outdated == nil || !*res.Outdated {
+		t.Errorf("Recreate result = %+v", res)
+	}
+	if out, _, err := h.Exec(ctx, "docker inspect "+name); err == nil {
+		t.Errorf("container survived Recreate:\n%s", out)
+	}
+	for _, v := range []string{runtime.StateVolumePrefix + name, volPrefix + "claude", volPrefix + "codex", volPrefix + "opencode", volPrefix + "pi"} {
+		sh("docker volume inspect " + v)
+	}
 	seed()
 	if _, err := svc.Start(ctx, rtNew, h, spec); err != nil {
-		t.Fatalf("Start after container removal: %v", err)
+		t.Fatalf("Start after Recreate: %v", err)
 	}
 	if imageOf() != imageID(newImage) {
-		t.Errorf("after removing the container the supervisor is not on the new image")
+		t.Errorf("after Recreate the supervisor is not on the new image")
 	}
-	verify("remove container")
+	if sh("docker inspect --format '{{.Id}}' "+name) == oldID {
+		t.Errorf("container was not recreated")
+	}
+	if got := sh("docker volume inspect --format '{{.CreatedAt}}' " + runtime.StateVolumePrefix + name); got != stateBefore {
+		t.Errorf("hsd state volume was replaced: %s -> %s", stateBefore, got)
+	}
+	verify("recreate")
 	if err := svc.Stop(ctx, rtNew, h, spec); err != nil {
 		t.Fatalf("final Stop: %v", err)
 	}
