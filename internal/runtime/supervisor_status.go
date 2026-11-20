@@ -114,3 +114,105 @@ func (s *SupervisorService) Status(
 	}
 	return st, nil
 }
+
+// SupervisorRecreator is the optional half of a SupervisorSandbox that
+// can drop its sandbox so the next SupervisorUp creates it afresh on the
+// configured image.
+type SupervisorRecreator interface {
+	// SupervisorRemove removes the stopped supervisor sandbox and
+	// nothing else: no volume, no image. A running sandbox is refused
+	// by the runtime itself.
+	SupervisorRemove(
+		ctx context.Context, conn domain.Connector, spec SupervisorSpec,
+	) error
+}
+
+// RecreateResult describes what Recreate saw and did.
+type RecreateResult struct {
+	// Container is the sandbox name acted on.
+	Container string `json:"container"`
+	// Existed reports a container was removed; false when none existed.
+	Existed bool `json:"existed"`
+	// Image and ConfiguredImage are the ids compared; Outdated is nil
+	// when either is unknown.
+	Image           string `json:"image,omitempty"`
+	ConfiguredImage string `json:"configured_image,omitempty"`
+	Outdated        *bool  `json:"outdated"`
+}
+
+// Recreate removes the stopped supervisor container of spec in rt so
+// the next Start creates it on the configured image. Volumes (homes,
+// hsd state, secrets) stay. A running supervisor is refused with a
+// conflict (exit 4): live sessions are never restarted. An absent
+// container is not an error. The image being current does not stop it:
+// the request is explicit.
+func (s *SupervisorService) Recreate(
+	ctx context.Context, rt Runtime, conn domain.Connector, spec SupervisorSpec,
+) (RecreateResult, error) {
+	var zero RecreateResult
+	if _, err := sandboxOf(rt); err != nil {
+		return zero, err
+	}
+	in, iok := rt.(SupervisorInspector)
+	rm, rok := rt.(SupervisorRecreator)
+	if !iok || !rok {
+		return zero, &output.Error{
+			Code: output.CodeUsage,
+			Message: fmt.Sprintf(
+				"recreate is not supported for runtime %q", rt.Name()),
+			SuggestedFix: "use --runtime devcontainer",
+			ExitCode:     2,
+		}
+	}
+	if conn == nil {
+		return zero, fmt.Errorf("no transport to the pod host")
+	}
+	sb, err := in.SupervisorInspect(ctx, conn, spec)
+	if err != nil {
+		return zero, err
+	}
+	res := RecreateResult{
+		Container: spec.Name(), Existed: sb.Exists,
+		Image: sb.Image, ConfiguredImage: sb.ConfiguredImage,
+	}
+	if sb.Image != "" && sb.ConfiguredImage != "" {
+		o := sb.Image != sb.ConfiguredImage
+		res.Outdated = &o
+	}
+	if sb.Running {
+		return zero, &output.Error{
+			Code: output.CodeConflict,
+			Message: fmt.Sprintf(
+				"supervisor %s is running: recreating it would end its live sessions",
+				spec.Name()),
+			SuggestedFix: "run `pod supervisor down` (or `pod stop`) first, " +
+				"then repeat with --recreate",
+			ExitCode: 4,
+		}
+	}
+	if !sb.Exists {
+		return res, nil
+	}
+	if err := rm.SupervisorRemove(ctx, conn, spec); err != nil {
+		return zero, err
+	}
+	return res, nil
+}
+
+// imageDrift reports, read-only and best effort, whether the existing
+// sandbox runs another image than the configured one. Nil when the
+// runtime cannot tell, the sandbox is absent or either id is unknown.
+func imageDrift(
+	ctx context.Context, rt Runtime, conn domain.Connector, spec SupervisorSpec,
+) *bool {
+	in, ok := rt.(SupervisorInspector)
+	if !ok {
+		return nil
+	}
+	sb, err := in.SupervisorInspect(ctx, conn, spec)
+	if err != nil || sb.Image == "" || sb.ConfiguredImage == "" {
+		return nil
+	}
+	o := sb.Image != sb.ConfiguredImage
+	return &o
+}

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"text/tabwriter"
 	"time"
@@ -29,6 +30,10 @@ type SupervisorOps interface {
 		ctx context.Context, rt runtime.Runtime, conn domain.Connector,
 		spec runtime.SupervisorSpec,
 	) (runtime.SupervisorStatus, error)
+	Recreate(
+		ctx context.Context, rt runtime.Runtime, conn domain.Connector,
+		spec runtime.SupervisorSpec,
+	) (runtime.RecreateResult, error)
 }
 
 // supervisorOps returns the injected service or the real one, whose
@@ -150,6 +155,14 @@ argument the active pod is used.`,
 	return cmd
 }
 
+// addRecreateFlag registers --recreate on the verbs that bring the
+// supervisor up.
+func addRecreateFlag(cmd *cobra.Command) {
+	cmd.Flags().Bool("recreate", false,
+		"remove the stopped supervisor container first so it is created "+
+			"again on the configured image (volumes are kept; refused while it runs)")
+}
+
 func (a *App) newSupervisorUpCmd() *cobra.Command {
 	var note string
 	cmd := &cobra.Command{
@@ -161,6 +174,13 @@ secrets (write-if-absent), mints a token, bridges the socket to a local
 0600 socket and publishes the registry entry. Running it again on a
 running supervisor is safe.
 
+An existing container is reused whatever its image; when it runs an
+older image than the configured one a note says so. --recreate rolls
+it onto the configured image: it removes the stopped container (never
+a volume: harness homes, hsd state and secrets stay) and creates it
+again. A running supervisor is refused: stop it first with
+` + "`pod supervisor down`" + `. devcontainer only.
+
 Use --dry-run to print the plan and touch nothing.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -169,6 +189,7 @@ Use --dry-run to print the plan and touch nothing.`,
 		},
 	}
 	addSupervisorRuntimeFlag(cmd)
+	addRecreateFlag(cmd)
 	addNoteFlag(cmd, &note)
 	cli.SetSideEffect(cmd, cli.SideEffectWrite)
 	cli.SetIdempotency(cmd, cli.IdempotencyYes)
@@ -228,7 +249,11 @@ func firstArg(args []string) string {
 func (a *App) runSupervisorUp(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
 	rtName, _ := cmd.Flags().GetString("runtime")
+	recreate, _ := cmd.Flags().GetBool("recreate")
 	if err := checkSupervisorRuntime(rtName); err != nil {
+		return err
+	}
+	if err := checkRecreateRuntime(recreate, rtName); err != nil {
 		return err
 	}
 	pod, err := resolvePod(ctx, a.Comp.Repo, firstArg(args))
@@ -236,16 +261,26 @@ func (a *App) runSupervisorUp(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if cli.IsDryRun(cmd) {
+		effects := supervisorUpEffects(pod.Name, rtName)
+		pargs := map[string]any{"pod": pod.Name, "runtime": rtName}
+		if recreate {
+			pargs["recreate"] = true
+			eff, err := a.recreateEffect(cmd, pod.Name, rtName)
+			if err != nil {
+				return err
+			}
+			effects = append([]cli.Effect{eff}, effects...)
+		}
 		plan := cli.Plan{
 			Command:     "pod supervisor up",
-			Args:        map[string]any{"pod": pod.Name, "runtime": rtName},
-			Effects:     supervisorUpEffects(pod.Name, rtName),
+			Args:        pargs,
+			Effects:     effects,
 			GeneratedAt: time.Now().UTC(),
 		}
 		return output.RenderPlan(cmd.OutOrStdout(),
 			a.Root.Viper.GetString("format"), plan)
 	}
-	info, spec, err := a.superviseUp(cmd, pod.Name, rtName)
+	info, spec, err := a.superviseUp(cmd, pod.Name, rtName, recreate)
 	if err != nil {
 		return err
 	}
@@ -255,17 +290,101 @@ func (a *App) runSupervisorUp(cmd *cobra.Command, args []string) error {
 	})
 }
 
+// checkRecreateRuntime refuses --recreate where only devcontainer has
+// a sandbox pod can remove and create again.
+func checkRecreateRuntime(recreate bool, rt string) error {
+	if recreate && rt != runtime.DevcontainerName {
+		return usageErr(
+			fmt.Sprintf("--recreate is not supported for runtime %q", rt),
+			"use --runtime devcontainer")
+	}
+	return nil
+}
+
+const volumesKept = "volumes kept: harness homes, hsd state, declared secrets"
+
+// recreateEffect is the dry-run line of `supervisor up --recreate`. It
+// only inspects (read-only); a running supervisor is refused exactly as
+// the real run would, and an unreachable host leaves the ids unknown.
+func (a *App) recreateEffect(cmd *cobra.Command, pod, rtName string) (cli.Effect, error) {
+	name := runtime.SupervisorSpec{Pod: pod}.Name()
+	img, cfg := "unknown", "unknown"
+	exists := true
+	rt, conn, spec, err := a.sandboxHost(cmd.Context(), pod, rtName)
+	if err == nil {
+		st, serr := a.supervisorOps(cmd).Status(cmd.Context(), rt, conn, spec)
+		if serr == nil {
+			if st.Running {
+				return cli.Effect{}, runningConflict(name)
+			}
+			exists = st.Exists
+			if st.Image != "" {
+				img = st.Image
+			}
+			if st.ConfiguredImage != "" {
+				cfg = st.ConfiguredImage
+			}
+		}
+	}
+	detail := "remove the stopped supervisor container " + name +
+		" (image " + img + " -> " + cfg + "); " + volumesKept
+	if !exists {
+		detail = "no supervisor container " + name + " to remove; " + volumesKept
+	}
+	return cli.Effect{
+		Kind: "delete", Target: "container:" + name, Reversible: true,
+		Detail: detail,
+	}, nil
+}
+
+func runningConflict(name string) error {
+	return &output.Error{
+		Code: output.CodeConflict,
+		Message: fmt.Sprintf(
+			"supervisor %s is running: recreating it would end its live sessions", name),
+		SuggestedFix: "run `pod supervisor down` (or `pod stop`) first, " +
+			"then repeat with --recreate",
+		ExitCode: 4,
+	}
+}
+
 // superviseUp is the one start path behind `pod supervisor up` and the
-// opt-in `pod start` hook.
+// opt-in `pod start` hook. With recreate it first removes the stopped
+// container (the service refuses a running one). Without it a reused
+// container on an older image only earns a one-line note.
 func (a *App) superviseUp(
-	cmd *cobra.Command, pod, rtName string,
+	cmd *cobra.Command, pod, rtName string, recreate bool,
 ) (runtime.SupervisorInfo, runtime.SupervisorSpec, error) {
 	rt, conn, spec, err := a.supervisorTarget(cmd.Context(), pod, rtName)
 	if err != nil {
 		return runtime.SupervisorInfo{}, spec, err
 	}
-	info, err := a.supervisorOps(cmd).Start(cmd.Context(), rt, conn, spec)
+	ops := a.supervisorOps(cmd)
+	if recreate {
+		res, err := ops.Recreate(cmd.Context(), rt, conn, spec)
+		if err != nil {
+			return runtime.SupervisorInfo{}, spec, err
+		}
+		if res.Existed && res.Outdated != nil && !*res.Outdated {
+			a.hint(cmd, "note: supervisor image was already current; "+
+				"recreated on explicit request\n")
+		}
+	}
+	info, err := ops.Start(cmd.Context(), rt, conn, spec)
+	if err == nil && !recreate && info.Outdated != nil && *info.Outdated {
+		a.hint(cmd, "note: the supervisor container runs an older image than "+
+			"configured; to roll it, run `pod supervisor down` (or `pod stop`), "+
+			"then `pod supervisor up --recreate` (or `pod start --recreate`)\n")
+	}
 	return info, spec, err
+}
+
+// hint writes an advisory line to stderr unless --quiet, --no-hints or
+// the hints config say otherwise.
+func (a *App) hint(cmd *cobra.Command, line string) {
+	if output.HintsEnabled(a.Root.Viper) {
+		fmt.Fprint(cmd.ErrOrStderr(), line)
+	}
 }
 
 func supervisorUpEffects(pod, rt string) []cli.Effect {
@@ -411,11 +530,18 @@ func supervisorOn(pod *domain.Pod) bool { return pod != nil && pod.Spec.Supervis
 // supervisorAfterStart brings the supervisor up once the adapter
 // started the pod. The pod stays running when this fails: the error
 // says so and names the manual retry.
-func (a *App) supervisorAfterStart(cmd *cobra.Command, pod *domain.Pod) error {
+func (a *App) supervisorAfterStart(
+	cmd *cobra.Command, pod *domain.Pod, recreate bool,
+) error {
 	if !supervisorOn(pod) {
 		return nil
 	}
-	if _, _, err := a.superviseUp(cmd, pod.Name, runtime.DevcontainerName); err != nil {
+	if _, _, err := a.superviseUp(cmd, pod.Name, runtime.DevcontainerName, recreate); err != nil {
+		// A refused --recreate keeps its own envelope (conflict, exit 4).
+		var oe *output.Error
+		if recreate && errors.As(err, &oe) && oe.Code == output.CodeConflict {
+			return err
+		}
 		return fmt.Errorf(
 			"pod %q started but its supervisor did not come up: %w "+
 				"(retry with `pod supervisor up %s`)", pod.Name, err, pod.Name)
@@ -465,15 +591,25 @@ func (a *App) supervisorRelease(cmd *cobra.Command, pod *domain.Pod, what string
 }
 
 // supervisorEffect is the dry-run line for the opt-in hooks.
-func supervisorEffect(pod *domain.Pod, up bool) []cli.Effect {
+func supervisorEffect(pod *domain.Pod, up, recreate bool) []cli.Effect {
 	if !supervisorOn(pod) {
 		return nil
 	}
 	if up {
-		return []cli.Effect{{
+		var effs []cli.Effect
+		if recreate {
+			name := runtime.SupervisorSpec{Pod: pod.Name}.Name()
+			effs = append(effs, cli.Effect{
+				Kind: "delete", Target: "container:" + name, Reversible: true,
+				Detail: "remove the stopped supervisor container so it is created " +
+					"again on the configured image (refused while it runs; image " +
+					"ids not resolved in a dry run); " + volumesKept,
+			})
+		}
+		return append(effs, cli.Effect{
 			Kind: "update", Target: "supervisor:" + pod.Name, Reversible: true,
 			Detail: "bring the session supervisor up after the pod starts",
-		}}
+		})
 	}
 	return []cli.Effect{{
 		Kind: "update", Target: "supervisor:" + pod.Name, Reversible: false,

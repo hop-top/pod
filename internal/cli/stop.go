@@ -72,7 +72,7 @@ func (a *App) runStop(cmd *cobra.Command, args []string) error {
 					"local view forward",
 			})
 		}
-		effects = append(effects, supervisorEffect(pod, false)...)
+		effects = append(effects, supervisorEffect(pod, false, false)...)
 		plan := cli.Plan{
 			Command:     "pod stop",
 			Args:        map[string]any{"name": pod.Name},

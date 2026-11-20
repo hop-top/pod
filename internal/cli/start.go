@@ -19,6 +19,10 @@ func (a *App) newStartCmd() *cobra.Command {
 		Long: `Start resumes a previously stopped pod.
 
 Without a name argument, operates on the active pod.
+
+--recreate (pods created with --supervisor only) removes the stopped
+supervisor container before it comes up, so it is created again on the
+configured image; volumes are kept and a running supervisor is refused.
 Use --dry-run to preview the transition without executing.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -27,6 +31,7 @@ Use --dry-run to preview the transition without executing.`,
 		},
 	}
 	addNoteFlag(cmd, &note)
+	addRecreateFlag(cmd)
 
 	cli.SetSideEffect(cmd, cli.SideEffectWrite)
 	cli.SetIdempotency(cmd, cli.IdempotencyYes)
@@ -46,6 +51,13 @@ func (a *App) runStart(cmd *cobra.Command, args []string) error {
 	pod, err := resolvePod(ctx, a.Comp.Repo, name)
 	if err != nil {
 		return err
+	}
+
+	recreate, _ := cmd.Flags().GetBool("recreate")
+	if recreate && !supervisorOn(pod) {
+		return usageErr(
+			fmt.Sprintf("--recreate needs a pod with the session supervisor, and %q has none", pod.Name),
+			"create the pod with --supervisor, or run `pod supervisor up --recreate`")
 	}
 
 	if cli.IsDryRun(cmd) {
@@ -69,7 +81,7 @@ func (a *App) runStart(cmd *cobra.Command, args []string) error {
 					"local view forward",
 			})
 		}
-		effects = append(effects, supervisorEffect(pod, true)...)
+		effects = append(effects, supervisorEffect(pod, true, recreate)...)
 		plan := cli.Plan{
 			Command:     "pod start",
 			Args:        map[string]any{"name": pod.Name},
@@ -111,7 +123,7 @@ func (a *App) runStart(cmd *cobra.Command, args []string) error {
 	// Opt-in supervisor: brought up after the adapter start, over
 	// the transport the adapter just started. Pods without the
 	// field never reach it.
-	if err := a.supervisorAfterStart(cmd, pod); err != nil {
+	if err := a.supervisorAfterStart(cmd, pod, recreate); err != nil {
 		return err
 	}
 

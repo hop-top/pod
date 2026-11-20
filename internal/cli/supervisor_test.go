@@ -29,6 +29,10 @@ type fakeSup struct {
 	startErr error
 	stopErr  error
 	status   runtime.SupervisorStatus
+	// startOutdated is what Start reports for a reused container.
+	startOutdated *bool
+	recreate      runtime.RecreateResult
+	recreateErr   error
 }
 
 func (f *fakeSup) podStatus(name string) string {
@@ -56,7 +60,18 @@ func (f *fakeSup) Start(_ context.Context, _ runtime.Runtime, c domain.Connector
 	return runtime.SupervisorInfo{
 		Instance: spec.Pod + "/devcontainer", Runtime: "devcontainer",
 		Socket: "/tmp/x/hsd.sock", TokenRef: "file:///tmp/x/token", PID: 77,
+		Outdated: f.startOutdated,
 	}, nil
+}
+
+func (f *fakeSup) Recreate(_ context.Context, _ runtime.Runtime, c domain.Connector, spec runtime.SupervisorSpec) (runtime.RecreateResult, error) {
+	f.rec("recreate", c, spec)
+	if f.recreateErr != nil {
+		return runtime.RecreateResult{}, f.recreateErr
+	}
+	r := f.recreate
+	r.Container = spec.Name()
+	return r, nil
 }
 
 func (f *fakeSup) Stop(_ context.Context, _ runtime.Runtime, c domain.Connector, spec runtime.SupervisorSpec) error {

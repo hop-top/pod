@@ -230,3 +230,21 @@ func (d devcontainer) SupervisorInspect(
 	}
 	return st, nil
 }
+
+// SupervisorRemove removes the stopped supervisor container, by exact
+// name and without -v or -f: named volumes (harness homes, hsd state,
+// declared secrets) are never touched and a running container is
+// refused by docker.
+func (devcontainer) SupervisorRemove(
+	ctx context.Context, conn domain.Connector, spec SupervisorSpec,
+) error {
+	name := spec.Name()
+	if !ValidSession(name) {
+		return fmt.Errorf("invalid sandbox name %q", name)
+	}
+	if _, stderr, err := conn.Exec(ctx, "docker rm "+name); err != nil {
+		return fmt.Errorf("remove container %s: %w %s", name, err,
+			strings.TrimSpace(stderr))
+	}
+	return nil
+}
