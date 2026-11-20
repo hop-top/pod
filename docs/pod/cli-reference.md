@@ -102,9 +102,11 @@ flip to `Running`.
 | Flag | Short | Default | Notes |
 |------|-------|---------|-------|
 | `--note` | `-n` | — | Reason note (recorded for audit; future policies may require it) |
+| `--recreate` | | false | Supervisor pods only: remove the stopped supervisor container first so it is created again on the configured image (volumes kept; refused while it runs, exit 4). On a pod without `--supervisor`: usage error, exit 2 |
 
 ```bash
 pod start trainer-1 -n "patch complete"
+pod start trainer-1 --recreate   # roll the supervisor onto a new image
 ```
 
 On a pod created with `--supervisor`, the supervisor is brought up
@@ -173,8 +175,14 @@ is used. Details: [supervisor](supervisor.md#control).
 
 Flags: `--runtime` (default `devcontainer`; `devvm` is wired but
 unverified; `host` and unknown runtimes exit 2); `--note|-n` on `up`
-and `down`; `--dry-run` on `up` and `down` prints the plan and
-touches nothing. `status --format json` reports `pod`, `runtime`,
+and `down`; `--recreate` on `up` removes the stopped supervisor
+container (never a volume) so it is created again on the configured
+image: a running supervisor is refused (exit 4, stop it with `down`
+first), `devvm` exits 2; without it an existing container is reused
+whatever its image and an outdated one earns a one-line note on stderr
+(silenced by `--quiet` or `--no-hints`); `--dry-run` on `up` and
+`down` prints the plan and touches nothing (with `--recreate`: the
+container, current and configured image ids, volumes kept). `status --format json` reports `pod`, `runtime`,
 `instance`, `enabled`, `exists`, `running`, `image`,
 `configured_image`, `outdated` (`null` when either image is unknown),
 `endpoint`, `registry`, `bridge_pid`, `secrets_declared`. No token

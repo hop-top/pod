@@ -12,7 +12,9 @@ Code: `internal/runtime/supervisor*.go`; registry writer:
 
 Two surfaces drive one implementation (`SupervisorService`):
 
-- `pod supervisor up|down|status [pod]`: manual control of any pod.
+- `pod supervisor up|down|status [pod]`: manual control of any pod
+  (`up --recreate` rolls a new image, see
+  [Upgrading](#upgrading-to-a-new-harness-image)).
   See [cli-reference](cli-reference.md#pod-supervisor-updownstatus).
 - A pod created with `--supervisor` (or `supervisor: true` in its spec
   file; default off): `pod start` runs `up` after the adapter start,
@@ -153,17 +155,37 @@ change is a new tag. A supervisor container is bound to the image it
 was created from: stopping and starting it, or starting it while it
 runs, keeps that image. Only creating the container picks the new tag.
 
+Pod never replaces a container behind your back: `pod supervisor up`
+and `pod start` (on a pod created with `--supervisor`) reuse the
+existing container whatever its image. When it runs an older image than
+the configured one they print one note line (stderr) naming the fix;
+`--quiet` and `--no-hints` silence it, and an unknown comparison
+prints nothing.
+
 To roll a pod onto the new image:
 
-1. Stop the supervisor (`pod supervisor down <pod>`, which ends its
-   live sessions; or `docker stop <sandbox>`).
-2. Remove the container only: `docker rm <sandbox>`
-   (`<sandbox>` is `pod-<pod>-hsd`). The state volume
+1. Stop the supervisor: `pod supervisor down <pod> --confirm=yes`, or
+   `pod stop <pod>` for a `--supervisor` pod. This ends its live
+   sessions.
+2. Start it again with `--recreate`: `pod supervisor up <pod>
+   --recreate`, or `pod start <pod> --recreate`. Pod removes the
+   stopped container only (`docker rm <sandbox>`, `<sandbox>` is
+   `pod-<pod>-hsd`; never a volume) and runs the normal start, which
+   creates the container on the configured image. The state volume
    (`pod-hsd-state-<sandbox>`: journal, tokens, declared secrets) and
-   the four home volumes stay.
-3. Start the supervisor again (`pod supervisor up <pod>`), with
-   `POD_DEVCONTAINER_BUILD=1` and `POD_HSD_SRC` set so the new image is
-   built on the pod host when it is missing.
+   the four home volumes stay. Set `POD_DEVCONTAINER_BUILD=1` and
+   `POD_HSD_SRC` so the new image is built on the pod host when it is
+   missing.
+
+`--recreate` on a running supervisor is refused (conflict, exit 4):
+stopping it would end live sessions, so run step 1 first. When the
+container is already on the configured image the request is honoured
+and a note says it was current. With no container it is a plain start.
+`--dry-run` prints the container, the current and configured image ids
+and the volumes kept, and touches nothing (for `pod start --dry-run`
+the ids are not resolved: a dry run does not contact the pod host).
+`--recreate` is devcontainer only; `pod start --recreate` on a pod
+without the supervisor is a usage error (exit 2).
 
 The start runs the prep container first: home roots become 1001:1001
 mode 0700, nested files owned by the old uid 1000 become 1001, file

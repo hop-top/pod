@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `pod supervisor up --recreate` and `pod start --recreate`: roll a
+  supervisor onto the configured harness image. Removes the stopped
+  container only (homes, hsd state and secrets volumes stay); a running
+  supervisor is refused (exit 4); `--dry-run` shows the container, both
+  image ids and the volumes kept; devcontainer only, and
+  `pod start --recreate` on a pod without the supervisor is a usage
+  error. Without it an existing container is still reused, and an
+  outdated one now prints a one-line note (`--quiet` / `--no-hints`
+  silence it).
 - `pod supervisor up|down|status`: manual control of a pod's session
   supervisor (write, destructive and read tiers; `--dry-run` on up and
   down; `down` gated by `--confirm`; `status --format json`). Reports
