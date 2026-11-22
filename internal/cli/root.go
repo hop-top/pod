@@ -57,19 +57,9 @@ func New(comp *domain.Components) *App {
 		Version: version,
 		Short:   "GPU pod lifecycle manager",
 		Accent:  "#7ED957",
-		// The cap is 13 depth-1 verbs: the lifecycle surface fills
-		// kit's default of 10, `capabilities` (the factor-1 contract
-		// surface) is the 11th, `secret` the 12th and `supervisor`
-		// the 13th. `secret` stays top-level: declared secrets are a
-		// pod-scoped noun managed apart from the lifecycle, and a
-		// noun-verb group like `adapter` reads better than a verb
-		// nested under start or create. `supervisor` is a noun-verb
-		// group for the same reason: the owner chose both surfaces,
-		// an opt-in pod field that rides start, stop and destroy,
-		// plus explicit manual control (up, down, status) for any
-		// pod. Raising the cap was chosen over hiding `capabilities`
-		// or `status`, or nesting the group under a lifecycle verb.
-		MaxTopLevelVerbs: 13,
+		// The cap is 16 depth-1 verbs: lifecycle + capabilities + secret +
+		// supervisor + exec/forward/upload process-boundary verbs.
+		MaxTopLevelVerbs: 16,
 	}, cli.WithStatus(cli.StatusConfig{
 		ExtraEnvKeys: []string{"POD_*"},
 	}))
@@ -100,6 +90,9 @@ func (a *App) register() {
 		startCmd,
 		stopCmd,
 		useCmd,
+		a.newExecCmd(),
+		a.newForwardCmd(),
+		a.newUploadCmd(),
 		a.newAdapterCmd(),
 		a.newSecretCmd(),
 		a.newSupervisorCmd(),

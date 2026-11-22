@@ -133,14 +133,18 @@ func (r *LifecycleRepository) Update(ctx context.Context, pod *Pod) error {
 				return fmt.Errorf("lifecycle: adapter stop: %w", err)
 			}
 		case StatusRunning:
-			// Only call Start when the prior state implied a
-			// stopped pod. Provisioning → Running already happens
-			// inside Create's adapter dispatch; calling Start
-			// during initial provisioning would be a duplicate.
-			if prev.Status == StatusStopped {
+			// Only call Start when transitioning from Stopped.
+			// Destroyed pods cannot be restarted and provisioning pods
+			// transition inside Create, not via Start.
+			switch prev.Status {
+			case StatusStopped:
 				if _, err := adapter.Start(ctx, pod.ID); err != nil {
 					return fmt.Errorf("lifecycle: adapter start: %w", err)
 				}
+			case StatusDestroyed:
+				return fmt.Errorf("lifecycle: pod %q is destroyed and cannot be started", pod.Name)
+			case StatusProvisioning:
+				return fmt.Errorf("lifecycle: pod %q is still provisioning", pod.Name)
 			}
 		case StatusDestroyed:
 			// Destroyed transitions go through Delete, not Update.

@@ -45,11 +45,14 @@ func TestForward(t *testing.T) {
 	call := runner.LastCall()
 	s := call.String()
 
-	if !strings.Contains(s, "-L 8888:localhost:8888") {
-		t.Errorf("missing -L 8888 in %q", s)
+	if !strings.Contains(s, "-L 127.0.0.1:8888:localhost:8888") {
+		t.Errorf("missing loopback -L 8888 in %q", s)
 	}
-	if !strings.Contains(s, "-L 6006:localhost:6006") {
-		t.Errorf("missing -L 6006 in %q", s)
+	if !strings.Contains(s, "-L 127.0.0.1:6006:localhost:6006") {
+		t.Errorf("missing loopback -L 6006 in %q", s)
+	}
+	if !strings.Contains(s, "-o ExitOnForwardFailure=yes") {
+		t.Errorf("missing ExitOnForwardFailure in %q", s)
 	}
 	if !strings.Contains(s, "-N") {
 		t.Errorf("missing -N in %q", s)

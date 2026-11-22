@@ -29,14 +29,14 @@ policies:
 
   - name: delete-prod-vm-requires-admin
     on: kit.runtime.entity.pre_persisted
-    when: 'payload.Op != "delete" || !has(resource.fields.Spec.Tags) || !("prod" in resource.fields.Spec.Tags) || principal.role == "admin"'
+    when: 'payload.Op != "delete" || !has(resource.fields.Spec) || !has(resource.fields.Spec.Tags) || !("prod" in resource.fields.Spec.Tags) || principal.role == "admin"'
     effect: allow
     otherwise: deny
     message: "deleting a prod-tagged pod requires admin role"
 
   - name: cross-region-launch-requires-note
     on: kit.runtime.entity.pre_persisted
-    when: 'payload.Op != "create" || !has(resource.fields.Spec.Region) || resource.fields.Spec.Region == "" || context.note != ""'
+    when: 'payload.Op != "create" || !has(resource.fields.Spec) || !has(resource.fields.Spec.Region) || resource.fields.Spec.Region == "" || context.note != ""'
     effect: allow
     otherwise: deny
     message: "creating a pod with an explicit --region requires --note for the audit trail"
