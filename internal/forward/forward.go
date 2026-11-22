@@ -53,16 +53,17 @@ func (f *SSHForwarder) AutoDetect(
 	return parseListeners(out), nil
 }
 
-// forwardArgs builds SSH args with -L flags for each
-// mapping plus -N (no remote command).
+// forwardArgs builds SSH args with loopback-bound -L flags for each
+// mapping plus ExitOnForwardFailure and -N (no remote command).
 func forwardArgs(
 	conn *domain.SSHConfig,
 	mappings []PortMapping,
 ) []string {
 	args := sshBaseArgs(conn)
+	args = append(args, "-o", "ExitOnForwardFailure=yes")
 	for _, m := range mappings {
 		args = append(args, "-L", fmt.Sprintf(
-			"%d:localhost:%d", m.Local, m.Remote,
+			"127.0.0.1:%d:localhost:%d", m.Local, m.Remote,
 		))
 	}
 	args = append(args, "-N",

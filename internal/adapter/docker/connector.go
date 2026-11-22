@@ -32,7 +32,7 @@ func (c *dockerConnector) Exec(
 		c.containerID, "sh", "-c", cmd,
 	)
 	if err != nil {
-		return "", stderr, fmt.Errorf(
+		return stdout, stderr, fmt.Errorf(
 			"docker exec: %w", err,
 		)
 	}

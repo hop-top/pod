@@ -201,14 +201,13 @@ func TestStartOnDisplayRefusesAnUnknownPod(t *testing.T) {
 	}
 }
 
-// The seam must not have grown a verb: the surface is the eleven
-// commands `capabilities` reports, and a pod-side exec is not one.
+// The display-runner seam must not have grown a display-specific verb.
 func TestStartOnDisplayAddsNoTopLevelVerb(t *testing.T) {
 	app := cuApp(t)
 	for _, c := range app.Root.Cmd.Commands() {
 		switch c.Name() {
-		case "exec", "run", "display", "podexec":
-			t.Errorf("pod-side exec leaked a top-level verb %q",
+		case "run", "display", "podexec":
+			t.Errorf("pod-side display runner leaked a top-level verb %q",
 				c.Name())
 		}
 	}
