@@ -57,9 +57,9 @@ func New(comp *domain.Components) *App {
 		Version: version,
 		Short:   "GPU pod lifecycle manager",
 		Accent:  "#7ED957",
-		// The cap is 16 depth-1 verbs: lifecycle + capabilities + secret +
-		// supervisor + exec/forward/upload process-boundary verbs.
-		MaxTopLevelVerbs: 16,
+		// The cap is 17 depth-1 verbs: lifecycle + capabilities + secret +
+		// supervisor + exec/forward/upload/cp process-boundary verbs.
+		MaxTopLevelVerbs: 17,
 	}, cli.WithStatus(cli.StatusConfig{
 		ExtraEnvKeys: []string{"POD_*"},
 	}))
@@ -93,6 +93,7 @@ func (a *App) register() {
 		a.newExecCmd(),
 		a.newForwardCmd(),
 		a.newUploadCmd(),
+		a.newCpCmd(),
 		a.newAdapterCmd(),
 		a.newSecretCmd(),
 		a.newSupervisorCmd(),
