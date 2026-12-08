@@ -251,7 +251,7 @@ func TestSSHBridgeDetachedHelper(t *testing.T) {
 	if !strings.Contains(string(out), "supervisor bridge") || !strings.Contains(string(out), local) {
 		t.Fatalf("pid %d is not the bridge helper: %q", pid, out)
 	}
-	if sid, err := syscall.Getsid(pid); err != nil || sid != pid {
+	if sid, err := getsid(pid); err != nil || sid != pid {
 		t.Errorf("helper not a session leader: sid=%d err=%v", sid, err)
 	}
 	if got := roundTrip(t, local, "ping"); got != "ping" {
