@@ -90,6 +90,13 @@ var adapterInstallInfo = map[string]struct {
 			"(writes ~/.modal.toml), or set " +
 			"MODAL_TOKEN_ID and MODAL_TOKEN_SECRET.",
 	},
+	"openshell": {
+		Binary: "openshell",
+		Install: []string{
+			"curl -LsSf https://raw.githubusercontent.com/ai-openshell/openshell/v0.1.10/install.sh | OPENSHELL_VERSION=v0.1.10 sh",
+		},
+		Setup: "Run: openshell status",
+	},
 	"docker": {
 		Binary:  "docker",
 		Install: []string{},

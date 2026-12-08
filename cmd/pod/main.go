@@ -23,6 +23,7 @@ import (
 	"hop.top/pod/internal/adapter/hetzner"
 	"hop.top/pod/internal/adapter/mock"
 	modaladapter "hop.top/pod/internal/adapter/modal"
+	"hop.top/pod/internal/adapter/openshell"
 	"hop.top/pod/internal/adapter/runloop"
 	"hop.top/pod/internal/adapter/runpod"
 	"hop.top/pod/internal/adapter/skypilot"
@@ -167,6 +168,12 @@ func discoverAdapters() []domain.Adapter {
 	if _, err := exec.LookPath("aws"); err == nil {
 		adapters = append(adapters,
 			aws.New())
+	}
+
+	// OpenShell: available if `openshell` binary in PATH.
+	if _, err := exec.LookPath("openshell"); err == nil {
+		adapters = append(adapters,
+			openshell.New(nil))
 	}
 
 	// E2B: available if E2B_API_KEY is set. Both constructors can

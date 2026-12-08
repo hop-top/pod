@@ -36,6 +36,7 @@ var providers = []Provider{
 	{"hetzner", "Hetzner", "", "CLI (hcloud)", "Cloud server lifecycle", "v1"},
 	{"mock", "Mock", "", "In-memory", "Testing, CI, demos", "v1"},
 	{"modal", "Modal", "", "Go SDK (gRPC)", "Serverless sandboxes", "v1"},
+	{"openshell", "OpenShell", "", "CLI shell-out", "Policy-enforced agent sandboxes", "v1"},
 	{"runloop", "Runloop", "", "HTTP API", "Suspendable devboxes", "v1"},
 	{"runpod", "Runpod", "", "HTTP API", "GPU cloud pods", "v1"},
 	{"skypilot", "SkyPilot", "", "CLI shell-out", "Multi-cloud GPU orchestration", "v1"},

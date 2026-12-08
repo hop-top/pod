@@ -45,6 +45,7 @@ CLI ──→ PodService (domain.Service[Pod]) ──→ Adapter
  │                                            ├─ Hetzner
  │                                            ├─ Mock
  │                                            ├─ Modal
+ │                                            ├─ OpenShell
  │                                            ├─ Runloop
  │                                            ├─ Runpod
  │                                            ├─ SkyPilot
@@ -90,6 +91,7 @@ cog.out(subprocess.check_output(
 | Hetzner | CLI (hcloud) | Cloud server lifecycle | v1 |
 | Mock | In-memory | Testing, CI, demos | v1 |
 | Modal | Go SDK (gRPC) | Serverless sandboxes | v1 |
+| OpenShell | CLI shell-out | Policy-enforced agent sandboxes | v1 |
 | Runloop | HTTP API | Suspendable devboxes | v1 |
 | Runpod | HTTP API | GPU cloud pods | v1 |
 | SkyPilot | CLI shell-out | Multi-cloud GPU orchestration | v1 |

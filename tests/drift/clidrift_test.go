@@ -214,3 +214,40 @@ func TestAdapterSubcommandsStillExist(t *testing.T) {
 		})
 	}
 }
+
+// TestOpenShellSubcommandsStillExist probes every two-word
+// subcommand internal/adapter/openshell invokes against an
+// installed openshell binary.
+func TestOpenShellSubcommandsStillExist(t *testing.T) {
+	if _, err := exec.LookPath("openshell"); err != nil {
+		t.Skip("openshell not in PATH")
+	}
+	subcommands := [][]string{
+		{"sandbox", "create", "--help"},
+		{"sandbox", "delete", "--help"},
+		{"sandbox", "start", "--help"},
+		{"sandbox", "stop", "--help"},
+		{"sandbox", "exec", "--help"},
+		{"sandbox", "upload", "--help"},
+		{"sandbox", "download", "--help"},
+		{"sandbox", "ssh-config", "--help"},
+		{"forward", "service", "--help"},
+	}
+	for _, argv := range subcommands {
+		ctx, cancel := context.WithTimeout(
+			context.Background(), 15*time.Second,
+		)
+		out, err := exec.CommandContext(
+			ctx, "openshell", argv...,
+		).CombinedOutput()
+		cancel()
+		l := strings.ToLower(string(out))
+		if err != nil || unknownCommand(string(out)) ||
+			strings.Contains(l, "unrecognized subcommand") {
+			t.Errorf(
+				"openshell %v failed (%v):\n%s",
+				argv, err, strings.TrimSpace(string(out)),
+			)
+		}
+	}
+}

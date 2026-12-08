@@ -31,7 +31,7 @@ endif
 
 .PHONY: help os build test test-e2e test-aws-emulator test-drift check-hsd-env-tablelint lint-md lint-prose lint-links \
         vale-sync check dev dev-all dev-lint dev-daytona dev-aws \
-        dev-digitalocean dev-gcloud dev-hetzner dev-skypilot dev-docker \
+        dev-digitalocean dev-gcloud dev-hetzner dev-openshell dev-skypilot dev-docker \
         docs-list docs-stats
 
 help: ## Show this help.
@@ -110,6 +110,9 @@ dev-gcloud: ## Install the gcloud SDK (gcloud adapter).
 
 dev-hetzner: ## Install hcloud (hetzner adapter).
 	@command -v hcloud >/dev/null 2>&1 || $(PKG) hcloud
+
+dev-openshell: ## Install the OpenShell CLI (openshell adapter).
+	@command -v openshell >/dev/null 2>&1 || curl -LsSf https://raw.githubusercontent.com/ai-openshell/openshell/v0.1.10/install.sh | OPENSHELL_VERSION=v0.1.10 sh
 
 dev-skypilot: ## Install SkyPilot (skypilot adapter). Python, not brew.
 	@command -v sky >/dev/null 2>&1 || pipx install "skypilot[aws]"

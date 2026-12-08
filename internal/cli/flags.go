@@ -51,7 +51,8 @@ func addSpecFlags(cmd *cobra.Command) {
 	cmd.Flags().String("provider", "",
 		"Compute provider (skypilot, ssh, mock, daytona, "+
 			"e2b, docker, digitalocean, hetzner, gcp, aws, "+
-			"runloop, sprites, runpod, modal)")
+			"runloop, sprites, runpod, modal, exedev, "+
+			"openshell)")
 	cmd.Flags().String("image", "",
 		"Container image")
 	cmd.Flags().Int("cpu", 0,

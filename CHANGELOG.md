@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- OpenShell adapter (`--provider openshell`, `internal/adapter/openshell`):
+  CLI shell-out targeting `openshell` `>= v0.1.10` with sandbox
+  lifecycle (`create`/`start`/`stop`/`delete`), exec (`--no-tty
+  --no-login-shell`), upload/download, loopback port forwarding
+  (`forward service --local 127.0.0.1:<port>`), host-key-pinned
+  SSH via `sandbox ssh-config` + `ssh-proxy`, Cedar policy
+  (`openshell.cedar_policy`, file or mode-0600 temp file),
+  explicit provider binding (`openshell.providers`), template/from
+  and gateway overrides, and explicit exclusion of OpenShell
+  workspace overrides.
 - `pod supervisor up --recreate` and `pod start --recreate`: roll a
   supervisor onto the configured harness image. Removes the stopped
   container only (homes, hsd state and secrets volumes stay); a running

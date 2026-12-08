@@ -78,6 +78,7 @@ func TestPodProvider_StringRoundTrip(t *testing.T) {
 		{ProviderRunpod, "runpod"},
 		{ProviderModal, "modal"},
 		{ProviderExeDev, "exedev"},
+		{ProviderOpenShell, "openshell"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.str, func(t *testing.T) {
