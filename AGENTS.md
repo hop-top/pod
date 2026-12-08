@@ -15,7 +15,7 @@ Member of hop.top family. See docs/ for full design.
 - Logging: kit/log
 - Events: kit/bus
 - Tests: xrr cassettes + go test
-- Build: Taskfile
+- Build: Makefile
 - Commits: Conventional Commits
 
 ## Architecture

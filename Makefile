@@ -1,8 +1,6 @@
 # pod — local + CI tooling
 #
-# All targets idempotent, run from repo root. Translated from
-# Taskfile.yml to match the tooling used across the other repos here.
-#
+# All targets idempotent, run from repo root.
 # `make help` lists everything.
 
 GO ?= /usr/bin/env go
@@ -11,6 +9,11 @@ GO ?= /usr/bin/env go
 GOFLAGS ?= -buildvcs=false
 DOCS_DIR ?= docs
 MARKDOWNLINT ?= markdownlint-cli2
+COVERAGE_MIN ?= 70
+DUPES_MAX ?= 5
+GOVULNCHECK_VERSION ?= v1.1.4
+DEADCODE_VERSION ?= v0.48.0
+JSCPD_VERSION ?= 4.0.5
 SHELL := /bin/bash
 
 # Detected once and reused by every dev-* target.
@@ -29,22 +32,32 @@ else
   CASK := $(PKG)
 endif
 
-.PHONY: help os build test test-e2e test-aws-emulator test-drift check-hsd-env-tablelint lint-md lint-prose lint-links \
-        vale-sync check dev dev-all dev-lint dev-daytona dev-aws \
-        dev-digitalocean dev-gcloud dev-hetzner dev-openshell dev-skypilot dev-docker \
+.PHONY: help os setup build clean test test-e2e test-aws-emulator test-drift \
+        check-hsd-env-table fmt fmt-check vet lint lint-go lint-workflows \
+        lint-shell lint-md lint-prose lint-links vale-sync docs-gen docs-check \
+        quality audit unused pkgcheck coverage dupes mutation check \
+        12fcc-record 12fcc-grade 12fcc-badge \
+        dev dev-all dev-lint dev-daytona dev-aws dev-digitalocean dev-gcloud \
+        dev-hetzner dev-openshell dev-skypilot dev-docker \
         docs-list docs-stats
 
 help: ## Show this help.
-	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z0-9_-]+:.*?## / {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z0-9_-]+:.*?## / {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 os: ## Report the detected OS and package manager.
 	@echo "os:      $(OS) ($(UNAME_S))"
 	@echo "install: $(PKG)"
 
+setup: ## Download module dependencies for local/CI runs.
+	$(GO) mod download
+
 # === Build & test ===
 
 build: ## Build every package.
 	$(GO) build $(GOFLAGS) ./...
+
+clean: ## Remove build and coverage outputs.
+	rm -rf bin/ dist/ coverage.out
 
 test: ## Run unit tests.
 	$(GO) test $(GOFLAGS) ./...
@@ -90,7 +103,7 @@ check-hsd-env-table: ## Check the secret env table against an hsd checkout (HSD_
 dev: dev-lint ## Install the tools every contributor needs.
 	@echo "provider CLIs are opt-in: make dev-<adapter>, or make dev-all"
 
-dev-all: dev dev-daytona dev-aws dev-digitalocean dev-gcloud dev-hetzner dev-skypilot ## Install every provider CLI.
+dev-all: dev dev-daytona dev-aws dev-digitalocean dev-gcloud dev-hetzner dev-openshell dev-skypilot ## Install every provider CLI.
 
 dev-lint: ## Install doc linting tools.
 	@command -v $(MARKDOWNLINT) >/dev/null 2>&1 && command -v vale >/dev/null 2>&1 && command -v lychee >/dev/null 2>&1 \
@@ -123,7 +136,25 @@ dev-docker: ## Report how to get Docker (docker adapter).
 
 # === Lint ===
 
-lint: lint-md lint-prose lint-links docs-check ## Run every linter.
+lint: fmt-check vet lint-workflows lint-shell lint-md lint-prose lint-links docs-check ## Run every linter.
+
+fmt: ## Format Go sources with gofmt.
+	gofmt -w .
+
+fmt-check: ## Fail when Go sources are not gofmt-clean.
+	@test -z "$$(gofmt -l .)" || { gofmt -l .; exit 1; }
+
+vet: ## Run go vet across all packages.
+	$(GO) vet $(GOFLAGS) ./...
+
+lint-go: ## Run golangci-lint across all packages.
+	golangci-lint run ./...
+
+lint-workflows: ## Lint GitHub Actions workflows with actionlint.
+	actionlint .github/workflows/*.yml .github/workflows/*.yaml
+
+lint-shell: ## Lint shell scripts with shellcheck.
+	shellcheck scripts/*.sh
 
 COG := uvx --from cogapp==3.6.0 cog
 COG_FILES := README.md $(DOCS_DIR)/configuration.md $(DOCS_DIR)/pod/cli-reference.md
@@ -145,6 +176,64 @@ vale-sync: ## Download Vale packages.
 
 lint-links: ## Check for broken links.
 	lychee --config .lychee.toml "$(DOCS_DIR)/**/*.md" "*.md"
+
+# === Quality gates ===
+
+quality: audit unused pkgcheck coverage dupes ## Run pre-release quality gates.
+
+audit: ## Check dependencies for known vulnerabilities (govulncheck).
+	@if command -v govulncheck >/dev/null 2>&1; then \
+		govulncheck ./...; \
+	else \
+		$(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...; \
+	fi
+
+unused: ## Check go.mod tidiness and unreachable functions (deadcode).
+	$(GO) mod tidy -diff
+	@out=$$(if command -v deadcode >/dev/null 2>&1; then \
+		deadcode -test -tags=e2e,aws_emulator_e2e,drift ./...; \
+	else \
+		$(GO) run golang.org/x/tools/cmd/deadcode@$(DEADCODE_VERSION) -test -tags=e2e,aws_emulator_e2e,drift ./...; \
+	fi); \
+	if [ -n "$$out" ]; then printf '%s\n' "$$out"; exit 1; fi
+
+pkgcheck: ## Validate release packaging config (.goreleaser.yaml) or CLI build.
+	@if [ -f .goreleaser.yaml ] || [ -f .goreleaser.yml ]; then \
+		goreleaser check; \
+	else \
+		$(GO) build $(GOFLAGS) ./cmd/pod; \
+	fi
+
+coverage: ## Run tests with coverage and enforce COVERAGE_MIN (%).
+	$(GO) test $(GOFLAGS) -coverprofile=coverage.out ./...
+	@total=$$($(GO) tool cover -func=coverage.out | awk '/^total:/ {gsub(/%/, "", $$3); print $$3}'); \
+	echo "total coverage: $${total}% (min: $(COVERAGE_MIN)%)"; \
+	awk -v got="$$total" -v min="$(COVERAGE_MIN)" 'BEGIN { exit (got + 0 >= min + 0 ? 0 : 1) }' \
+		|| { echo "coverage $${total}% is below $(COVERAGE_MIN)%" >&2; exit 1; }
+
+dupes: ## Check copy-paste duplication threshold with jscpd (DUPES_MAX %).
+	@if command -v jscpd >/dev/null 2>&1; then \
+		jscpd --min-lines 15 --min-tokens 100 --threshold $(DUPES_MAX) \
+			--ignore '**/*_test.go,**/testdata/**,**/cassettes/**,.vale/**,.xray/**,docs/**' ./cmd ./internal; \
+	else \
+		npx --yes jscpd@$(JSCPD_VERSION) --min-lines 15 --min-tokens 100 --threshold $(DUPES_MAX) \
+			--ignore '**/*_test.go,**/testdata/**,**/cassettes/**,.vale/**,.xray/**,docs/**' ./cmd ./internal; \
+	fi
+
+mutation: ## Run mutation testing report (gremlins; report-only).
+	@command -v gremlins >/dev/null 2>&1 || { echo "gremlins not installed; see https://gremlins.dev" >&2; exit 1; }
+	gremlins unleash
+
+# === Conformance (12fcc) ===
+
+12fcc-record: ## Re-record conformance cassettes from real binary runs (KIT_BIN=).
+	./scripts/12fcc-record.sh
+
+12fcc-grade: ## Grade recorded conformance cassettes (KIT_BIN=, STRICT=1).
+	./scripts/12fcc-grade.sh
+
+12fcc-badge: ## Regenerate .12fc.json from verify leaves + verdicts (KIT_BIN=).
+	./scripts/12fcc-badge.sh
 
 # === Gates ===
 
