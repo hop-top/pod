@@ -9,6 +9,7 @@ import (
 	poddomain "hop.top/pod/internal/domain"
 
 	"hop.top/pod/internal/adapter/mock"
+	"hop.top/pod/internal/adapter/openshell"
 	"hop.top/pod/internal/adapter/skypilot"
 	"hop.top/pod/internal/adapter/sshonly"
 )
@@ -21,6 +22,25 @@ func (r *fakeRunner) Run(
 ) (string, string, error) {
 	if len(args) > 0 && args[0] == "launch" {
 		return "Cluster fake-sky launched", "", nil
+	}
+	return "", "", nil
+}
+
+// fakeOpenShellRunner returns canned output for openshell CLI commands.
+type fakeOpenShellRunner struct{}
+
+func (r *fakeOpenShellRunner) Run(
+	_ context.Context, _ string, args ...string,
+) (string, string, error) {
+	for i := 0; i < len(args)-1; i++ {
+		if args[i] == "sandbox" && args[i+1] == "create" {
+			return `{"id":"sbx-fake-id","name":"openshell-adapt","phase":"Ready"}`, "", nil
+		}
+		if args[i] == "sandbox" && args[i+1] == "ssh-config" {
+			return "Host openshell-openshell-adapt\n" +
+				"    User sandbox\n" +
+				"    ProxyCommand openshell ssh-proxy --name openshell-adapt\n", "", nil
+		}
 	}
 	return "", "", nil
 }
@@ -43,9 +63,14 @@ type adapterCase struct {
 
 func buildAdapterCases(t *testing.T) []adapterCase {
 	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	sm := poddomain.NewPodStateMachine(nil)
 
 	mockA := mock.New(nil, sm)
+
+	openshellA := openshell.New(openshell.WithRunner(
+		&fakeOpenShellRunner{},
+	))
 
 	skyA := skypilot.New(sm, skypilot.WithRunner(
 		&fakeRunner{},
@@ -84,6 +109,14 @@ func buildAdapterCases(t *testing.T) []adapterCase {
 					"ssh.port": 22,
 					"ssh.user": "root",
 				},
+			},
+		},
+		{
+			name:    "openshell-fake",
+			adapter: openshellA,
+			spec: poddomain.PodSpec{
+				Provider: poddomain.ProviderOpenShell,
+				Name:     "openshell-adapt",
 			},
 		},
 	}

@@ -47,8 +47,8 @@ cog.out(subprocess.check_output(
     text=True))
 ]]] -->
 Providers: `aws`, `daytona`, `digitalocean`, `docker`, `e2b`, `exedev`,
-`gcp`, `hetzner`, `mock`, `modal`, `runloop`, `runpod`, `skypilot`,
-`sprites`, `ssh`.
+`gcp`, `hetzner`, `mock`, `modal`, `openshell`, `runloop`, `runpod`,
+`skypilot`, `sprites`, `ssh`.
 <!-- [[[end]]] -->
 
 ```bash

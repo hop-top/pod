@@ -271,8 +271,8 @@ cog.out(subprocess.check_output(
     text=True))
 ]]] -->
 - Provider must be one of: `aws`, `daytona`, `digitalocean`, `docker`,
-  `e2b`, `exedev`, `gcp`, `hetzner`, `mock`, `modal`, `runloop`,
-  `runpod`, `skypilot`, `sprites`, `ssh`
+  `e2b`, `exedev`, `gcp`, `hetzner`, `mock`, `modal`, `openshell`,
+  `runloop`, `runpod`, `skypilot`, `sprites`, `ssh`
 <!-- [[[end]]] -->
 
 ## adapter.auto-install (planned)

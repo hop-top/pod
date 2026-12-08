@@ -15,6 +15,7 @@ CLI --> PodService --> Adapter
                         +-- Sprites    (Fly.io CPU microVMs)
                         +-- Runpod     (GPU pods)
                         +-- Modal      (per-second sandboxes)
+                        +-- OpenShell  (policy-enforced sandboxes)
                         +-- exe.dev    (persistent Linux VMs)
                         +-- AWS, DigitalOcean, GCP, Hetzner (cloud VMs)
 ```
@@ -412,6 +413,92 @@ forwarding an undeclared port fails before any local listener
 opens. Whatever listens on a declared port must carry its own
 authentication. A `--computer-use` spec with no declared port
 is refused at create time for the same reason.
+
+## OpenShell
+
+Policy-enforced agent sandboxes via the `openshell` CLI
+(pinned `>= v0.1.10`). Pod shells out to `openshell` for sandbox
+lifecycle, command execution, file transfer, loopback port
+forwarding, and proxied SSH configuration.
+
+### Setup
+
+Install `openshell` pinned to `v0.1.10` (or run
+`pod adapter install openshell`):
+
+```bash
+curl -LsSf \
+  https://raw.githubusercontent.com/ai-openshell/openshell/v0.1.10/install.sh \
+  | OPENSHELL_VERSION=v0.1.10 sh
+openshell status
+```
+
+The adapter is registered when `openshell` is on `PATH`.
+
+### Usage
+
+```bash
+pod create --provider openshell --name agent-1 --cpu 2 --ram 4
+```
+
+Spec fields map directly to `openshell sandbox create --detach
+--no-tty --output json`: `image` (or `openshell.from`) passes
+`--from`, `cpu` passes `--cpu`, `ram` passes `--memory <N>Gi`,
+`gpu-count` passes `--gpu`, and `env` passes sorted `--env`
+entries. GPU model types (`--gpu <type>`) are rejected because
+the CLI selects GPUs by count only.
+
+### Override keys
+
+| Key                          | Type            | Default | Description                                        |
+|------------------------------|-----------------|---------|----------------------------------------------------|
+| `openshell.cedar_policy`     | string          | none    | Path to a `.cedar` file or inline Cedar policy     |
+| `openshell.providers`        | list or string  | none    | Credential provider names (disables auto-attach)   |
+| `openshell.from`             | string          | image   | Container image ref or `.tar`/`.tar.gz` rootfs     |
+| `openshell.template`         | string          | none    | Sandbox template name (mutually exclusive w/ inline) |
+| `openshell.gateway`          | string          | default | Gateway name (`--gateway`)                         |
+| `openshell.gateway_endpoint` | string          | default | Explicit gateway endpoint (`--gateway-endpoint`)   |
+
+Unknown `openshell.*` keys are rejected. When
+`openshell.cedar_policy` holds inline Cedar text, pod writes it
+to a mode-`0600` temporary `.cedar` file for the create call and
+deletes it immediately afterward. File paths must carry the
+`.cedar` extension so `openshell --policy` parses them as Cedar
+rather than YAML.
+
+Setting `openshell.providers` passes `--no-auto-providers`
+followed by one `--provider` flag per name.
+
+`openshell.template` cannot be combined with inline workload
+fields (`image`, `openshell.from`, `cpu`, `ram`, `gpu`, or
+`env`).
+
+### Workspace RPC exclusion
+
+Workspace overrides (`openshell.workspace*`) are rejected and
+OpenShell workspace RPCs are not exposed. Workspace authority is
+managed outside the OpenShell adapter.
+
+### Transport, port forwarding, and SSH host keys
+
+- `Exec` runs `openshell sandbox exec -n <sandbox> --no-tty
+  --no-login-shell -- sh -c <cmd>`.
+- `Upload` and `Download` run `openshell sandbox upload
+  --no-git-ignore` and `openshell sandbox download`.
+- `Forward` runs `openshell forward service <sandbox>
+  --target-port <remote> --local 127.0.0.1:<local>` so every
+  local listener binds loopback only (`CanForward() == true`).
+- `SSHConfig` parses `Host`, `User` (default `sandbox`), and
+  `ProxyCommand` (`openshell ssh-proxy ...`) from
+  `openshell sandbox ssh-config <sandbox>`, discarding
+  OpenShell's `StrictHostKeyChecking no` and
+  `UserKnownHostsFile /dev/null`. Host keys are pinned per
+  sandbox (`accept-new`) in
+  `<state>/ssh/known_hosts/openshell-<sandbox>` (0600) under
+  `HostKeyAlias=openshell-<sandbox>`. `pod destroy` deletes the
+  pin once `openshell sandbox delete` succeeds. SSH resolution
+  is best-effort so exec, file transfer, and forwarding keep
+  working even if `sandbox ssh-config` is unavailable.
 
 ## Runloop
 
@@ -828,6 +915,7 @@ view needs a shell to attach tmux over, so its gate is a non-nil
 | Hetzner  | Full (ssh -L)                     | Full             |
 | Mock     | Simulated                         | Simulated        |
 | Modal    | Opt-in (public tunnel; declared ports) | Unsupported (no SSH) |
+| OpenShell | Image-dependent (needs X11 libs)  | Full             |
 | Runloop  | Full (ssh -L, measured)           | Config written; see below |
 | Runpod   | Unsupported (not yet measured) — errors | Full (direct endpoint) |
 | SkyPilot | Full                              | Full             |

@@ -15,6 +15,7 @@ import (
 	"hop.top/pod/internal/adapter/hetzner"
 	"hop.top/pod/internal/adapter/mock"
 	modaladapter "hop.top/pod/internal/adapter/modal"
+	"hop.top/pod/internal/adapter/openshell"
 	"hop.top/pod/internal/adapter/runloop"
 	"hop.top/pod/internal/adapter/runpod"
 	"hop.top/pod/internal/adapter/skypilot"
@@ -52,6 +53,7 @@ func TestConstructAdaptersAsDiscoverDoes(t *testing.T) {
 		{"hetzner", func() domain.Adapter { return hetzner.New() }, domain.ProviderHetzner},
 		{"gcloud", func() domain.Adapter { return gcloud.New() }, domain.ProviderGCP},
 		{"aws", func() domain.Adapter { return aws.New() }, domain.ProviderAWS},
+		{"openshell", func() domain.Adapter { return openshell.New(nil) }, domain.ProviderOpenShell},
 	}
 
 	for _, tc := range cases {
@@ -235,6 +237,11 @@ func TestAdapterConstructorsSkipNilOptions(t *testing.T) {
 	t.Run("hetzner", func(t *testing.T) {
 		if got := hetzner.New(nil).Provider(); got != domain.ProviderHetzner {
 			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderHetzner)
+		}
+	})
+	t.Run("openshell", func(t *testing.T) {
+		if got := openshell.New(nil).Provider(); got != domain.ProviderOpenShell {
+			t.Fatalf("Provider() = %v, want %v", got, domain.ProviderOpenShell)
 		}
 	})
 	t.Run("skypilot", func(t *testing.T) {
