@@ -1,6 +1,7 @@
 package meta
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -56,6 +57,16 @@ func TestAllSorted(t *testing.T) {
 	for i := 1; i < len(all); i++ {
 		if all[i-1].Slug >= all[i].Slug {
 			t.Errorf("All() not sorted at %q >= %q", all[i-1].Slug, all[i].Slug)
+		}
+	}
+}
+
+func TestCLITransportsLinkInstallDocs(t *testing.T) {
+	re := regexp.MustCompile(`^CLI \(\[[a-z0-9-]+\]\(https://[^)\s]+\)\)$`)
+	for _, p := range providers {
+		if strings.Contains(p.Transport, "CLI") && !re.MatchString(p.Transport) {
+			t.Errorf("provider %q CLI transport %q must link official install docs or repo: want CLI ([<bin>](https://...))",
+				p.Slug, p.Transport)
 		}
 	}
 }
