@@ -190,6 +190,48 @@ or secret value is ever printed.
 
 ## Other subcommands
 
+### `pod exec [name] -- <command...>`
+
+Run a single non-interactive command on a running pod via its adapter
+connector. Without a pod name before `--`, targets the active pod.
+
+| Flag | Default | Notes |
+|------|---------|-------|
+| `--cwd` | — | Working directory on the pod |
+| `--env` | — | Repeatable `KEY=VALUE` (overrides `--env-file`; later wins) |
+| `--env-file` | — | Repeatable path to a `KEY=VALUE` file (`#` comments, blank lines, optional `export ` prefix) |
+| `--format` | `text` | `json` or `yaml` emits `{pod, command, stdout, stderr, exit_code}` |
+
+Env keys must match `^[A-Za-z_][A-Za-z0-9_]*$` (exit 2 on malformed
+entries). In default text format, remote stdout and stderr stream
+directly to stdout and stderr. Non-zero remote exit codes propagate in
+every format.
+
+```bash
+pod exec trainer-1 --cwd /workspace --env MODE=eval -- python eval.py
+pod exec --env-file .env -- uname -a
+pod exec --format json trainer-1 -- hostname
+```
+
+### `pod cp <src> <dst>`
+
+Copy a file or directory between the local machine and a running pod
+using `<pod>:<path>` syntax. Exactly one of `<src>` or `<dst>` must
+be remote (both local or both remote exit 2; stopped pod exits 4).
+
+| Flag | Default | Notes |
+|------|---------|-------|
+| `--format` | `text` | `json` or `yaml` emits `{direction, pod, local, remote, kind}` |
+
+Copying a local directory archives it as `.tar.gz`, uploads it to the
+pod, extracts it into `<dst>`, and removes the temporary archive.
+
+```bash
+pod cp ./config.yaml trainer-1:/workspace/config.yaml
+pod cp ./src trainer-1:/workspace/src
+pod cp trainer-1:/workspace/metrics.json ./metrics.json
+```
+
 ### `pod launch [tool]`
 
 Attach a development tool to a running pod. See
