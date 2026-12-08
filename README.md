@@ -67,10 +67,6 @@ CLI ──→ PodService (domain.Service[Pod]) ──→ Adapter
  └─ domain/      pod types, state machine
 ```
 
-Domain layer built on `kit/domain` — generic Entity,
-Repository[T], Service[T] with middleware, StateMachine with
-bus hooks. Pod is the first consumer; tlc and aps follow.
-
 ## Adapters
 
 <!-- [[[cog
@@ -81,20 +77,20 @@ cog.out(subprocess.check_output(
 ]]] -->
 | Adapter | Transport | Purpose | Status |
 |---------|-----------|---------|--------|
-| AWS | CLI (aws) | EC2 instance management | v1 |
-| Daytona | CLI shell-out | Persistent dev environments | v1 |
-| DigitalOcean | CLI (doctl) | Droplet provisioning | v1 |
-| Docker | CLI shell-out | Local container lifecycle | v1 |
+| AWS | CLI ([aws](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)) | EC2 instance management | v1 |
+| Daytona | CLI ([daytona](https://www.daytona.io/docs/tools/cli/)) | Persistent dev environments | v1 |
+| DigitalOcean | CLI ([doctl](https://docs.digitalocean.com/reference/doctl/how-to/install/)) | Droplet provisioning | v1 |
+| Docker | CLI ([docker](https://docs.docker.com/get-docker/)) | Local container lifecycle | v1 |
 | E2B | Go SDK / HTTP | Ephemeral sandboxed execution | v1 |
 | exe.dev | HTTP + SSH | Persistent agent VMs | v1 |
-| GCP | CLI (gcloud) | Compute Engine instances | v1 |
-| Hetzner | CLI (hcloud) | Cloud server lifecycle | v1 |
+| GCP | CLI ([gcloud](https://cloud.google.com/sdk/docs/install)) | Compute Engine instances | v1 |
+| Hetzner | CLI ([hcloud](https://github.com/hetznercloud/cli#installation)) | Cloud server lifecycle | v1 |
 | Mock | In-memory | Testing, CI, demos | v1 |
 | Modal | Go SDK (gRPC) | Serverless sandboxes | v1 |
-| OpenShell | CLI shell-out | Policy-enforced agent sandboxes | v1 |
+| OpenShell | CLI ([openshell](https://docs.nvidia.com/openshell/latest/about/installation)) | Policy-enforced agent sandboxes | v1 |
 | Runloop | HTTP API | Suspendable devboxes | v1 |
 | Runpod | HTTP API | GPU cloud pods | v1 |
-| SkyPilot | CLI shell-out | Multi-cloud GPU orchestration | v1 |
+| SkyPilot | CLI ([sky](https://docs.skypilot.co/en/latest/getting-started/installation.html)) | Multi-cloud GPU orchestration | v1 |
 | Sprites | REST + Go SDK | Fly.io-backed agent sandboxes | v1 |
 | SSH-only | SSH | BYO machine | v1 |
 <!-- [[[end]]] -->
