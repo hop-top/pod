@@ -23,6 +23,7 @@ func TestMain(m *testing.M) {
 
 func hostKeyConnect(t *testing.T) string {
 	t.Helper()
+	t.Setenv("USER", "jdoe")
 	a := New(WithRunner(&fakeRunner{results: []fakeResult{{stdout: "z-a\n"}, {stdout: "203.0.113.7\n"}}}))
 	conn, err := a.Connect(context.Background(), "vm-1")
 	if err != nil {
