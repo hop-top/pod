@@ -27,6 +27,12 @@ updates:
         applies-to: security-updates
         patterns:
           - "*"
+        exclude-patterns:
+          - "hop.top/*"
+    ignore:
+      # Owned hop.top/* modules resolve outside Dependabot's egress allowlist
+      # and move via local release flows.
+      - dependency-name: "hop.top/*"
 
   - package-ecosystem: github-actions
     directories:
