@@ -2,8 +2,10 @@
 .xray/
 .xray_cache.db
 
-# Build output (conformance recording builds ./bin/pod).
+# Build and coverage output (conformance recording builds ./bin/pod).
 /bin/
+/dist/
+coverage.out
 
 # Local env (mise loads this; never commit)
 .env
