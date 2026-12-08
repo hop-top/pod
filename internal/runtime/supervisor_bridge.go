@@ -360,8 +360,7 @@ func (f SSHBridge) Stop(pid int, local string) error {
 	if pid <= 0 {
 		return nil
 	}
-	out, _ := exec.Command("ps", "-o", "command=", "-p", fmt.Sprint(pid)).Output()
-	line := string(out)
+	line := procCmdline(pid)
 	if !strings.Contains(line, "supervisor bridge") || !strings.Contains(line, local) {
 		return nil
 	}
@@ -378,4 +377,12 @@ func (f SSHBridge) Stop(pid int, local string) error {
 		return err
 	}
 	return nil
+}
+
+func procCmdline(pid int) string {
+	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err == nil && len(b) > 0 {
+		return strings.ReplaceAll(string(b), "\x00", " ")
+	}
+	out, _ := exec.Command("ps", "-o", "command=", "-p", fmt.Sprint(pid)).Output()
+	return string(out)
 }

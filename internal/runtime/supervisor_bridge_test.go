@@ -69,6 +69,14 @@ func startServer(t *testing.T, srv *runtime.BridgeServer) (sock string, cancel f
 
 func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
 
+func procCmdline(pid int) string {
+	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err == nil && len(b) > 0 {
+		return strings.ReplaceAll(string(b), "\x00", " ")
+	}
+	out, _ := exec.Command("ps", "-o", "command=", "-p", fmt.Sprint(pid)).Output()
+	return string(out)
+}
+
 func waitGone(t *testing.T, pid int, what string) {
 	t.Helper()
 	for i := 0; i < 100; i++ {
@@ -247,8 +255,8 @@ func TestSSHBridgeDetachedHelper(t *testing.T) {
 		t.Fatalf("socket: %v %v", err, fi)
 	}
 	// the returned pid is the listener itself, in its own session
-	out, _ := exec.Command("ps", "-o", "command=", "-p", strconv.Itoa(pid)).Output()
-	if !strings.Contains(string(out), "supervisor bridge") || !strings.Contains(string(out), local) {
+	out := procCmdline(pid)
+	if !strings.Contains(out, "supervisor bridge") || !strings.Contains(out, local) {
 		t.Fatalf("pid %d is not the bridge helper: %q", pid, out)
 	}
 	if sid, err := getsid(pid); err != nil || sid != pid {
