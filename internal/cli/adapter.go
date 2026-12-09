@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"sort"
@@ -245,7 +246,22 @@ Unknown adapter names are an error (exit 3); run
 				return output.RenderPlan(cmd.OutOrStdout(), format, plan)
 			}
 
-			return runAdapterInstall(cmd, name, false)
+			format := a.Root.Viper.GetString("format")
+			if format == output.JSON || format == output.YAML {
+				// stdout carries only the result document: prose and
+				// child output go to stderr.
+				res, err := runAdapterInstall(
+					name, false, cmd.ErrOrStderr(), cmd.ErrOrStderr(),
+				)
+				if err != nil {
+					return err
+				}
+				return output.Render(cmd.OutOrStdout(), format, res)
+			}
+			_, err := runAdapterInstall(
+				name, false, cmd.OutOrStdout(), os.Stdout,
+			)
+			return err
 		},
 	}
 
@@ -303,54 +319,69 @@ func PromptAdapterInstall(
 		}
 	}
 
-	err = runAdapterInstall(cmd, provider, autoApproved)
+	// Another command owns stdout here: all install prose is stderr.
+	_, err = runAdapterInstall(
+		provider, autoApproved, cmd.ErrOrStderr(), cmd.ErrOrStderr(),
+	)
 	return err == nil
 }
 
+// adapterInstallResult is the --format json|yaml document of
+// `pod adapter install`.
+type adapterInstallResult struct {
+	Adapter  string   `json:"adapter"  yaml:"adapter"`
+	Commands []string `json:"commands" yaml:"commands"`
+	Setup    string   `json:"setup"    yaml:"setup"`
+}
+
+// runAdapterInstall runs the adapter's install commands. prose
+// receives the progress and setup lines (silent suppresses the
+// "Running" lines); childOut receives the commands' own stdout.
 func runAdapterInstall(
-	cmd *cobra.Command, name string, silent bool,
-) error {
+	name string, silent bool, prose, childOut io.Writer,
+) (adapterInstallResult, error) {
+	res := adapterInstallResult{
+		Adapter: name, Commands: []string{},
+	}
 	info, ok := adapterInstallInfo[name]
 	if !ok {
-		return &output.Error{
+		return res, &output.Error{
 			Code:         output.CodeNotFound,
 			Message:      fmt.Sprintf("unknown adapter %q", name),
 			SuggestedFix: "run `pod adapter list` to see available adapters",
 			ExitCode:     3,
 		}
 	}
+	res.Setup = info.Setup
 
 	if name == "mock" || name == "ssh" {
-		fmt.Fprintln(cmd.OutOrStdout(), info.Setup)
-		return nil
+		fmt.Fprintln(prose, info.Setup)
+		return res, nil
 	}
 
 	for _, c := range info.Install {
 		if !silent {
-			fmt.Fprintf(cmd.OutOrStdout(),
-				"Running: %s\n", c,
-			)
+			fmt.Fprintf(prose, "Running: %s\n", c)
 		}
 		// c is a compile-time constant from adapterInstallInfo
 		// (some entries are pipelines, hence the shell). User
 		// input only selects the map entry above; it is never
 		// interpolated into the command string.
 		p := exec.Command("sh", "-c", c)
-		p.Stdout = os.Stdout
+		p.Stdout = childOut
 		p.Stderr = os.Stderr
 		if err := p.Run(); err != nil {
-			return fmt.Errorf(
+			return res, fmt.Errorf(
 				"install %s failed: %w", name, err,
 			)
 		}
+		res.Commands = append(res.Commands, c)
 	}
 
 	if info.Setup != "" {
-		fmt.Fprintf(cmd.OutOrStdout(),
-			"\nSetup: %s\n", info.Setup,
-		)
+		fmt.Fprintf(prose, "\nSetup: %s\n", info.Setup)
 	}
-	return nil
+	return res, nil
 }
 
 // isAutoInstallEnabled checks adapter.auto-install config.

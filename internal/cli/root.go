@@ -192,11 +192,30 @@ func (a *App) implicitSSH(
 		return err
 	}
 
+	if format := a.Root.Viper.GetString("format"); format == output.JSON ||
+		format == output.YAML {
+		return output.Render(cmd.OutOrStdout(), format, sshPlaceholder{
+			Name: pod.Name,
+			ID:   pod.ID,
+			Note: "SSH into a pod requires the ssh-remote track",
+			Next: "pod show " + pod.Name,
+		})
+	}
+
 	cmd.Printf("SSH into pod %q (id=%s) — "+
 		"requires ssh-remote track.\n"+
 		"Run: pod show %s\n",
 		pod.Name, pod.ID, pod.Name)
 	return nil
+}
+
+// sshPlaceholder is the --format json|yaml document of the implicit
+// `pod <name>` ssh form until the ssh-remote track lands.
+type sshPlaceholder struct {
+	Name string `json:"name" yaml:"name"`
+	ID   string `json:"id"   yaml:"id"`
+	Note string `json:"note" yaml:"note"`
+	Next string `json:"next" yaml:"next"`
 }
 
 // isNotFoundEnvelope reports whether err unwraps to a structured

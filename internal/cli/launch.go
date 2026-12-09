@@ -144,9 +144,26 @@ func (a *App) runLaunch(
 	})
 }
 
+// toolRow is one entry of the `pod launch` tool list.
+type toolRow struct {
+	Name   string `json:"name"   yaml:"name"`
+	Binary string `json:"binary" yaml:"binary"`
+	Type   string `json:"type"   yaml:"type"`
+}
+
 func (a *App) listTools(cmd *cobra.Command) error {
 	svc := a.launchService(cmd)
 	tools := svc.ListTools()
+
+	if format := a.Root.Viper.GetString("format"); !isTerminalFormat(format) {
+		rows := make([]toolRow, 0, len(tools))
+		for _, t := range tools {
+			rows = append(rows, toolRow{
+				Name: t.Name, Binary: t.Binary, Type: t.Type.String(),
+			})
+		}
+		return output.Render(cmd.OutOrStdout(), format, rows)
+	}
 
 	cmd.Println("Available tools:")
 	for _, t := range tools {
@@ -225,10 +242,20 @@ func stdinIsTTY() bool {
 // sessions print nothing: the harness owns the terminal.
 func printReport(cmd *cobra.Command, r launch.Report) {
 	if r.DryRun {
-		cmd.Printf("Tool: %s (agent on pod)\nPod: %s\n", r.Tool, r.Pod)
+		kind := r.Type
+		if kind == "" {
+			kind = "agent on pod"
+		}
+		cmd.Printf("Tool: %s (%s)\nPod: %s\n", r.Tool, kind, r.Pod)
+		if r.Model != "" {
+			cmd.Printf("Model: %s\n", r.Model)
+		}
 		cmd.Println("Steps:")
 		for i, s := range r.Steps {
 			cmd.Printf("  %d. %s\n", i+1, s)
+		}
+		if len(r.ExtraArgs) > 0 {
+			cmd.Printf("Extra args: %v\n", r.ExtraArgs)
 		}
 		return
 	}

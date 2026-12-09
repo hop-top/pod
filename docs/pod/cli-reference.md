@@ -141,7 +141,9 @@ optional `[name]` will default to this pod.
 ### `pod adapter list` / `pod adapter install <adapter>`
 
 Manage compute adapter prerequisites (binary checks, install
-scripts).
+scripts). `install --format json|yaml` emits
+`{adapter, commands, setup}` on stdout; progress and install-command
+output go to stderr.
 
 ### `pod secret set|list|rm`
 
@@ -232,6 +234,11 @@ pod cp ./src trainer-1:/workspace/src
 pod cp trainer-1:/workspace/metrics.json ./metrics.json
 ```
 
+### `pod upload <name> <local-path> <remote-path>`
+
+Upload one local file to a running pod. Silent on success;
+`--format json|yaml` emits `{pod, local, remote, uploaded}`.
+
 ### `pod launch [tool]`
 
 Attach a development tool to a running pod. See
@@ -248,7 +255,10 @@ terminal attaches when stdin is a terminal.
 | `--local` | Run the harness on this machine: forward the model port, set env, spawn locally |
 | `--detach` | Start the session and print how to attach and view it |
 | `--dry-run` | Print the plan; touch nothing |
-| `--format json` | Report `pod`, `tool`, `runtime`, `session`, `reused`, `attached`, `attach`, `view`, `dry_run` |
+| `--format json` | Report `pod`, `tool`, `runtime`, `session`, `reused`, `attached`, `attach`, `view`, `dry_run`; a `--dry-run` plan adds `steps`, plus `type`, `model`, `extra_args` where they apply |
+
+With no tool, `pod launch --format json|yaml` lists the tools as
+`[{name, binary, type}]`.
 
 Runtime details: [devcontainer](devcontainer.md).
 
