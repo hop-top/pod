@@ -3,6 +3,7 @@ package launch
 import (
 	"context"
 	"fmt"
+	"sort"
 
 	"hop.top/kit/go/console/output"
 	kitdomain "hop.top/kit/go/runtime/domain"
@@ -265,20 +266,37 @@ func (s *Service) printViewerPlan(
 	pod *domain.Pod,
 	opts LaunchOptions,
 ) error {
-	fmt.Printf("Tool: %s (%s)\n", tool.Name, tool.Type)
-	fmt.Printf("Pod: %s\n", pod.Name)
-	fmt.Println("Steps:")
-	if opts.Viewer.Terminal {
-		fmt.Println("  1. Attach read-only tmux client over SSH")
-		return nil
+	var steps []string
+	switch {
+	case opts.Viewer.Terminal:
+		steps = []string{"Attach read-only tmux client over SSH"}
+	case opts.Viewer.NoOpen:
+		steps = []string{
+			"Read the recorded view session",
+			"Print the local view URL",
+		}
+	default:
+		steps = []string{
+			"Read the recorded view session",
+			"Open the local view URL in a browser",
+		}
 	}
-	fmt.Println("  1. Read the recorded view session")
-	if opts.Viewer.NoOpen {
-		fmt.Println("  2. Print the local view URL")
-		return nil
-	}
-	fmt.Println("  2. Open the local view URL in a browser")
+	s.reportPlan(Report{
+		Pod:    pod.Name,
+		Tool:   tool.Name,
+		Type:   tool.Type.String(),
+		DryRun: true,
+		Steps:  steps,
+	})
 	return nil
+}
+
+// reportPlan hands a dry-run plan to the Report sink; a nil sink
+// drops it.
+func (s *Service) reportPlan(r Report) {
+	if s.Report != nil {
+		s.Report(r)
+	}
 }
 
 // ListTools returns all registered tools.
@@ -315,44 +333,38 @@ func (s *Service) printPlan(
 	target *ResolvedTarget,
 	opts LaunchOptions,
 ) error {
-	fmt.Printf("Tool: %s (%s)\n", tool.Name, tool.Type)
-	fmt.Printf("Pod: %s\n", target.PodName)
-	if target.ModelID != "" {
-		fmt.Printf("Model: %s\n", target.ModelID)
-	}
-	fmt.Println("Steps:")
-
-	step := 1
+	var steps []string
 	switch tool.Type {
 	case RemoteIDE:
-		fmt.Printf("  %d. Upsert SSH config\n", step)
-		step++
-		fmt.Printf(
-			"  %d. Install remote server\n", step,
-		)
-		step++
-		fmt.Printf(
-			"  %d. Open %s\n", step, tool.Binary,
+		steps = append(steps,
+			"Upsert SSH config",
+			"Install remote server",
+			"Open "+tool.Binary,
 		)
 	case LocalAgent:
-		fmt.Printf(
-			"  %d. Forward port %d\n",
-			step, target.Port,
+		steps = append(steps,
+			fmt.Sprintf("Forward port %d", target.Port),
 		)
-		step++
-		for k, v := range tool.EnvVars {
-			fmt.Printf(
-				"  %d. Set %s=%s\n", step, k, v,
-			)
-			step++
+		keys := make([]string, 0, len(tool.EnvVars))
+		for k := range tool.EnvVars {
+			keys = append(keys, k)
 		}
-		fmt.Printf(
-			"  %d. Spawn: %s\n", step, tool.Binary,
-		)
+		sort.Strings(keys)
+		for _, k := range keys {
+			steps = append(steps,
+				fmt.Sprintf("Set %s=%s", k, tool.EnvVars[k]))
+		}
+		steps = append(steps, "Spawn: "+tool.Binary)
 	}
 
-	if len(opts.ExtraArgs) > 0 {
-		fmt.Printf("Extra args: %v\n", opts.ExtraArgs)
-	}
+	s.reportPlan(Report{
+		Pod:       target.PodName,
+		Tool:      tool.Name,
+		Type:      tool.Type.String(),
+		Model:     target.ModelID,
+		DryRun:    true,
+		Steps:     steps,
+		ExtraArgs: opts.ExtraArgs,
+	})
 	return nil
 }

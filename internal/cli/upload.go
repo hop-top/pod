@@ -67,5 +67,25 @@ func (a *App) runUpload(cmd *cobra.Command, args []string) error {
 			ExitCode: 1,
 		}
 	}
+
+	// Human format stays silent on success; json/yaml get a result
+	// document.
+	format := a.Root.Viper.GetString("format")
+	if format == output.JSON || format == output.YAML {
+		return output.Render(cmd.OutOrStdout(), format, uploadResult{
+			Pod:      r.Pod.Name,
+			Local:    localPath,
+			Remote:   remotePath,
+			Uploaded: true,
+		})
+	}
 	return nil
+}
+
+// uploadResult is the --format json|yaml document of `pod upload`.
+type uploadResult struct {
+	Pod      string `json:"pod"      yaml:"pod"`
+	Local    string `json:"local"    yaml:"local"`
+	Remote   string `json:"remote"   yaml:"remote"`
+	Uploaded bool   `json:"uploaded" yaml:"uploaded"`
 }

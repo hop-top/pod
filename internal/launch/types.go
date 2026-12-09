@@ -74,6 +74,11 @@ type Report struct {
 	View     string   `json:"view"`
 	DryRun   bool     `json:"dry_run"`
 	Steps    []string `json:"steps,omitempty"`
+	// Type, Model and ExtraArgs are set on the dry-run plan of a
+	// non-harness tool (viewer, remote IDE, local agent).
+	Type      string   `json:"type,omitempty"`
+	Model     string   `json:"model,omitempty"`
+	ExtraArgs []string `json:"extra_args,omitempty"`
 }
 
 // ViewerOptions carries the viewer-only flags. They are inert for
