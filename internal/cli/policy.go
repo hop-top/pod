@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -28,6 +27,10 @@ var (
 	policyErr  error
 )
 
+// Roles come from KIT_POLICY_ROLE / $USER: kit resolves no principal
+// from the environment unless the engine opts in, and pod is a local
+// CLI (never server mode) where CI sets KIT_POLICY_ROLE=cibot.
+//
 // initPolicyEngine loads the policy YAML, builds a CEL-backed engine,
 // and returns it. Idempotent: subsequent calls return the previously-
 // constructed engine (or the captured boot error). Misconfig fails
@@ -48,7 +51,7 @@ func initPolicyEngine() (*policy.Engine, error) {
 			policyErr = err
 			return
 		}
-		eng, err := withcel.New(cfg, policy.WithPrincipalResolver(podPrincipalResolver))
+		eng, err := withcel.New(cfg, policy.WithEnvPrincipal())
 		if err != nil {
 			policyErr = fmt.Errorf("policy: build engine: %w", err)
 			return
@@ -106,17 +109,6 @@ func loadPolicyConfig() (*policy.Config, error) {
 		return nil, fmt.Errorf("policy: load %s: %w", path, err)
 	}
 	return cfg, nil
-}
-
-// podPrincipalResolver wraps kit's DefaultPrincipalResolver. The
-// default resolver checks ContextPrincipalKey on ctx, then
-// KIT_POLICY_ROLE env var, then $USER. CI workflows set
-// KIT_POLICY_ROLE=cibot to opt into the cibot role; aps profile
-// integration is a deliberate follow-up since kit cannot import aps
-// (layering). podPrincipalResolver exists as the seam where aps
-// resolution lands when the wsm/aps integration is wired through.
-func podPrincipalResolver(ctx context.Context) policy.Principal {
-	return policy.DefaultPrincipalResolver(ctx)
 }
 
 // resetPolicyForTest clears the bootstrap state so tests in the
