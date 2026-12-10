@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.0-alpha.1](https://github.com/hop-top/pod/compare/v0.1.0-alpha.0...v0.1.0-alpha.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **cli:** drop schema-version arg from EmitManifest ([4baf57f](https://github.com/hop-top/pod/commit/4baf57f751368f2a64706e6d7e85a61d6c7a15b7))
+* **cli:** register wide format with kit registry ([09de769](https://github.com/hop-top/pod/commit/09de769d45c4aa8a3c1284ffe535ef0bbe22a3b8))
+* **cli:** result documents for adapter install, upload, launch, implicit ssh ([1890942](https://github.com/hop-top/pod/commit/18909421d70244edabf4898d119a216d73af244c))
+* **policy:** opt in to env principal for local CLI ([cc8bffa](https://github.com/hop-top/pod/commit/cc8bffab5f589570a8d58c5d4f718c601a8f3373))
+
 ## 0.1.0-alpha.0 (2026-12-08)
 
 
