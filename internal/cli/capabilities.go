@@ -11,11 +11,6 @@ import (
 	"hop.top/kit/go/console/output"
 )
 
-// capabilitiesSchemaVersion is the CLI-surface schema version the
-// capabilities document claims. Distinct from the binary semver: it
-// evolves when the introspection shape changes.
-const capabilitiesSchemaVersion = "1.0"
-
 // capabilityLeaf is one invocable leaf in the capabilities document:
 // full command path, leaf name, contract annotations, and the leaf's
 // local flag surface.
@@ -68,7 +63,7 @@ leaf listing. The document mirrors the live command tree, so a leaf
 listed here is invocable as printed.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			m := speccli.EmitManifest(a.Root, capabilitiesSchemaVersion)
+			m := speccli.EmitManifest(a.Root)
 			doc := capabilitiesDoc{
 				Tool:          m.Tool,
 				Version:       m.Version,
