@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 
@@ -22,6 +23,21 @@ var version = "dev"
 // formatWide is the pod-specific table variant with extra columns.
 // It extends kit's formatter registry for list/show style leaves.
 const formatWide = "wide"
+
+func init() { output.Default.Register(wideFormatter{}) }
+
+// wideFormatter registers "wide" with kit so the root --format
+// validation accepts it. Leaves render the wide columns themselves
+// before reaching Render; the fallback is the plain table.
+type wideFormatter struct{}
+
+func (wideFormatter) Key() string                  { return formatWide }
+func (wideFormatter) Extensions() []string         { return nil }
+func (wideFormatter) Options() []output.OptionSpec { return nil }
+func (wideFormatter) Render(w io.Writer, data any, o output.Options, cols []string) error {
+	f, _ := output.Default.Lookup(output.Table)
+	return f.Render(w, data, o, cols)
+}
 
 // App holds the wired CLI root and domain components.
 type App struct {
@@ -286,7 +302,7 @@ func validateFormatFlag(cmd *cobra.Command) error {
 	if val == "" {
 		return nil
 	}
-	keys := append(output.Default.Keys(), formatWide)
+	keys := output.Default.Keys()
 	sort.Strings(keys)
 	for _, k := range keys {
 		if val == k {
