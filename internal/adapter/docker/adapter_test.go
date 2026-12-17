@@ -563,3 +563,12 @@ func TestCreate_NoGPUNeedsNoNvidiaRuntime(t *testing.T) {
 		}
 	}
 }
+
+func TestPlacementRefusedByDocker(t *testing.T) {
+	p := &poddomain.Placement{Network: "net-1"}
+	err := poddomain.CheckPlacement(New(), p)
+	if err == nil || !strings.Contains(err.Error(), "network") ||
+		!strings.Contains(err.Error(), "docker") {
+		t.Fatalf("err = %v", err)
+	}
+}

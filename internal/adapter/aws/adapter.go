@@ -77,43 +77,13 @@ func (a *Adapter) Create(
 	ctx context.Context,
 	spec poddomain.PodSpec,
 ) (*poddomain.Pod, poddomain.Connector, error) {
-	// Basic implementation placeholder using aws-cli.
-	// Users can provide overrides like aws.region, aws.instance_type, aws.image_id.
-
-	instanceType, _ := spec.Overrides["aws.instance_type"].(string)
-	if instanceType == "" {
-		if spec.CPU == 1 && spec.RAM <= 1 {
-			instanceType = "t2.micro"
-		} else if spec.CPU == 1 && spec.RAM <= 2 {
-			instanceType = "t2.small"
-		} else if spec.CPU == 2 && spec.RAM <= 4 {
-			instanceType = "t2.medium"
-		} else {
-			instanceType = "t2.micro"
-		}
+	// Options come from spec overrides (aws.*); see launch.go. With
+	// a launch template only explicitly set options are passed.
+	cfg, err := parseLaunchConfig(spec)
+	if err != nil {
+		return nil, nil, fmt.Errorf("aws create: %w", err)
 	}
-
-	imageID, _ := spec.Overrides["aws.image_id"].(string)
-	if imageID == "" {
-		imageID = spec.Image
-	}
-	if imageID == "" {
-		// Use a dummy image ID if not provided, though typically required.
-		imageID = "ami-xxxxxxxx"
-	}
-
-	args := []string{
-		"ec2", "run-instances",
-		"--image-id", imageID,
-		"--instance-type", instanceType,
-		"--count", "1",
-		"--output", "json",
-	}
-
-	// Add region if provided.
-	if region, ok := spec.Overrides["aws.region"].(string); ok && region != "" {
-		args = append(args, "--region", region)
-	}
+	args := cfg.runInstancesArgs(spec)
 
 	stdout, stderr, err := a.run.Run(ctx, "aws", args...)
 	if err != nil {
@@ -167,8 +137,9 @@ func (a *Adapter) Stop(ctx context.Context, id string) error {
 	return nil
 }
 
-// Connect resolves the instance's public address through the aws
-// CLI and returns an SSH connector. The login is `ubuntu` (the
+// Connect resolves the instance's address per placement.connect
+// (public by default, private, or a host template) and returns an
+// SSH connector. The login is `ubuntu` (the
 // Ubuntu AMIs' default) unless aws.ssh_user overrides it; the key
 // comes from aws.ssh_key, else ssh's default identities.
 func (a *Adapter) Connect(ctx context.Context, id string) (poddomain.Connector, error) {
@@ -176,21 +147,46 @@ func (a *Adapter) Connect(ctx context.Context, id string) (poddomain.Connector, 
 		return nil, fmt.Errorf("aws connect: %w", err)
 	}
 	ov := poddomain.OverridesFromContext(ctx)
-	args := []string{
-		"ec2", "describe-instances", "--instance-ids", id,
-		"--query", "Reservations[0].Instances[0].[PublicIpAddress,PublicDnsName]",
-		"--output", "text",
+	pl, podName := poddomain.PlacementFromContext(ctx)
+	if err := pl.Validate(); err != nil {
+		return nil, fmt.Errorf("aws connect: %w", err)
 	}
-	if region := sshconn.Str(ov, "aws.region"); region != "" {
-		args = append(args, "--region", region)
-	}
-	stdout, stderr, err := a.run.Run(ctx, "aws", args...)
-	if err != nil {
-		return nil, fmt.Errorf("aws describe-instances: %w\nstderr: %s", err, stderr)
-	}
-	host := sshconn.Address(stdout)
-	if host == "" {
-		return nil, fmt.Errorf("aws: instance %q has no public address (stopped, or no public IP assigned)", id)
+	region := sshconn.Str(ov, keyRegion)
+	mode := pl.Mode()
+	var host string
+	if mode == poddomain.ConnectHost {
+		var err error
+		host, err = pl.ResolveHost(poddomain.HostVars{
+			ID: id, Name: podName,
+			Label: func(key string) (string, error) { return a.instanceTag(ctx, id, key, region) },
+		})
+		if err != nil {
+			return nil, fmt.Errorf("aws connect: %w", err)
+		}
+	} else {
+		query := "Reservations[0].Instances[0].[PublicIpAddress,PublicDnsName]"
+		if mode == poddomain.ConnectPrivate {
+			query = "Reservations[0].Instances[0].PrivateIpAddress"
+		}
+		args := []string{
+			"ec2", "describe-instances", "--instance-ids", id,
+			"--query", query, "--output", "text",
+		}
+		if region != "" {
+			args = append(args, "--region", region)
+		}
+		stdout, stderr, err := a.run.Run(ctx, "aws", args...)
+		if err != nil {
+			return nil, fmt.Errorf("aws describe-instances: %w\nstderr: %s", err, stderr)
+		}
+		host = sshconn.Address(stdout)
+		if host == "" {
+			if mode == poddomain.ConnectPrivate {
+				return nil, fmt.Errorf("aws: instance %q has no private address (terminated?)", id)
+			}
+			return nil, fmt.Errorf("aws: instance %q has no public address (stopped, or no public IP assigned; "+
+				"set placement.connect: private for instances without one)", id)
+		}
 	}
 	user := sshconn.Str(ov, "aws.ssh_user")
 	if user == "" {
@@ -218,4 +214,37 @@ func parseInstanceID(stdout string) string {
 		return ""
 	}
 	return out.Instances[0].InstanceID
+}
+
+// PlacementSupport declares every placement field: the adapter maps
+// all of them onto run-instances.
+func (a *Adapter) PlacementSupport() []poddomain.PlacementField {
+	return []poddomain.PlacementField{
+		poddomain.PlacementTemplate, poddomain.PlacementNetwork,
+		poddomain.PlacementFirewalls, poddomain.PlacementIdentityProfile,
+		poddomain.PlacementLabels, poddomain.PlacementPublicIP,
+		poddomain.PlacementConnect,
+	}
+}
+
+// instanceTag reads one tag value of an instance (for {label:KEY}
+// in placement.connect_host).
+func (a *Adapter) instanceTag(ctx context.Context, id, key, region string) (string, error) {
+	args := []string{
+		"ec2", "describe-instances", "--instance-ids", id,
+		"--query", "Reservations[0].Instances[0].Tags[?Key==`" + key + "`].Value | [0]",
+		"--output", "text",
+	}
+	if region != "" {
+		args = append(args, "--region", region)
+	}
+	stdout, stderr, err := a.run.Run(ctx, "aws", args...)
+	if err != nil {
+		return "", fmt.Errorf("aws describe-instances: %w\nstderr: %s", err, stderr)
+	}
+	v := sshconn.Address(stdout)
+	if v == "" {
+		return "", fmt.Errorf("aws: instance %q has no tag %q (needed by placement.connect_host)", id, key)
+	}
+	return v, nil
 }

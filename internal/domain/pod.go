@@ -148,6 +148,9 @@ type PodSpec struct {
 	// local state. Off by default; devcontainer runtime only.
 	Supervisor bool `json:"Supervisor,omitempty"`
 	Overrides  map[string]any
+	// Placement is provider-neutral placement and connection;
+	// see Placement. Nil = provider defaults.
+	Placement *Placement `json:"Placement,omitempty"`
 }
 
 // Pod is the core domain entity.
