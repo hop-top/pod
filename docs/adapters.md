@@ -51,13 +51,41 @@ An `SSHConfig` without a pin (SSH-only, SkyPilot's ssh_config
 alias) adds no host-key options, so ssh applies the user's own
 policy.
 
+## Placement
+
+A spec can carry a provider-neutral `placement:` block. Every field
+is optional; unset means the provider's (or the template's) default.
+
+```yaml
+placement:
+  template: site-gpu        # provider-native template / profile
+  template_version: $Latest # needs template
+  network: subnet-0a1b2c3d  # subnet / VPC / network id
+  firewalls: [sg-0123abcd]  # security groups / firewall rules
+  identity_profile: pod-role # IAM profile / service account
+  labels: {team: ml}        # merged with pod's own labels
+  public_ip: false          # unset = provider default
+  connect: host             # public (default) | private | host
+  connect_host: "pod-{name}.mesh"
+```
+
+- Labels `pod:managed=true` and `pod:name=<name>` are always added
+  by pod; user label keys starting with `pod:` are rejected.
+- `connect: host` needs `connect_host`, a host template with the
+  placeholders `{id}`, `{name}` and `{label:KEY}`. It is the way to
+  reach a pod by a mesh hostname with no public IP.
+- Each adapter declares the fields it supports. A field the adapter
+  does not support is refused at create time with an error naming
+  the adapter and the field; it is never ignored. Only the `aws`
+  adapter supports placement today.
+
 ## AWS
 
 EC2 instances through the `aws` CLI. See
 [Cloud VM SSH connector](#cloud-vm-ssh-connector).
 
 - Address: `aws ec2 describe-instances` (public IP, else public
-  DNS by default; private IP with `aws.connect_address: private`).
+  DNS by default; see `placement.connect`).
 - Login: `ubuntu` (the Ubuntu AMIs' default).
 - Override keys: `aws.ssh_user`, `aws.ssh_key` (default: ssh's own
   identities and agent), `aws.region`.
@@ -66,7 +94,8 @@ EC2 instances through the `aws` CLI. See
 
 Site policy (network, firewall, IAM, encryption, block devices, user
 data) belongs in an EC2 launch template managed outside pod, for
-example with OpenTofu. Point pod at it and it launches with
+example with OpenTofu. Point the spec's shared
+[`placement:` block](#placement) at it and pod launches with
 `aws ec2 run-instances --launch-template ...`.
 
 With a launch template, pod passes only the options you set
@@ -74,22 +103,25 @@ explicitly; everything else comes from the template. Without one,
 pod keeps its defaults (instance type from `cpu`/`ram`, `image`
 as the AMI).
 
-| Override key | Effect |
-|--------------|--------|
-| `aws.launch_template` | Template name or `lt-...` id |
-| `aws.launch_template_version` | `$Default`, `$Latest` or a number; needs `aws.launch_template` |
-| `aws.instance_type`, `aws.image_id` | Replace the template's value (`image` in the spec also sets the AMI) |
-| `aws.key_name` | Key pair name |
-| `aws.subnet_id` | Subnet id |
-| `aws.security_group_ids` | List (or comma-separated string) of `sg-...` ids |
-| `aws.instance_profile` | IAM instance profile name or ARN |
-| `aws.no_public_ip` | `true` passes `--no-associate-public-ip-address` |
-| `aws.tags` | Map (or list of `key=value`) applied to the instance and its volumes |
-| `aws.connect_address` | `public` (default) or `private` |
+The AWS adapter supports every placement field:
 
-pod always adds the tags `pod:managed=true` and `pod:name=<pod name>`
-to the instance and its volumes, so it can find what it launched.
-User tag keys starting with `pod:` are rejected.
+| Placement field | AWS mapping |
+|-----------------|-------------|
+| `template`, `template_version` | `--launch-template` by name or `lt-...` id; version `$Default`, `$Latest` or a number |
+| `network` | `--subnet-id` (`subnet-...`) |
+| `firewalls` | `--security-group-ids` (`sg-...`) |
+| `identity_profile` | `--iam-instance-profile` (`Name=` or, for `arn:...`, `Arn=`) |
+| `labels` | `--tag-specifications` on the instance and its volumes |
+| `public_ip` | `--associate-public-ip-address` / `--no-associate-public-ip-address`; unset passes nothing |
+| `connect` | `public`: public IP, else public DNS; `private`: private IP; `host`: `connect_host` template |
+
+AWS-only keys stay in `overrides:`: `aws.instance_type`,
+`aws.image_id` (the spec's `image` also sets the AMI), `aws.key_name`,
+`aws.region`, `aws.ssh_user`, `aws.ssh_key`.
+
+For `connect: host`, `{label:KEY}` is read from the instance tag
+`KEY` with one extra `aws ec2 describe-instances` call; `{id}` and
+`{name}` need no AWS call.
 
 Example, with a template created elsewhere:
 
@@ -98,14 +130,16 @@ name: gpu-1
 provider: aws
 overrides:
   aws.region: ca-central-1
-  aws.launch_template: site-gpu
-  aws.launch_template_version: $Latest
-  aws.subnet_id: subnet-0a1b2c3d
-  aws.security_group_ids: [sg-0123abcd]
-  aws.no_public_ip: true
-  aws.tags:
+placement:
+  template: site-gpu
+  template_version: $Latest
+  network: subnet-0a1b2c3d
+  firewalls: [sg-0123abcd]
+  public_ip: false
+  labels:
     team: ml
-  aws.connect_address: private
+  connect: host
+  connect_host: "pod-{name}.mesh.internal"
 ```
 
 `pod create -f pod.yaml` runs the equivalent of:
@@ -121,14 +155,18 @@ aws ec2 run-instances \
 Notes:
 
 - `--subnet-id`, `--security-group-ids` and
-  `--no-associate-public-ip-address` are folded by the `aws` CLI into
-  network interface 0 of the request. A template that defines its
-  own network interfaces is overridden on that interface only when
-  you set these keys; leave them unset to keep the template's.
-- `private` connect needs a route from where `pod` runs to the
-  instance's private address (VPN, mesh, bastion network).
-- Other address shapes (for example a mesh hostname) are not
-  supported yet.
+  `--(no-)associate-public-ip-address` are folded by the `aws` CLI
+  into network interface 0 of the request. A template that defines
+  its own network interfaces is overridden on that interface only
+  when you set these fields; leave them unset to keep the
+  template's.
+- The `aws` CLI help says parameters given with `--launch-template`
+  overwrite the template's. The AWS pages checked do not say whether
+  tag lists from the template and the request merge, so do not rely
+  on template tags surviving. pod always sends its own tags and your
+  `labels` in the request.
+- `private` and `host` connect need a route from where `pod` runs to
+  the address (VPN, mesh, bastion network).
 
 Integration tests run the adapter and the real `aws` CLI against the
 [aws-emulator](https://github.com/aws/aws-emulator) (pinned 1.0.523),
