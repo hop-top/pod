@@ -57,10 +57,78 @@ EC2 instances through the `aws` CLI. See
 [Cloud VM SSH connector](#cloud-vm-ssh-connector).
 
 - Address: `aws ec2 describe-instances` (public IP, else public
-  DNS).
+  DNS by default; private IP with `aws.connect_address: private`).
 - Login: `ubuntu` (the Ubuntu AMIs' default).
 - Override keys: `aws.ssh_user`, `aws.ssh_key` (default: ssh's own
   identities and agent), `aws.region`.
+
+### Launch template and placement
+
+Site policy (network, firewall, IAM, encryption, block devices, user
+data) belongs in an EC2 launch template managed outside pod, for
+example with OpenTofu. Point pod at it and it launches with
+`aws ec2 run-instances --launch-template ...`.
+
+With a launch template, pod passes only the options you set
+explicitly; everything else comes from the template. Without one,
+pod keeps its defaults (instance type from `cpu`/`ram`, `image`
+as the AMI).
+
+| Override key | Effect |
+|--------------|--------|
+| `aws.launch_template` | Template name or `lt-...` id |
+| `aws.launch_template_version` | `$Default`, `$Latest` or a number; needs `aws.launch_template` |
+| `aws.instance_type`, `aws.image_id` | Replace the template's value (`image` in the spec also sets the AMI) |
+| `aws.key_name` | Key pair name |
+| `aws.subnet_id` | Subnet id |
+| `aws.security_group_ids` | List (or comma-separated string) of `sg-...` ids |
+| `aws.instance_profile` | IAM instance profile name or ARN |
+| `aws.no_public_ip` | `true` passes `--no-associate-public-ip-address` |
+| `aws.tags` | Map (or list of `key=value`) applied to the instance and its volumes |
+| `aws.connect_address` | `public` (default) or `private` |
+
+pod always adds the tags `pod:managed=true` and `pod:name=<pod name>`
+to the instance and its volumes, so it can find what it launched.
+User tag keys starting with `pod:` are rejected.
+
+Example, with a template created elsewhere:
+
+```yaml
+name: gpu-1
+provider: aws
+overrides:
+  aws.region: ca-central-1
+  aws.launch_template: site-gpu
+  aws.launch_template_version: $Latest
+  aws.subnet_id: subnet-0a1b2c3d
+  aws.security_group_ids: [sg-0123abcd]
+  aws.no_public_ip: true
+  aws.tags:
+    team: ml
+  aws.connect_address: private
+```
+
+`pod create -f pod.yaml` runs the equivalent of:
+
+```bash
+aws ec2 run-instances \
+  --launch-template LaunchTemplateName=site-gpu,Version=\$Latest \
+  --subnet-id subnet-0a1b2c3d --security-group-ids sg-0123abcd \
+  --no-associate-public-ip-address --count 1 --output json \
+  --tag-specifications '[...]' --region ca-central-1
+```
+
+Notes:
+
+- `--subnet-id`, `--security-group-ids` and
+  `--no-associate-public-ip-address` are folded by the `aws` CLI into
+  network interface 0 of the request. A template that defines its
+  own network interfaces is overridden on that interface only when
+  you set these keys; leave them unset to keep the template's.
+- `private` connect needs a route from where `pod` runs to the
+  instance's private address (VPN, mesh, bastion network).
+- Other address shapes (for example a mesh hostname) are not
+  supported yet.
 
 Integration tests run the adapter and the real `aws` CLI against the
 [aws-emulator](https://github.com/aws/aws-emulator) (pinned 1.0.523),
