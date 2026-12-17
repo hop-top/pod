@@ -4,36 +4,20 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
-	"sort"
 	"strings"
 
 	poddomain "hop.top/pod/internal/domain"
 )
 
-// Override keys read by the adapter (spec `overrides:`).
+// AWS-only override keys (spec `overrides:`). Everything provider
+// neutral (template, network, firewalls, identity profile, labels,
+// public IP, connect) comes from the shared spec `placement:` block.
 const (
-	keyLaunchTemplate = "aws.launch_template"
-	keyTemplateVer    = "aws.launch_template_version"
-	keyInstanceType   = "aws.instance_type"
-	keyImageID        = "aws.image_id"
-	keyKeyName        = "aws.key_name"
-	keySubnet         = "aws.subnet_id"
-	keySecurityGroups = "aws.security_group_ids"
-	keyInstanceProf   = "aws.instance_profile"
-	keyNoPublicIP     = "aws.no_public_ip"
-	keyTags           = "aws.tags"
-	keyRegion         = "aws.region"
-	keyConnectAddr    = "aws.connect_address"
+	keyInstanceType = "aws.instance_type"
+	keyImageID      = "aws.image_id"
+	keyKeyName      = "aws.key_name"
+	keyRegion       = "aws.region"
 )
-
-// Connect-address modes.
-const (
-	addrPublic  = "public"
-	addrPrivate = "private"
-)
-
-// podTagPrefix marks tags pod owns; user tags may not use it.
-const podTagPrefix = "pod:"
 
 var (
 	templateIDRe   = regexp.MustCompile(`^lt-[0-9a-f]+$`)
@@ -43,9 +27,9 @@ var (
 	sgRe           = regexp.MustCompile(`^sg-[0-9a-f]+$`)
 )
 
-// launchConfig is the validated, typed form of the aws.* overrides
-// that shape `aws ec2 run-instances`. Empty fields mean "not set":
-// with a launch template they are left to the template.
+// launchConfig is the typed form of the placement block plus the
+// AWS-only overrides, validated for AWS id formats. Empty fields
+// mean "not set": with a launch template they are left to it.
 type launchConfig struct {
 	template     string // raw name or lt-id
 	templateVer  string
@@ -55,22 +39,23 @@ type launchConfig struct {
 	subnetID     string
 	secGroups    []string
 	profile      string
-	noPublicIP   bool
-	tags         map[string]string // user tags only
+	publicIP     *bool
+	placement    *poddomain.Placement
 	region       string
 }
 
-// parseLaunchConfig reads and validates the overrides. spec.Image,
+// parseLaunchConfig reads the placement and overrides. spec.Image,
 // when set, counts as an explicit image id.
 func parseLaunchConfig(spec poddomain.PodSpec) (*launchConfig, error) {
-	ov := spec.Overrides
-	c := &launchConfig{}
+	if err := spec.Placement.Validate(); err != nil {
+		return nil, err
+	}
 	var err error
 	str := func(key string) string {
 		if err != nil {
 			return ""
 		}
-		v, ok := ov[key]
+		v, ok := spec.Overrides[key]
 		if !ok || v == nil {
 			return ""
 		}
@@ -81,139 +66,43 @@ func parseLaunchConfig(spec poddomain.PodSpec) (*launchConfig, error) {
 		}
 		return strings.TrimSpace(s)
 	}
-	c.template = str(keyLaunchTemplate)
-	c.templateVer = str(keyTemplateVer)
-	c.instanceType = str(keyInstanceType)
-	c.imageID = str(keyImageID)
-	c.keyName = str(keyKeyName)
-	c.subnetID = str(keySubnet)
-	c.profile = str(keyInstanceProf)
-	c.region = str(keyRegion)
-	mode := str(keyConnectAddr)
+	c := &launchConfig{
+		instanceType: str(keyInstanceType),
+		imageID:      str(keyImageID),
+		keyName:      str(keyKeyName),
+		region:       str(keyRegion),
+	}
 	if err != nil {
 		return nil, err
 	}
 	if c.imageID == "" {
 		c.imageID = spec.Image
 	}
+	p := spec.Placement
+	c.placement = p
+	if p == nil {
+		return c, nil
+	}
+	c.template, c.templateVer = p.Template, p.TemplateVersion
+	c.subnetID, c.profile, c.publicIP = p.Network, p.IdentityProfile, p.PublicIP
+	c.secGroups = p.Firewalls
 
 	if c.template != "" && !templateIDRe.MatchString(c.template) &&
 		!templateNameRe.MatchString(c.template) {
 		return nil, fmt.Errorf("invalid launch template %q: want a name or an lt-… id", c.template)
 	}
-	if c.templateVer != "" {
-		if c.template == "" {
-			return nil, fmt.Errorf("%s requires %s", keyTemplateVer, keyLaunchTemplate)
-		}
-		if !templateVerRe.MatchString(c.templateVer) {
-			return nil, fmt.Errorf("%s %q: want $Default, $Latest or a version number", keyTemplateVer, c.templateVer)
-		}
+	if c.templateVer != "" && !templateVerRe.MatchString(c.templateVer) {
+		return nil, fmt.Errorf("placement.template_version %q: want $Default, $Latest or a version number", c.templateVer)
 	}
 	if c.subnetID != "" && !subnetRe.MatchString(c.subnetID) {
-		return nil, fmt.Errorf("%s %q: want subnet-…", keySubnet, c.subnetID)
-	}
-	if c.secGroups, err = stringList(ov[keySecurityGroups], keySecurityGroups); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("placement.network %q: want subnet-…", c.subnetID)
 	}
 	for _, g := range c.secGroups {
 		if !sgRe.MatchString(g) {
-			return nil, fmt.Errorf("%s %q: want sg-…", keySecurityGroups, g)
+			return nil, fmt.Errorf("placement.firewalls %q: want sg-…", g)
 		}
-	}
-	if v, ok := ov[keyNoPublicIP]; ok && v != nil {
-		b, isBool := v.(bool)
-		if !isBool {
-			return nil, fmt.Errorf("%s must be a bool, got %T", keyNoPublicIP, v)
-		}
-		c.noPublicIP = b
-	}
-	if c.tags, err = parseTags(ov[keyTags]); err != nil {
-		return nil, err
-	}
-	if mode != "" && mode != addrPublic && mode != addrPrivate {
-		return nil, fmt.Errorf("%s %q: want %s or %s", keyConnectAddr, mode, addrPublic, addrPrivate)
 	}
 	return c, nil
-}
-
-// stringList accepts a YAML list or a comma-separated string.
-func stringList(v any, key string) ([]string, error) {
-	var raw []string
-	switch x := v.(type) {
-	case nil:
-		return nil, nil
-	case string:
-		raw = strings.Split(x, ",")
-	case []string:
-		raw = x
-	case []any:
-		for _, e := range x {
-			s, ok := e.(string)
-			if !ok {
-				return nil, fmt.Errorf("%s: entries must be strings, got %T", key, e)
-			}
-			raw = append(raw, s)
-		}
-	default:
-		return nil, fmt.Errorf("%s must be a list or comma-separated string, got %T", key, v)
-	}
-	var out []string
-	for _, s := range raw {
-		if s = strings.TrimSpace(s); s != "" {
-			out = append(out, s)
-		}
-	}
-	return out, nil
-}
-
-// parseTags accepts a map or a list of key=value strings.
-func parseTags(v any) (map[string]string, error) {
-	out := map[string]string{}
-	add := func(k, val string) error {
-		if k == "" {
-			return fmt.Errorf("%s: empty tag key", keyTags)
-		}
-		if strings.HasPrefix(k, podTagPrefix) {
-			return fmt.Errorf("%s: tag key %q is reserved for pod (prefix %q)", keyTags, k, podTagPrefix)
-		}
-		out[k] = val
-		return nil
-	}
-	switch x := v.(type) {
-	case nil:
-		return nil, nil
-	case map[string]string:
-		for k, val := range x {
-			if err := add(k, val); err != nil {
-				return nil, err
-			}
-		}
-	case map[string]any:
-		for k, val := range x {
-			s, ok := val.(string)
-			if !ok {
-				return nil, fmt.Errorf("%s: value of %q must be a string, got %T", keyTags, k, val)
-			}
-			if err := add(k, s); err != nil {
-				return nil, err
-			}
-		}
-	default:
-		list, err := stringList(v, keyTags)
-		if err != nil {
-			return nil, err
-		}
-		for _, kv := range list {
-			k, val, ok := strings.Cut(kv, "=")
-			if !ok {
-				return nil, fmt.Errorf("%s: entry %q is not key=value", keyTags, kv)
-			}
-			if err := add(strings.TrimSpace(k), val); err != nil {
-				return nil, err
-			}
-		}
-	}
-	return out, nil
 }
 
 // runInstancesArgs builds the argv for `aws ec2 run-instances`.
@@ -253,10 +142,14 @@ func (c *launchConfig) runInstancesArgs(spec poddomain.PodSpec) []string {
 	if c.keyName != "" {
 		args = append(args, "--key-name", c.keyName)
 	}
-	if c.noPublicIP {
+	if c.publicIP != nil {
 		// The CLI folds this with --subnet-id/--security-group-ids
 		// into network interface 0 (verified with aws-cli 2.43).
-		args = append(args, "--no-associate-public-ip-address")
+		if *c.publicIP {
+			args = append(args, "--associate-public-ip-address")
+		} else {
+			args = append(args, "--no-associate-public-ip-address")
+		}
 	}
 	args = append(args, "--count", "1", "--output", "json",
 		"--tag-specifications", c.tagSpecs(spec.Name))
@@ -300,24 +193,12 @@ func defaultInstanceType(spec poddomain.PodSpec) string {
 type awsTag struct{ Key, Value string }
 
 // tagSpecs renders the --tag-specifications JSON: the same tags on
-// the instance and its volumes. Pod's own tags are always present
-// (user keys under the reserved prefix are rejected at parse time).
+// the instance and its volumes. Pod's own labels are always present
+// (user keys under the reserved prefix are rejected by validation).
 func (c *launchConfig) tagSpecs(name string) string {
-	merged := map[string]string{}
-	for k, v := range c.tags {
-		merged[k] = v
-	}
-	merged[podTagPrefix+"managed"] = "true"
-	if name != "" {
-		merged[podTagPrefix+"name"] = name
-	}
-	keys := make([]string, 0, len(merged))
-	for k := range merged {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	tags := make([]awsTag, 0, len(keys))
-	for _, k := range keys {
+	merged := c.placement.AllLabels(name)
+	tags := make([]awsTag, 0, len(merged))
+	for _, k := range poddomain.SortedKeys(merged) {
 		tags = append(tags, awsTag{k, merged[k]})
 	}
 	type spec struct {

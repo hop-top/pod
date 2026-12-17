@@ -3,6 +3,7 @@ package mock
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	kitdomain "hop.top/kit/go/runtime/domain"
@@ -164,5 +165,13 @@ func TestConnectorRefusesForwarding(t *testing.T) {
 
 	if poddomain.CanForward(conn) {
 		t.Fatal("CanForward = true; the mock forwards nothing")
+	}
+}
+
+func TestPlacementRefusedByMock(t *testing.T) {
+	p := &poddomain.Placement{Firewalls: []string{"sg-1"}}
+	err := poddomain.CheckPlacement(newTestAdapter(), p)
+	if err == nil || !strings.Contains(err.Error(), "firewalls") {
+		t.Fatalf("err = %v", err)
 	}
 }

@@ -314,7 +314,7 @@ func (a *App) podSSHConfig(pod *domain.Pod) *domain.SSHConfig {
 	if err != nil {
 		return nil
 	}
-	conn, err := adapter.Connect(context.Background(), pod.ID)
+	conn, err := adapter.Connect(domain.WithPod(context.Background(), pod), pod.ID)
 	if err != nil || conn == nil {
 		return nil
 	}

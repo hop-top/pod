@@ -97,7 +97,7 @@ func (a *App) runStart(cmd *cobra.Command, args []string) error {
 	// transition with no cloud-side side effect. Spec overrides
 	// ride on ctx so provider-scoped config (gcloud's
 	// gcp.project) reaches the adapter call inside the repo.
-	ctx = domain.WithOverrides(ctx, pod.Spec.Overrides)
+	ctx = domain.WithPod(ctx, pod)
 	pod.Status = domain.StatusRunning
 	pod.UpdatedAt = time.Now().UTC()
 	if err := a.Comp.Service.Update(ctx, pod); err != nil {

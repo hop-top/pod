@@ -113,7 +113,7 @@ func resolveConnector(
 		}
 	}
 
-	conn, err := adapter.Connect(ctx, pod.ID)
+	conn, err := adapter.Connect(domain.WithPod(ctx, pod), pod.ID)
 	if err != nil {
 		if errors.Is(err, kitdomain.ErrNotFound) {
 			return resolvedConnector{}, &output.Error{

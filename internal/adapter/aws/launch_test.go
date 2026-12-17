@@ -18,11 +18,14 @@ const podTags = `[{"ResourceType":"instance","Tags":[` +
 	`{"ResourceType":"volume","Tags":[` +
 	`{"Key":"pod:managed","Value":"true"},{"Key":"pod:name","Value":"web"}]}]`
 
-func createArgv(t *testing.T, ov map[string]any, spec poddomain.PodSpec) []string {
+func bp(b bool) *bool { return &b }
+
+func createArgv(t *testing.T, pl *poddomain.Placement, ov map[string]any, spec poddomain.PodSpec) []string {
 	t.Helper()
 	f := &connFake{stdout: runOut}
 	spec.Name = "web"
 	spec.Overrides = ov
+	spec.Placement = pl
 	if _, _, err := New(WithRunner(f)).Create(context.Background(), spec); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -41,7 +44,7 @@ func wantArgv(t *testing.T, got []string, want ...string) {
 }
 
 func TestCreate_NoTemplateKeepsDefaults(t *testing.T) {
-	got := createArgv(t, nil, poddomain.PodSpec{CPU: 2, RAM: 4})
+	got := createArgv(t, nil, nil, poddomain.PodSpec{CPU: 2, RAM: 4})
 	wantArgv(t, got,
 		"ec2", "run-instances",
 		"--image-id", "ami-xxxxxxxx",
@@ -52,9 +55,7 @@ func TestCreate_NoTemplateKeepsDefaults(t *testing.T) {
 }
 
 func TestCreate_TemplateOnlyOverridesNothing(t *testing.T) {
-	// No image, no instance type: the template owns both. CPU/RAM
-	// must not trigger the t2 default either.
-	got := createArgv(t, map[string]any{"aws.launch_template": "site-gpu"},
+	got := createArgv(t, &poddomain.Placement{Template: "site-gpu"}, nil,
 		poddomain.PodSpec{CPU: 2, RAM: 4})
 	wantArgv(t, got,
 		"ec2", "run-instances",
@@ -70,11 +71,8 @@ func TestCreate_TemplateByIDAndVersion(t *testing.T) {
 		{"site-gpu", "$Default", "LaunchTemplateName=site-gpu,Version=$Default"},
 		{"site-gpu", "7", "LaunchTemplateName=site-gpu,Version=7"},
 	} {
-		ov := map[string]any{
-			"aws.launch_template":         tc.id,
-			"aws.launch_template_version": tc.ver,
-		}
-		got := createArgv(t, ov, poddomain.PodSpec{})
+		got := createArgv(t, &poddomain.Placement{Template: tc.id, TemplateVersion: tc.ver},
+			nil, poddomain.PodSpec{})
 		wantArgv(t, got,
 			"ec2", "run-instances",
 			"--launch-template", tc.want,
@@ -86,13 +84,12 @@ func TestCreate_TemplateByIDAndVersion(t *testing.T) {
 
 func TestCreate_TemplateWithExplicitOverrides(t *testing.T) {
 	ov := map[string]any{
-		"aws.launch_template": "site-gpu",
-		"aws.instance_type":   "g5.xlarge",
-		"aws.image_id":        "ami-0123",
-		"aws.key_name":        "ops",
-		"aws.region":          "ca-central-1",
+		"aws.instance_type": "g5.xlarge",
+		"aws.image_id":      "ami-0123",
+		"aws.key_name":      "ops",
+		"aws.region":        "ca-central-1",
 	}
-	got := createArgv(t, ov, poddomain.PodSpec{})
+	got := createArgv(t, &poddomain.Placement{Template: "site-gpu"}, ov, poddomain.PodSpec{})
 	wantArgv(t, got,
 		"ec2", "run-instances",
 		"--launch-template", "LaunchTemplateName=site-gpu",
@@ -106,7 +103,7 @@ func TestCreate_TemplateWithExplicitOverrides(t *testing.T) {
 }
 
 func TestCreate_TemplateSpecImageIsExplicit(t *testing.T) {
-	got := createArgv(t, map[string]any{"aws.launch_template": "t1x"},
+	got := createArgv(t, &poddomain.Placement{Template: "t1x"}, nil,
 		poddomain.PodSpec{Image: "ami-0999"})
 	wantArgv(t, got,
 		"ec2", "run-instances",
@@ -118,15 +115,14 @@ func TestCreate_TemplateSpecImageIsExplicit(t *testing.T) {
 }
 
 func TestCreate_TemplateSubnetSGsNoPublicIP(t *testing.T) {
-	ov := map[string]any{
-		"aws.launch_template":         "site-gpu",
-		"aws.subnet_id":               "subnet-0a1",
-		"aws.security_group_ids":      []any{"sg-1", "sg-2"},
-		"aws.instance_profile":        "pod-role",
-		"aws.no_public_ip":            true,
-		"aws.launch_template_version": "$Default",
+	pl := &poddomain.Placement{
+		Template: "site-gpu", TemplateVersion: "$Default",
+		Network:         "subnet-0a1",
+		Firewalls:       []string{"sg-1", "sg-2"},
+		IdentityProfile: "pod-role",
+		PublicIP:        bp(false),
 	}
-	got := createArgv(t, ov, poddomain.PodSpec{})
+	got := createArgv(t, pl, nil, poddomain.PodSpec{})
 	wantArgv(t, got,
 		"ec2", "run-instances",
 		"--launch-template", "LaunchTemplateName=site-gpu,Version=$Default",
@@ -139,17 +135,22 @@ func TestCreate_TemplateSubnetSGsNoPublicIP(t *testing.T) {
 	)
 }
 
-func TestCreate_SecurityGroupsAsCommaString(t *testing.T) {
-	got := createArgv(t, map[string]any{"aws.security_group_ids": "sg-1, sg-2"},
-		poddomain.PodSpec{Image: "ami-1"})
-	if !strings.Contains(strings.Join(got, " "), "--security-group-ids sg-1 sg-2 ") {
-		t.Errorf("argv = %q", got)
+func TestCreate_PublicIPTrueAndUnset(t *testing.T) {
+	got := strings.Join(createArgv(t, &poddomain.Placement{PublicIP: bp(true)}, nil,
+		poddomain.PodSpec{Image: "ami-1"}), " ")
+	if !strings.Contains(got, " --associate-public-ip-address ") {
+		t.Errorf("argv = %s", got)
+	}
+	got = strings.Join(createArgv(t, &poddomain.Placement{Network: "subnet-0a1"}, nil,
+		poddomain.PodSpec{Image: "ami-1"}), " ")
+	if strings.Contains(got, "associate-public-ip-address") {
+		t.Errorf("unset public_ip emitted a flag: %s", got)
 	}
 }
 
 func TestCreate_InstanceProfileARN(t *testing.T) {
 	arn := "arn:aws:iam::123456789012:instance-profile/pod-role"
-	got := createArgv(t, map[string]any{"aws.instance_profile": arn},
+	got := createArgv(t, &poddomain.Placement{IdentityProfile: arn}, nil,
 		poddomain.PodSpec{Image: "ami-1"})
 	if !strings.Contains(strings.Join(got, " "), "--iam-instance-profile Arn="+arn+" ") {
 		t.Errorf("argv = %q", got)
@@ -157,10 +158,8 @@ func TestCreate_InstanceProfileARN(t *testing.T) {
 }
 
 func TestCreate_NoTemplatePlacementFlags(t *testing.T) {
-	ov := map[string]any{
-		"aws.subnet_id": "subnet-0a1", "aws.no_public_ip": true,
-	}
-	got := createArgv(t, ov, poddomain.PodSpec{Image: "ami-1", CPU: 1, RAM: 1})
+	pl := &poddomain.Placement{Network: "subnet-0a1", PublicIP: bp(false)}
+	got := createArgv(t, pl, nil, poddomain.PodSpec{Image: "ami-1", CPU: 1, RAM: 1})
 	wantArgv(t, got,
 		"ec2", "run-instances",
 		"--image-id", "ami-1",
@@ -172,14 +171,10 @@ func TestCreate_NoTemplatePlacementFlags(t *testing.T) {
 	)
 }
 
-func TestCreate_TagsMergeWithPodTags(t *testing.T) {
-	ov := map[string]any{
-		"aws.launch_template": "site-gpu",
-		"aws.tags": map[string]any{
-			"team": "ml", "env": "stag",
-		},
-	}
-	got := createArgv(t, ov, poddomain.PodSpec{})
+func TestCreate_LabelsMergeWithPodLabels(t *testing.T) {
+	pl := &poddomain.Placement{Template: "site-gpu",
+		Labels: map[string]string{"team": "ml", "env": "stag"}}
+	got := createArgv(t, pl, nil, poddomain.PodSpec{})
 	tags := `[{"Key":"env","Value":"stag"},{"Key":"pod:managed","Value":"true"},` +
 		`{"Key":"pod:name","Value":"web"},{"Key":"team","Value":"ml"}]`
 	want := `[{"ResourceType":"instance","Tags":` + tags +
@@ -190,19 +185,6 @@ func TestCreate_TagsMergeWithPodTags(t *testing.T) {
 		"--count", "1", "--output", "json",
 		"--tag-specifications", want,
 	)
-}
-
-func TestCreate_TagsAsKeyValueList(t *testing.T) {
-	ov := map[string]any{"aws.tags": []any{"team=ml", "note=a=b,c"}}
-	got := strings.Join(createArgv(t, ov, poddomain.PodSpec{Image: "ami-1"}), " ")
-	for _, w := range []string{
-		`{"Key":"team","Value":"ml"}`, `{"Key":"note","Value":"a=b,c"}`,
-		`{"Key":"pod:managed","Value":"true"}`,
-	} {
-		if !strings.Contains(got, w) {
-			t.Errorf("argv lacks %s: %s", w, got)
-		}
-	}
 }
 
 func TestCreate_UnnamedPodStillTagged(t *testing.T) {
@@ -221,47 +203,29 @@ func TestCreate_UnnamedPodStillTagged(t *testing.T) {
 func TestCreate_ValidationErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name string
+		pl   *poddomain.Placement
 		ov   map[string]any
 		want string
 	}{
-		{"version without template",
-			map[string]any{"aws.launch_template_version": "$Latest"},
-			"aws.launch_template_version requires aws.launch_template"},
-		{"bad version",
-			map[string]any{"aws.launch_template": "t1x", "aws.launch_template_version": "latest"},
-			"aws.launch_template_version"},
-		{"template not a string",
-			map[string]any{"aws.launch_template": 5},
-			"aws.launch_template must be a string"},
-		{"template with comma",
-			map[string]any{"aws.launch_template": "a,Version=1"},
+		{"version without template", &poddomain.Placement{TemplateVersion: "$Latest"}, nil,
+			"requires placement.template"},
+		{"bad version", &poddomain.Placement{Template: "t1x", TemplateVersion: "latest"}, nil,
+			"template_version"},
+		{"template with comma", &poddomain.Placement{Template: "a,Version=1"}, nil,
 			"invalid launch template"},
-		{"bad subnet",
-			map[string]any{"aws.subnet_id": "vpc-1"},
-			"aws.subnet_id"},
-		{"bad sg",
-			map[string]any{"aws.security_group_ids": []any{"sg-1", "nope"}},
-			"aws.security_group_ids"},
-		{"no_public_ip not bool",
-			map[string]any{"aws.no_public_ip": "yes"},
-			"aws.no_public_ip must be a bool"},
-		{"tag without equals",
-			map[string]any{"aws.tags": []any{"team"}},
-			"aws.tags"},
-		{"reserved tag",
-			map[string]any{"aws.tags": map[string]any{"pod:managed": "false"}},
+		{"bad subnet", &poddomain.Placement{Network: "vpc-1"}, nil, "placement.network"},
+		{"bad sg", &poddomain.Placement{Firewalls: []string{"sg-1", "nope"}}, nil,
+			"placement.firewalls"},
+		{"reserved label", &poddomain.Placement{Labels: map[string]string{"pod:managed": "x"}}, nil,
 			"reserved"},
-		{"empty tag key",
-			map[string]any{"aws.tags": map[string]any{"": "x"}},
-			"aws.tags"},
-		{"bad connect address",
-			map[string]any{"aws.connect_address": "mesh"},
-			"aws.connect_address"},
+		{"bad connect", &poddomain.Placement{Connect: "mesh"}, nil, "placement.connect"},
+		{"override not string", nil, map[string]any{"aws.instance_type": 5},
+			"aws.instance_type must be a string"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &connFake{stdout: runOut}
 			_, _, err := New(WithRunner(f)).Create(context.Background(),
-				poddomain.PodSpec{Name: "web", Overrides: tc.ov})
+				poddomain.PodSpec{Name: "web", Overrides: tc.ov, Placement: tc.pl})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v; want containing %q", err, tc.want)
 			}
@@ -272,10 +236,32 @@ func TestCreate_ValidationErrors(t *testing.T) {
 	}
 }
 
+func TestPlacementSupport_Everything(t *testing.T) {
+	var a poddomain.Adapter = New()
+	c, ok := a.(poddomain.PlacementCapable)
+	if !ok {
+		t.Fatal("aws adapter is not PlacementCapable")
+	}
+	full := &poddomain.Placement{Template: "t1x", Network: "subnet-1",
+		Firewalls: []string{"sg-1"}, IdentityProfile: "p",
+		Labels: map[string]string{"a": "b"}, PublicIP: bp(false),
+		Connect: poddomain.ConnectPrivate}
+	if len(c.PlacementSupport()) != len(full.Fields()) {
+		t.Errorf("support %v; set %v", c.PlacementSupport(), full.Fields())
+	}
+	if err := poddomain.CheckPlacement(a, full); err != nil {
+		t.Errorf("CheckPlacement: %v", err)
+	}
+}
+
+func connectCtx(pl *poddomain.Placement, name string) context.Context {
+	return poddomain.WithPod(context.Background(), &poddomain.Pod{
+		Name: name, Spec: poddomain.PodSpec{Placement: pl}})
+}
+
 func TestConnect_PrivateAddress(t *testing.T) {
 	f := &connFake{stdout: "10.0.3.9\n"}
-	ctx := poddomain.WithOverrides(context.Background(),
-		map[string]any{"aws.connect_address": "private"})
+	ctx := connectCtx(&poddomain.Placement{Connect: poddomain.ConnectPrivate}, "web")
 	conn, err := New(WithRunner(f)).Connect(ctx, "i-0abc")
 	if err != nil {
 		t.Fatalf("Connect: %v", err)
@@ -292,8 +278,7 @@ func TestConnect_PrivateAddress(t *testing.T) {
 
 func TestConnect_PublicIsExplicitDefault(t *testing.T) {
 	f := &connFake{stdout: "203.0.113.7\tNone\n"}
-	ctx := poddomain.WithOverrides(context.Background(),
-		map[string]any{"aws.connect_address": "public"})
+	ctx := connectCtx(&poddomain.Placement{Connect: poddomain.ConnectPublic}, "web")
 	if _, err := New(WithRunner(f)).Connect(ctx, "i-0abc"); err != nil {
 		t.Fatal(err)
 	}
@@ -304,25 +289,63 @@ func TestConnect_PublicIsExplicitDefault(t *testing.T) {
 
 func TestConnect_PrivateNoAddressIsError(t *testing.T) {
 	f := &connFake{stdout: "None\n"}
-	ctx := poddomain.WithOverrides(context.Background(),
-		map[string]any{"aws.connect_address": "private"})
+	ctx := connectCtx(&poddomain.Placement{Connect: poddomain.ConnectPrivate}, "web")
 	conn, err := New(WithRunner(f)).Connect(ctx, "i-0abc")
-	if err == nil || conn != nil {
+	if err == nil || conn != nil || !strings.Contains(err.Error(), "private") {
 		t.Fatalf("conn=%v err=%v", conn, err)
-	}
-	if !strings.Contains(err.Error(), "private") {
-		t.Errorf("err = %v", err)
 	}
 }
 
-func TestConnect_BadAddressModeRefused(t *testing.T) {
+func TestConnect_BadPlacementRefused(t *testing.T) {
 	f := &connFake{}
-	ctx := poddomain.WithOverrides(context.Background(),
-		map[string]any{"aws.connect_address": "mesh"})
+	ctx := connectCtx(&poddomain.Placement{Connect: "mesh"}, "web")
 	if _, err := New(WithRunner(f)).Connect(ctx, "i-0abc"); err == nil {
 		t.Fatal("bad mode accepted")
 	}
 	if len(f.calls) != 0 {
 		t.Errorf("provider CLI ran: %v", f.calls)
+	}
+}
+
+func TestConnect_HostTemplateNoAWSCall(t *testing.T) {
+	f := &connFake{}
+	ctx := connectCtx(&poddomain.Placement{Connect: poddomain.ConnectHost,
+		ConnectHost: "pod-{name}.mesh"}, "web")
+	conn, err := New(WithRunner(f)).Connect(ctx, "i-0abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg := conn.SSHConfig(); cfg.Host != "pod-web.mesh" {
+		t.Errorf("cfg = %+v", cfg)
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("aws ran: %v", f.calls)
+	}
+}
+
+func TestConnect_HostTemplateLabelFromInstanceTag(t *testing.T) {
+	f := &connFake{stdout: "gpu-7\n"}
+	ctx := connectCtx(&poddomain.Placement{Connect: poddomain.ConnectHost,
+		ConnectHost: "{label:mesh-name}.{id}.mesh"}, "web")
+	conn, err := New(WithRunner(f)).Connect(ctx, "i-0abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg := conn.SSHConfig(); cfg.Host != "gpu-7.i-0abc.mesh" {
+		t.Errorf("cfg = %+v", cfg)
+	}
+	if len(f.calls) != 1 || !strings.Contains(f.line(0),
+		"Tags[?Key==`mesh-name`].Value | [0]") {
+		t.Errorf("calls = %v", f.calls)
+	}
+}
+
+func TestConnect_HostTemplateMissingTagIsError(t *testing.T) {
+	f := &connFake{stdout: "None\n"}
+	ctx := connectCtx(&poddomain.Placement{Connect: poddomain.ConnectHost,
+		ConnectHost: "{label:zone}.mesh"}, "web")
+	if _, err := New(WithRunner(f)).Connect(ctx, "i-0abc"); err == nil ||
+		!strings.Contains(err.Error(), "zone") {
+		t.Fatalf("err = %v", err)
 	}
 }

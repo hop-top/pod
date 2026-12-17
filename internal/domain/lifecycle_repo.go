@@ -73,6 +73,9 @@ func (r *LifecycleRepository) Create(ctx context.Context, pod *Pod) error {
 	if err != nil {
 		return fmt.Errorf("lifecycle: %w", err)
 	}
+	if err := CheckPlacement(adapter, pod.Spec.Placement); err != nil {
+		return fmt.Errorf("lifecycle: %w", err)
+	}
 	created, _, err := adapter.Create(ctx, pod.Spec)
 	if err != nil {
 		return fmt.Errorf("lifecycle: adapter create: %w", err)
@@ -179,7 +182,7 @@ func (r *LifecycleRepository) Delete(ctx context.Context, id string) error {
 	// gcp.project) reaches the teardown. This is the one place
 	// that holds the pod before Destroy — kit fixes Delete's
 	// signature at (ctx, id) for every caller above.
-	ctx = WithOverrides(ctx, pod.Spec.Overrides)
+	ctx = WithPod(ctx, pod)
 	if err := adapter.Destroy(ctx, id, opts); err != nil {
 		return fmt.Errorf("lifecycle: adapter destroy: %w", err)
 	}

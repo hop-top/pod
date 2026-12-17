@@ -25,6 +25,7 @@ type File struct {
 	ComputerUse bool              `yaml:"computer_use,omitempty"`
 	Supervisor  bool              `yaml:"supervisor,omitempty"`
 	Overrides   map[string]any    `yaml:"overrides,omitempty"`
+	Placement   *domain.Placement `yaml:"placement,omitempty"`
 }
 
 type gpuYAML struct {
@@ -79,10 +80,15 @@ func toSpec(f *File) (*domain.PodSpec, error) {
 		Supervisor:  f.Supervisor,
 		EnvVars:     f.Env,
 		Overrides:   f.Overrides,
+		Placement:   f.Placement,
 		GPUs: domain.GPUSpec{
 			Type:  f.GPU.Type,
 			Count: f.GPU.Count,
 		},
+	}
+
+	if err := f.Placement.Validate(); err != nil {
+		return nil, fmt.Errorf("spec file: %w", err)
 	}
 
 	if f.Provider != "" {
