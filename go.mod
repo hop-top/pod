@@ -4,9 +4,9 @@ go 1.27.4
 
 require (
 	github.com/fsnotify/fsnotify v1.10.1
-	github.com/modal-labs/modal-client/go v0.11.2
+	github.com/modal-labs/modal-client/go v0.12.0
 	github.com/spf13/cobra v1.10.2
-	github.com/superfly/sprites-go v0.2.2
+	github.com/superfly/sprites-go v0.2.4
 	gopkg.in/yaml.v3 v3.0.1
 	hop.top/kit v0.5.0-beta.22
 	hop.top/xrr v0.1.0-alpha.5
@@ -77,7 +77,7 @@ require (
 	github.com/spf13/pflag v1.1.0 // indirect
 	github.com/spf13/viper v1.21.0 // indirect
 	github.com/subosito/gotenv v1.6.0 // indirect
-	github.com/superfly/client-signals/go v0.4.4 // indirect
+	github.com/superfly/client-signals/go v0.5.0 // indirect
 	github.com/tj/go-naturaldate v1.3.0 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/xo/terminfo v1.2.0 // indirect
