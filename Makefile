@@ -7,6 +7,10 @@ GO ?= /usr/bin/env go
 # -buildvcs=false is required, not stylistic: this repo is checked out
 # as a bare-hub worktree, where the VCS stamp lookup fails the build.
 GOFLAGS ?= -buildvcs=false
+BINARY_NAME := pod
+BIN_DIR := bin
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+LDFLAGS = -ldflags "-X hop.top/pod/internal/cli.version=$(VERSION)"
 DOCS_DIR ?= docs
 MARKDOWNLINT ?= markdownlint-cli2
 COVERAGE_MIN ?= 70
@@ -32,7 +36,7 @@ else
   CASK := $(PKG)
 endif
 
-.PHONY: help os setup build clean test test-e2e test-aws-emulator test-drift \
+.PHONY: help os setup build install clean test test-e2e test-aws-emulator test-drift \
         check-hsd-env-table fmt fmt-check vet lint lint-go lint-workflows \
         lint-shell lint-md lint-prose lint-links vale-sync docs-gen docs-check \
         quality audit unused pkgcheck coverage dupes mutation check \
@@ -53,11 +57,16 @@ setup: ## Download module dependencies for local/CI runs.
 
 # === Build & test ===
 
-build: ## Build every package.
+build: ## Build the binary to bin/ and compile every package.
+	@mkdir -p $(BIN_DIR)
+	$(GO) build $(GOFLAGS) $(LDFLAGS) -o $(BIN_DIR)/$(BINARY_NAME) ./cmd/pod
 	$(GO) build $(GOFLAGS) ./...
 
+install: ## Install the binary to GOBIN (default: GOPATH/bin).
+	$(GO) install $(GOFLAGS) $(LDFLAGS) ./cmd/pod
+
 clean: ## Remove build and coverage outputs.
-	rm -rf bin/ dist/ coverage.out
+	rm -rf $(BIN_DIR)/ dist/ coverage.out
 
 test: ## Run unit tests.
 	$(GO) test $(GOFLAGS) ./...
